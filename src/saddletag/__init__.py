@@ -12,7 +12,8 @@ Detection pipeline
   1. quad detection on a work image (down-scaled to `work_size`). Small quad-like blobs that do
      not decode there get a second look in a crop at 2x finer scale (up to 2x up-sampling), so
      small tags are found without processing the whole image at high resolution
-  2. differential decoding + border / quiet-zone check
+  2. differential decoding + border / quiet-zone check (a candidate that fails it but decodes with 0
+     corrected bits is kept only if the dense fit below adopts a motion-blur line: strong linear blur)
   3. sub-pixel saddle refinement at full resolution
   4. whole-pattern correlation check on a small copy (rejects false decodes; 16 bits alone are
      weak) which doubles as a blur gate
@@ -347,13 +348,16 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None):
         if white - black < min_contrast:
             continue
         # black border and white quiet zone must both be there (allow ~10 % bad modules)
-        if (mod[_RING] < mid).sum() < 32 or (modq[_QRING] > mid).sum() < 40:
+        weak = (mod[_RING] < mid).sum() < 32 or (modq[_QRING] > mid).sum() < 40
+        if weak and not refine:
             continue
         word = _to_word(v > 0)
         tid = int(_LUT_ID[word])
         if tid < 0:
             continue
         k = int(_LUT_ROT[word])
+        if weak and int(_POP[word ^ _ROTS[tid][k]]) > 0:
+            continue        # a failed frame check never gets corrected bits
         for _ in range(k):
             H = H @ _ROTM
         d = Detection()
@@ -370,6 +374,8 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None):
             # 16 bits alone are a weak check: also require the whole pattern to correlate with the image
             if d.score is not None and d.score < MIN_SCORE[min(d.hamming, 1)]:
                 continue
+            if weak and (d.fit is None or d.blur is None or d.blur[1] <= 0.5):
+                continue    # frame check failed: only a strong linear blur (dense fit with a line) explains it
         else:
             d.saddles = cv2.perspectiveTransform(d.obj_modules.reshape(-1, 1, 2), H).reshape(-1, 2)
         d.corners = cv2.perspectiveTransform(_SRC_SQ.reshape(-1, 1, 2).astype(np.float64), d.H).reshape(4, 2)
