@@ -34,16 +34,16 @@ SaddleTag の設計は次の 5 点です（`README.md`、`src/saddletag/__init__
 
 ### PuzzleBoard（Stelldinger, Schönherr, Biermann, 2024）
 
-- 出典：arXiv:2409.20127 https://arxiv.org/abs/2409.20127 。確認：本文（HTML 版。要約ツール経由で読んだ。細部の数値は原文での再確認が望ましい）。
+- 出典：arXiv:2409.20127 https://arxiv.org/abs/2409.20127 。確認：一部（HTML 版を要約ツール経由で読んだ。細部の数値は原文での再確認が望ましい）。
 - 普通のチェッカーボードの**辺の中央**に小さい円を置き、円の有無でビットを表す。3×3 の部分から 18 ビットで位置が決まる。ビットは辺の中点と両端の角の濃淡の比較で読む。
 - 角は Hessian ベースのサドルフィルタで検出し、グレー値の重心でサブピクセル化する。隣接関係から格子を組み立て、ビットを多数決して基本パターンと相関で照合する。
-- 低解像度に強い（辺 5 px で誤りなく復号、3.33 px で約 15% のビット誤り）、ChArUco は ArUco の復号に「辺 25 px 以上」が要ると述べている。
+- 低解像度に強い（辺 5 px で誤りなく復号、3.33 px で約 15% のビット誤り）、ChArUco では 7×7 の ArUco マーカーを確実に復号するのに、通常はチェッカーの辺が 25 px 以上要ると述べている。
 - **似ている点**：チェッカーの交点（サドル点）を特徴点にし、部分的にしか見えなくても位置が決まる。小さく写っても読める点を重視している。
 - **違う点**：ビットは辺の円で、交点の極性ではない。1 枚の孤立したタグではなく、広い校正用の格子。
 
-### TopoTag（Yu, Hu, Dai, TVCG 2021）
+### TopoTag（Yu, Hu, Dai。IEEE TVCG 27(9), 2021 と検索結果にある。arXiv 初版は 2019）
 
-- 出典：arXiv:1908.01450 https://arxiv.org/abs/1908.01450 。確認：本文（一部）。コードは研究用途限定との記載がある（検索結果）。
+- 出典：arXiv:1908.01450 https://arxiv.org/abs/1908.01450 。確認：本文（一部）。コードの配布条件（検索結果には研究用途限定とあった）は、配布ページで確認していないため**未確認**。
 - 黒い領域の中の白い連結成分（ノード）の個数・入れ子（トポロジー）で ID を表し、全ビットを ID に使える（回転判別用のビットを取らない）。
 - 各ノードの頂点を特徴点に使い、四隅だけでなく多数の点で姿勢を求める。
 - 遮蔽には「主要なトポロジー構造が保たれる限り」耐えるとされる。
@@ -57,7 +57,7 @@ SaddleTag の設計は次の 5 点です（`README.md`、`src/saddletag/__init__
 - 出典：OpenCV の ChArUco 検出チュートリアル（https://docs.opencv.org/4.x/df/d4a/tutorial_charuco_detection.html ）。確認：**要旨**。取得を試みたが 403 または Cloudflare の確認画面で本文を読めなかった。検索結果の抜粋で確認したのは、「ArUco マーカーでチェッカーボードの位置を決め、マーカーから ChArUco の角を補間する。普通のチェッカーボードは全体が見えている必要があるが、ChArUco は部分的な視野でも使える」という点まで。一次論文は見つけていない。
 - 構成上、ID は ArUco マーカー（ビットは白黒マスの中）が持ち、校正点はチェッカーの交点。
 - **似ている点**：チェッカーの交点を高精度な特徴点にする。
-- **違う点**：ID は別の ArUco マーカーが担い、交点自体は ID を持たない。PuzzleBoard の論文は、ChArUco の ArUco 部分の復号に大きな解像度が要ると指摘している（上記）。
+- **違う点**：ID は別の ArUco マーカーが担い、交点自体は ID を持たない。PuzzleBoard の論文は、7×7 の ArUco 部分の復号に大きな解像度が要ると指摘している（上記）。
 
 ### Deltille grids / DelTag（Ha, Perdoch, Alismail, Kweon, Sheikh, ICCV 2017）
 
@@ -123,6 +123,16 @@ SaddleTag の設計は次の 5 点です（`README.md`、`src/saddletag/__init__
 - 比較対象は ArUco（OpenCV 4.13.0）、AprilTag（3.4.5）、STag、TopoTag の 4 つ。ChArUco や CALTag など、チェッカーボード・サドル点系のマーカーは比較に入っていない（CALTag は参考文献にあるだけ）。
 - この文書での扱い：SaddleTag の比較対象（ArUco、AprilTag 3）は FMAC の 4 つのうち 2 つにあたる。STag と TopoTag は SaddleTag の評価に入っていない。
 
+## サーベイ論文（Issue #16 が挙げる参考文献）
+
+いずれも本文を読めていない（Springer は認証画面へのリダイレクト、ACM は 403）。検索結果の抜粋で分かる範囲だけを書く。
+
+- Kalaitzakis ほか, "Fiducial Markers for Pose Estimation", J. Intell. Robot. Syst. 101 (2021), doi:10.1007/s10846-020-01307-9。確認：**要旨**。ARTag、AprilTag、ArUco、STag の 4 つを比較している。チェッカーボード・サドル点系は比較対象に入っていない（検索結果の抜粋による）。
+- Jurado-Rodríguez ほか, "Planar fiducial markers: a comparative study", Virtual Reality (2023), doi:10.1007/s10055-023-00772-5。確認：**未確認**。論文自体の要旨も取れず、他の論文が「ArUco が総じて良い成績」と紹介していることを知っただけ。
+- "Artificial Markers: A Comprehensive Systematic Review and Design Framework", ACM Computing Surveys 58(9) (2026), doi:10.1145/3793661。確認：**要旨**。88 本の論文をスノーボール法で集め、形態とアルゴリズムの分類と設計指針を示すとのこと。分類のどこに SaddleTag 型が入るかは未確認。
+
+これらを読めば、本文で触れていない近い設計（例：AprilGrid、LFTag、Pi-Tag、CCTag）が見つかる可能性がある。
+
 ## まとめ
 
 ### 近い設計
@@ -144,9 +154,10 @@ SaddleTag の設計は次の 5 点です（`README.md`、`src/saddletag/__init__
 
 ### 調べきれていない範囲
 
+- サーベイ 3 件（上節）の本文。
 - 一次資料を本文で読めていないもの：ChArUco の出典、X-Tag、Fiala & Shu、Duda & Frese、ChESS、OCamCalib、AprilTag（初版・2）、Yu & Peng。
 - 上記のうち PuzzleBoard と FMAC は、要約ツール経由で読んでいるため、数値などは原文での再確認が必要。
-- 特許文献は調べていない（検索に特許が混じって出ただけで、内容は読んでいない）。
+- 特許文献は調べていない。検索に次の 2 件が出た。US 11113819（NVIDIA、"Graphical fiducial marker identification suitable for augmented reality, virtual reality, and robotics"、2019 年出願）と、その継続とみられる US 12322114。検索結果の抜粋では、画像から角の候補点を検出し、AprilTag・ARTag・ARToolKit などのマーカーを識別する方法とのこと。請求項や本文は読んでおらず、SaddleTag との関係は不明。
 - 検索はウェブ検索のみ。IEEE Xplore、Google Scholar、引用の辿り直しはしていない。2D コード（QR 系）、AR 用のマーカー全般、校正用のコード化パターン（位相シフト、de Bruijn、Uniform Marker Fields、Dothraki など。PuzzleBoard の関連研究に名前が出るのみ）は調べていない。
 - 日本語・中国語の文献は調べていない。
 - 「極性でビットを表す」という言い回し以外の用語（例：交点の向き、X 接合部のコード、コード化された X-corner）での検索は 1 回だけ。
