@@ -1,5 +1,5 @@
 """Video-mode benchmark: a tag moving smoothly through the frame; Tracker vs full-frame detection."""
-import json, sys, time, numpy as np, cv2
+import json, time, numpy as np, cv2
 from pathlib import Path
 import saddletag as st
 from saddletag import render as rd
