@@ -29,6 +29,8 @@
 uv sync                       # 本体 + pytest
 uv sync --group bench         # ベンチマーク用の依存（pupil-apriltags, scipy, scikit-image）も入れる
 uv run pytest                 # テスト
+uv run ruff check .           # リンター（E9, F のみ）
+scripts/ci_local.sh           # CI 相当（Python 3.12 / 3.14 のテストと lint・ビルド確認）
 uv run saddletag frame.png    # 画像中のタグを検出して ID と四隅を表示
 ```
 

@@ -5,7 +5,7 @@ description = "Square fiducial marker whose data bits are saddle points, with a 
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
     "numpy",
     "opencv-python",
@@ -15,7 +15,10 @@ dependencies = [
 saddletag = "saddletag.__main__:main"
 
 [dependency-groups]
-dev = ["pytest"]
+dev = [
+    "pytest",
+    "ruff>=0.17.8",
+]
 bench = [
     "pupil-apriltags",
     "scipy",
@@ -31,3 +34,6 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint]
+select = ["E9", "F"]
