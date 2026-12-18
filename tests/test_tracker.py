@@ -28,9 +28,6 @@ def _frames(poses_per_frame, seed=0):
         for tid, p in poses.items():
             if p is None:
                 continue
-            cx, cy = K[0, 2] + K[0, 0] * p[4][0] / p[0], K[1, 2] + K[1, 1] * p[4][1] / p[0]
-            if not (-80 < cx < W + 80 and -80 < cy < H + 80):     # centre far outside: nothing to draw
-                continue
             R, t = rd.pose_from(*p)
             img = rd.render(st.module_matrix(tid), SIZE, K, R, t, img, rng, noise=1.0)[0]
         out.append(img)

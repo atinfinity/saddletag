@@ -55,21 +55,24 @@ def render(modules, size, K, R, tvec, bg, rng, blur=0.7, noise=2.0, gain=1.0,
     x0 = int(max(0, np.floor(cs[:, 0].min()) - pad)); y0 = int(max(0, np.floor(cs[:, 1].min()) - pad))
     x1 = int(min(ww, np.ceil(cs[:, 0].max()) + pad)); y1 = int(min(hh, np.ceil(cs[:, 1].max()) + pad))
     cw, ch = x1 - x0, y1 - y0
-    A = np.array([[SS, 0, (SS - 1) / 2.0], [0, SS, (SS - 1) / 2.0], [0, 0, 1]])
-    T = np.array([[1, 0, -x0], [0, 1, -y0], [0, 0, 1.0]])
-    Hh = A @ T @ H
-    hi = cv2.resize(bg[y0:y1, x0:x1], (cw * SS, ch * SS), interpolation=cv2.INTER_LINEAR)
-    cv2.warpPerspective(src, Hh, (cw * SS, ch * SS), dst=hi, flags=cv2.INTER_LINEAR,
-                        borderMode=cv2.BORDER_TRANSPARENT)
-    if blur > 0:
-        hi = cv2.GaussianBlur(hi, (0, 0), blur * SS)
-    if gain != 1.0:                                           # over-exposure: saturate AFTER the lens blur
-        hi = cv2.convertScaleAbs(hi, alpha=gain, beta=0)
-    crop = cv2.resize(hi, (cw, ch), interpolation=cv2.INTER_AREA)
+    crop = None
+    if cw > 0 and ch > 0:        # else the tag is entirely off screen: draw nothing
+        A = np.array([[SS, 0, (SS - 1) / 2.0], [0, SS, (SS - 1) / 2.0], [0, 0, 1]])
+        T = np.array([[1, 0, -x0], [0, 1, -y0], [0, 0, 1.0]])
+        Hh = A @ T @ H
+        hi = cv2.resize(bg[y0:y1, x0:x1], (cw * SS, ch * SS), interpolation=cv2.INTER_LINEAR)
+        cv2.warpPerspective(src, Hh, (cw * SS, ch * SS), dst=hi, flags=cv2.INTER_LINEAR,
+                            borderMode=cv2.BORDER_TRANSPARENT)
+        if blur > 0:
+            hi = cv2.GaussianBlur(hi, (0, 0), blur * SS)
+        if gain != 1.0:                                           # over-exposure: saturate AFTER the lens blur
+            hi = cv2.convertScaleAbs(hi, alpha=gain, beta=0)
+        crop = cv2.resize(hi, (cw, ch), interpolation=cv2.INTER_AREA)
     img = bg.copy()
     if gain != 1.0:
         img = cv2.convertScaleAbs(img, alpha=gain, beta=0)
-    img[y0:y1, x0:x1] = crop
+    if crop is not None:
+        img[y0:y1, x0:x1] = crop
     if noise > 0:
         n = np.empty(img.shape, np.int16)
         cv2.randn(n, 0, noise)
