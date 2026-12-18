@@ -4,7 +4,8 @@
 
 The detector sees the noisy frames; the GIF shows the same frames *before* the sensor noise is added
 (coarsened to QUANT gray levels) so that the file stays small.
-Exits non-zero if the IDs found in any frame differ from the expected ones.
+Exits non-zero if the IDs found in any frame differ from the expected ones, or if the estimated rotation of any tag
+in any frame is more than MAX_ROT_ERR_DEG away from the true one.
 With --check-dir, the written GIF is read back and frames 0, 15, 30, 45, 59 (and 3x crops of the
 far tags 7, 3, 12 in frame 30) are saved there as PNG for visual inspection.
 """
@@ -17,8 +18,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from make_readme_figure import (BLACK, BLUE, GREEN, GREEN_AX, MAGENTA, QUANT, RED, SIZE, _arrow, SH,  # noqa: E402
-                                _axis_label, _pt, _text, pose_axes_px)
+from make_readme_figure import QUANT, SIZE, _draw, _text, draw_pose  # noqa: E402
 
 import saddletag as st  # noqa: E402
 from saddletag import render as rd  # noqa: E402
@@ -35,7 +35,6 @@ EXPECTED_FULL_FRAMES = 3        # frames 1, 30, 60 (redetect_every=30); the othe
 MAX_BYTES = 2_500_000
 MAX_ROT_ERR_DEG = 3.0           # required: estimated vs. true rotation, every tag in every frame
 REF_SIDE = 110.0                # tag edge [px] at which the overlay has its full size
-LABEL_MIN_SIDE = 60.0           # smaller tags get no axis labels
 FAR_ID = 7
 FAR_DIST = 2.25                 # farthest distance of the tag that swings in depth [m]
 FAR_FRAME = N // 2              # ID 7 is farthest here
@@ -45,8 +44,10 @@ CHECK_FRAMES = (0, 15, 30, 45, 59)
 def poses(i):
     """(id, (dist, tilt, azimuth, roll, offset)) for frame i; poses(N) == poses(0) up to 360 deg in azimuth.
 
-    Each tag swings its tilt between ~6 and ~58 deg (never near the 80 deg limit) with a different phase, while the
-    direction it leans toward (azimuth) turns once per loop, so the tags rise and fall toward front, back, left, right.
+    ID 0 and 21 (near) swing their tilt between ~6 and ~58 deg (never near the 80 deg limit) with different phases,
+    and the direction they lean toward (azimuth) turns once per loop. ID 7 swings in depth (0.8 -> FAR_DIST -> 0.8 m)
+    and raises its minimum tilt to ~28 deg when far; ID 3 and 12 stay far (about 1.7 and 2.0 m) at 24-42 deg.
+    A small lean at that size makes the pose estimate flip, so far tags keep at least ~24 deg.
     """
     a = 2 * np.pi * i / N
     far = 0.5 - 0.5 * np.cos(a)         # 0 at the start of the loop, 1 half way
@@ -56,7 +57,7 @@ def poses(i):
         (7, (0.80 + (FAR_DIST - 0.80) * far, (6 + 22 * far) + (52 - 42 * far) * (0.5 - 0.5 * np.cos(a - 2.1)), 200 - 360.0 * i / N, 10 * np.sin(a + 1), (0.05 * np.sin(2 * a), 0.02 + 0.10 * np.sin(a)))),
         (21, (0.65, 32 - 26 * np.cos(a - 4.2), 310 + 360.0 * i / N, 12 * np.sin(a + 2), (0.25 + 0.05 * np.cos(a), 0.07 * np.sin(2 * a)))),
         # two tags that stay far away, with a modest lean
-        (3, (1.75 + 0.10 * np.cos(a), 32 + 8 * np.cos(a + 1), 40 + 360.0 * i / N, 8 * np.sin(a + 3), (-0.95, -0.50))),
+        (3, (1.75 + 0.10 * np.cos(a), 32 + 8 * np.cos(a + 1), 40 + 360.0 * i / N, 8 * np.sin(a + 3), (-0.70, -0.55))),
         (12, (2.0 + 0.10 * np.sin(a), 34 + 8 * np.sin(a), 250 - 360.0 * i / N, 8 * np.sin(a), (1.05, 0.55))),
     ]
 
@@ -78,36 +79,14 @@ def _side(d):
     return float(np.mean([np.linalg.norm(c[k] - c[(k + 1) % 4]) for k in range(4)]))
 
 
-def draw_pose_scaled(out, d):
-    """Like make_readme_figure.draw_pose, but line widths, arrowheads and dots shrink with the tag's size."""
-    f = min(1.0, _side(d) / REF_SIDE)
-    rvec, tvec = d.pose(K, np.zeros(5), size=SIZE)
-    o, x, y, n = pose_axes_px(K, rvec, tvec, SIZE)
-    axes = ((x, RED, "x"), (y, GREEN_AX, "y"), (n, BLUE, "-z"))
-    th, edge, head = max(1, round(3 * f)), 1 if f < 0.5 else 2, max(4.0, 9.0 * f)
-    for tip, col, _ in axes:
-        _arrow(out, o, tip, col, th=th, edge=edge, head=head)
-    r = max(2, round(5 * f))
-    cv2.circle(out, _pt(o), r << SH, BLACK, -1, cv2.LINE_AA, SH)
-    cv2.circle(out, _pt(o), max(1, r - 2) << SH, BLUE, -1, cv2.LINE_AA, SH)
-    if _side(d) >= LABEL_MIN_SIDE:
-        for tip, _, lab in axes:
-            _axis_label(out, lab, tip, o)
-    return rvec, tvec
-
-
 def overlay(clean, dets):
     """Returns the display frame and {id: (rvec, tvec)} of the poses that were drawn."""
     out = cv2.cvtColor((clean // QUANT * QUANT + QUANT // 2).astype(np.uint8), cv2.COLOR_GRAY2BGR)
     poses_est = {}
     for d in dets:
-        f = min(1.0, _side(d) / REF_SIDE)
-        cv2.polylines(out, [np.array([_pt(p) for p in d.corners])], True, GREEN, 2 if f > 0.5 else 1, cv2.LINE_AA, SH)
-        for p in d.saddles:
-            cv2.circle(out, _pt(p), max(1, round(2 * f)) << SH, MAGENTA, -1, cv2.LINE_AA, SH)
-        small = _side(d) < LABEL_MIN_SIDE
-        _text(out, f"ID {d.id}", (int(d.corners[:, 0].min()), int(d.corners[:, 1].min()) - 8), 0.5 if small else 0.9)
-        poses_est[d.id] = draw_pose_scaled(out, d)
+        f = min(1.0, _side(d) / REF_SIDE)       # small (far) tags get a smaller overlay
+        _draw(out, d, 1, 0, 0, shrink=f)
+        poses_est[d.id] = draw_pose(out, d, K, SIZE, shrink=f)
     _text(out, "synthetic", (12, H - 14), 0.6)
     return out, poses_est
 
@@ -187,6 +166,9 @@ def main(out_path="docs/saddletag_tracking.gif", check_dir=None):
             _, noisy = frame(j, bg)
         dets = {d.id: d for d in st.Tracker().update(noisy)}
         for tid in (FAR_ID, 3, 12):
+            if tid not in dets:
+                print(f"check: ID {tid} not found by a full-frame detection of frame {FAR_FRAME}; no crop written")
+                continue
             c = dets[tid].corners.mean(0)
             half = 40
             x0 = min(max(int(round(c[0])) - half, 0), W - 2 * half)

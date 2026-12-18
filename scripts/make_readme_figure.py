@@ -52,16 +52,22 @@ def _text(img, s, org, scale=0.9):
         cv2.putText(img, s, org, cv2.FONT_HERSHEY_SIMPLEX, scale, col, th, cv2.LINE_AA)
 
 
-def _draw(canvas, d, scale, ox, oy, label=True):
-    """Draw one detection on `canvas`; image coordinates map to canvas by (p - (ox, oy)) * scale."""
+SMALL = 0.55                    # below this shrink factor the ID label is smaller and the axis labels are dropped
+
+
+def _draw(canvas, d, scale, ox, oy, label=True, shrink=1.0):
+    """Draw one detection on `canvas`; image coordinates map to canvas by (p - (ox, oy)) * scale.
+
+    `shrink` (<= 1) scales the frame width, saddle dots and ID label for small tags.
+    """
     m = lambda p: (np.asarray(p, float) - (ox, oy)) * scale  # noqa: E731
     c = np.array([m(p) for p in d.corners])
-    cv2.polylines(canvas, [np.array([_pt(p) for p in c])], True, GREEN, 2, cv2.LINE_AA, SH)
-    r = 3 if scale > 1 else 2
+    cv2.polylines(canvas, [np.array([_pt(p) for p in c])], True, GREEN, 2 if shrink > 0.5 else 1, cv2.LINE_AA, SH)
+    r = max(1, round((3 if scale > 1 else 2) * shrink))
     for p in d.saddles:
         cv2.circle(canvas, _pt(m(p)), r << SH, MAGENTA, -1, cv2.LINE_AA, SH)
     if label:
-        _text(canvas, f"ID {d.id}", (int(c[:, 0].min()), int(c[:, 1].min()) - 8))
+        _text(canvas, f"ID {d.id}", (int(c[:, 0].min()), int(c[:, 1].min()) - 8), 0.9 if shrink >= SMALL else 0.5)
 
 
 # axis colours (BGR): x red, y green, z blue, the usual RGB = XYZ convention; the black outline
@@ -110,17 +116,25 @@ def _axis_label(img, s, tip, origin, scale=0.6):
     cv2.putText(img, s, org, cv2.FONT_HERSHEY_SIMPLEX, scale, WHITE, 2, cv2.LINE_AA)
 
 
-def draw_pose(img, d, K, size):
-    """Draw the estimated pose of `d`: x, y and the front normal (-z) as labelled arrows."""
+def draw_pose(img, d, K, size, shrink=1.0):
+    """Draw the estimated pose of `d`: x, y and the front normal (-z) as labelled arrows.
+
+    `shrink` (<= 1) scales line widths, arrowheads and the origin dot; below SMALL the axis labels are dropped.
+    Returns (rvec, tvec).
+    """
     rvec, tvec = d.pose(K, np.zeros(5), size=size)
     o, x, y, n = pose_axes_px(K, rvec, tvec, size)
     axes = ((x, RED, "x"), (y, GREEN_AX, "y"), (n, BLUE, "-z"))
+    th, edge, head = max(1, round(3 * shrink)), 1 if shrink < 0.5 else 2, max(4.0, 9.0 * shrink)
     for tip, col, _ in axes:
-        _arrow(img, o, tip, col)
-    cv2.circle(img, _pt(o), 5 << SH, BLACK, -1, cv2.LINE_AA, SH)
-    cv2.circle(img, _pt(o), 3 << SH, BLUE, -1, cv2.LINE_AA, SH)
-    for tip, _, s in axes:
-        _axis_label(img, s, tip, o)
+        _arrow(img, o, tip, col, th=th, edge=edge, head=head)
+    r = max(2, round(5 * shrink))
+    cv2.circle(img, _pt(o), r << SH, BLACK, -1, cv2.LINE_AA, SH)
+    cv2.circle(img, _pt(o), max(1, r - 2) << SH, BLUE, -1, cv2.LINE_AA, SH)
+    if shrink >= SMALL:
+        for tip, _, s in axes:
+            _axis_label(img, s, tip, o)
+    return rvec, tvec
 
 
 def main(out_path="docs/saddletag_detection.png"):
