@@ -6,6 +6,10 @@
 
 合成画像（実機ではありません）に 3 枚のタグを置いた検出結果です。緑が四隅を結ぶ枠、マゼンタがサドル点、ラベルが ID です。矢印は推定した姿勢で、赤がタグの x 軸（右）、緑が y 軸（下）、青がタグの表からカメラ側へ出る法線です（RGB = XYZ の慣例）。`pose()` が返す座標系の z はタグの奥向きなので、法線は -z にあたり、図でも `-z` と書いています。右下は小さくぼけた ID 21 の 4 倍拡大で、全体図ではサドル点が見えないため添えています。再生成は `uv run python scripts/make_readme_figure.py`。
 
+![合成動画での追跡結果](docs/saddletag_tracking.gif)
+
+合成動画（実機ではありません）を `st.Tracker()` で追跡した結果です。60 フレーム、960×540、3 秒でループします。3 枚のタグは面の傾きを 6〜58° の間で往復させ、倒れる向き（手前・奥・左右）も 3 秒で 1 周させています（80° 以上は苦手なので振っていません）。枠・サドル点・ID と、推定した姿勢の矢印（赤が x、緑が y、青がタグの表からカメラ側へ出る法線、RGB = XYZ）は、ノイズ（σ=2）を加えた画像で検出した結果です。背景の表示だけは、容量を抑えるため、ノイズを加える前の画像の階調を粗くしたもの（8 階調刻み）です。全フレームで 3 枚の ID が正しく、全画面の検出は 60 フレーム中 3 回で、残りは前フレームから予測した位置の周辺だけを探しています。再生成は `uv run python scripts/make_readme_video.py`。
+
 > [!IMPORTANT]
 > 性能の数値はすべて合成画像での結果です。実機のカメラや印刷物では未検証です。
 
@@ -141,7 +145,8 @@ dets = trk.update(gray)
 | `src/saddletag/__main__.py` | コマンドライン（`saddletag` / `python -m saddletag`） |
 | `scripts/make_readme_figure.py` | README の検出結果図を生成 |
 | `scripts/make_hard_cases_figure.py` | 難しい条件での検出例の図を生成（`docs/saddletag_hard_cases.png`） |
-| `tests/` | スモークテスト、図スクリプトのテスト |
+| `scripts/make_readme_video.py` | README の追跡 GIF を生成（`docs/saddletag_tracking.gif`） |
+| `tests/` | スモークテスト、図・動画スクリプトのテスト |
 | `benchmarks/bench.py` | 距離・ぼけ・白飛び・傾きのベンチマーク |
 | `benchmarks/bench_occlusion.py` | 遮蔽 |
 | `benchmarks/bench_speed.py`, `benchmarks/bench_track.py` | 速度、追跡モード |

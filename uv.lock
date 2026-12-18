@@ -324,6 +324,7 @@ bench = [
     { name = "scipy" },
 ]
 dev = [
+    { name = "pillow" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -341,6 +342,7 @@ bench = [
     { name = "scipy" },
 ]
 dev = [
+    { name = "pillow", specifier = ">=13.0.0" },
     { name = "pytest" },
     { name = "ruff", specifier = ">=0.17.8" },
 ]
