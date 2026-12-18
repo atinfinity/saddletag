@@ -53,7 +53,7 @@ def test_axes_colours_drawn():
     img = np.zeros((720, 1280, 3), np.uint8)
     for d in _detections(mod).values():
         mod.draw_pose(img, d, mod.K, mod.SIZE)
-    for col in (mod.VERMILLION, mod.YELLOW, mod.SKY):
+    for col in (mod.RED, mod.GREEN_AX, mod.BLUE):
         assert (img == col).all(axis=2).sum() > 20
 
 

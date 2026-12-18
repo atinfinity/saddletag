@@ -64,8 +64,9 @@ def _draw(canvas, d, scale, ox, oy, label=True):
         _text(canvas, f"ID {d.id}", (int(c[:, 0].min()), int(c[:, 1].min()) - 8))
 
 
-# Okabe-Ito colours (BGR); they differ from the green frame and the magenta saddle points
-VERMILLION, YELLOW, SKY = (0, 94, 213), (66, 228, 240), (233, 180, 86)
+# axis colours (BGR): x red, y green, z blue, the usual RGB = XYZ convention; the black outline
+# separates the green y arrow from the green frame
+RED, GREEN_AX, BLUE = (40, 40, 235), (60, 230, 60), (255, 130, 30)
 MIN_LABEL_PX = 12               # skip an axis label when the projected axis is shorter than this
 
 
@@ -113,11 +114,11 @@ def draw_pose(img, d, K, size):
     """Draw the estimated pose of `d`: x, y and the front normal (-z) as labelled arrows."""
     rvec, tvec = d.pose(K, np.zeros(5), size=size)
     o, x, y, n = pose_axes_px(K, rvec, tvec, size)
-    axes = ((x, VERMILLION, "x"), (y, YELLOW, "y"), (n, SKY, "-z"))
+    axes = ((x, RED, "x"), (y, GREEN_AX, "y"), (n, BLUE, "-z"))
     for tip, col, _ in axes:
         _arrow(img, o, tip, col)
     cv2.circle(img, _pt(o), 5 << SH, BLACK, -1, cv2.LINE_AA, SH)
-    cv2.circle(img, _pt(o), 3 << SH, SKY, -1, cv2.LINE_AA, SH)
+    cv2.circle(img, _pt(o), 3 << SH, BLUE, -1, cv2.LINE_AA, SH)
     for tip, _, s in axes:
         _axis_label(img, s, tip, o)
 
