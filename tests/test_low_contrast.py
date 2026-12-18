@@ -53,3 +53,16 @@ def test_small_tag_on_bright_background_is_not_scaled(monkeypatch):
     b = [(d.id, d.corners.copy()) for d in st.detect(img)]
     assert [x[0] for x in a] == [x[0] for x in b]
     assert all(np.array_equal(x[1], y[1]) for x, y in zip(a, b))
+
+
+def test_dim_below_boundary():
+    img = np.full((64, 64), 10, np.uint8)
+    img[:, 32:] = st.DIM_BELOW          # p99.5 == DIM_BELOW: not dim, thresholds untouched
+    assert st._contrast_scale(img) == 1.0
+    img[:, 32:] = st.DIM_BELOW - 1      # just below: dim and narrow range, thresholds shrink
+    assert st._contrast_scale(img) < 1.0
+
+
+def test_tiny_images_do_not_raise():
+    for shape in ((1, 50), (3, 3), (50, 1)):
+        assert st.detect(np.zeros(shape, np.uint8)) == []

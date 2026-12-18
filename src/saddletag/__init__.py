@@ -251,7 +251,8 @@ def _contrast_scale(img):
     """1 unless the image is dim (p99.5 < DIM_BELOW); then min(1, (p98 - p2) / CONTRAST_REF)."""
     if CONTRAST_REF <= 0:
         return 1.0
-    sub = cv2.resize(img, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_NEAREST)
+    sub = img if min(img.shape[:2]) < 4 else cv2.resize(img, None, fx=0.25, fy=0.25,
+                                                        interpolation=cv2.INTER_NEAREST)
     c = np.cumsum(cv2.calcHist([sub], [0], None, [256], [0, 256]).ravel())
     n = c[-1]
     if int(np.searchsorted(c, 0.995 * n)) >= DIM_BELOW:
