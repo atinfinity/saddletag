@@ -64,9 +64,62 @@ def _draw(canvas, d, scale, ox, oy, label=True):
         _text(canvas, f"ID {d.id}", (int(c[:, 0].min()), int(c[:, 1].min()) - 8))
 
 
-def _axes(img, d):
-    rvec, tvec = d.pose(K, np.zeros(5), size=SIZE)
-    cv2.drawFrameAxes(img, K, np.zeros(5), rvec, tvec, SIZE / 2, 2)
+# Okabe-Ito colours (BGR); they differ from the green frame and the magenta saddle points
+VERMILLION, YELLOW, SKY = (0, 94, 213), (66, 228, 240), (233, 180, 86)
+MIN_LABEL_PX = 12               # skip an axis label when the projected axis is shorter than this
+
+
+def pose_axes_px(K, rvec, tvec, size):
+    """Pixel positions (4x2) of the tag centre and the tips of x, y and -z (toward the camera).
+
+    Each axis is size / 2 long. `Detection.pose` returns z pointing into the tag, so the
+    tag's front normal is -z.
+    """
+    L = size / 2
+    pts = np.array([[0, 0, 0], [L, 0, 0], [0, L, 0], [0, 0, -L]], float)
+    return cv2.projectPoints(pts, rvec, tvec, K, np.zeros(5))[0].reshape(4, 2)
+
+
+def _arrow(img, a, b, col, th=3, edge=2, head=9.0):
+    v = b - a
+    n = np.linalg.norm(v)
+    if n < 1e-6:
+        return
+    u = v / n
+    h = min(head, 0.6 * n)
+    base = b - u * h
+    w = np.array([-u[1], u[0]]) * h * 0.5
+    tri = np.array([_pt(b), _pt(base + w), _pt(base - w)])
+    for c, t, grow in ((BLACK, th + 2 * edge, True), (col, th, False)):
+        cv2.line(img, _pt(a), _pt(base), c, t, cv2.LINE_AA, SH)
+        if grow:
+            cv2.polylines(img, [tri], True, c, 2 * edge, cv2.LINE_AA, SH)
+        cv2.fillPoly(img, [tri], c, cv2.LINE_AA, SH)
+
+
+def _axis_label(img, s, tip, origin, scale=0.6):
+    v = tip - origin
+    n = np.linalg.norm(v)
+    if n < MIN_LABEL_PX:
+        return
+    (tw, th), _ = cv2.getTextSize(s, cv2.FONT_HERSHEY_SIMPLEX, scale, 1)
+    c = tip + v / n * (max(tw, th) / 2 + 6)
+    org = (int(round(c[0] - tw / 2)), int(round(c[1] + th / 2)))
+    cv2.putText(img, s, org, cv2.FONT_HERSHEY_SIMPLEX, scale, BLACK, 5, cv2.LINE_AA)
+    cv2.putText(img, s, org, cv2.FONT_HERSHEY_SIMPLEX, scale, WHITE, 2, cv2.LINE_AA)
+
+
+def draw_pose(img, d, K, size):
+    """Draw the estimated pose of `d`: x, y and the front normal (-z) as labelled arrows."""
+    rvec, tvec = d.pose(K, np.zeros(5), size=size)
+    o, x, y, n = pose_axes_px(K, rvec, tvec, size)
+    axes = ((x, VERMILLION, "x"), (y, YELLOW, "y"), (n, SKY, "-z"))
+    for tip, col, _ in axes:
+        _arrow(img, o, tip, col)
+    cv2.circle(img, _pt(o), 5 << SH, BLACK, -1, cv2.LINE_AA, SH)
+    cv2.circle(img, _pt(o), 3 << SH, SKY, -1, cv2.LINE_AA, SH)
+    for tip, _, s in axes:
+        _axis_label(img, s, tip, o)
 
 
 def main(out_path="docs/saddletag_detection.png"):
@@ -79,7 +132,7 @@ def main(out_path="docs/saddletag_detection.png"):
     out = cv2.cvtColor((gray // QUANT * QUANT + QUANT // 2).astype(np.uint8), cv2.COLOR_GRAY2BGR)
     for d in dets:
         _draw(out, d, 1, 0, 0)
-        _axes(out, d)
+        draw_pose(out, d, K, SIZE)
     # inset: 4x magnification of the small, blurred tag, without axes
     d = next(d for d in dets if d.id == INSET_ID)
     c = d.corners.mean(0)
