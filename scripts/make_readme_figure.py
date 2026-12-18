@@ -66,7 +66,7 @@ def _draw(canvas, d, scale, ox, oy, label=True):
 
 # axis colours (BGR): x red, y green, z blue, the usual RGB = XYZ convention; the black outline
 # separates the green y arrow from the green frame
-RED, GREEN_AX, BLUE = (40, 40, 235), (60, 230, 60), (255, 130, 30)
+RED, GREEN_AX, BLUE = (0, 0, 255), (0, 255, 0), (255, 0, 0)
 MIN_LABEL_PX = 12               # skip an axis label when the projected axis is shorter than this
 
 
