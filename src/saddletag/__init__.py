@@ -494,6 +494,8 @@ def _measure(img, H, obj):
 GATE_MPX = 6.0          # the blur gate / pattern check works on a copy with about this many px per module
 DENSE_MIN_FIT = 0.85     # the dense result is used only if the fitted model correlates at least this well
 MOTION_BELOW = 0.995      # ... and the isotropic model correlates worse than this
+BLUR_WIDE = 0.5         # blur std (modules) from which the fitted model must correlate at least BLUR_MIN_FIT to count
+BLUR_MIN_FIT = (0.86, 0.90)   # ... for an exact decode / a decode with corrected bits
 MOTION_FROM = 1.2       # look for directional (motion) blur when the isotropic blur estimate exceeds this (px)
 
 
@@ -785,7 +787,10 @@ def _dense(gray, d, H, mpx):
         if it > 0:                                               # blur and pose refine each other
             s, fit = m.blur_sigma(0.8 * s, 1.25 * s, 3)
             sigma = s / m.scale
-            d.score = max(d.score, fit)
+            # a blur this wide (std >= BLUR_WIDE modules) erases the data modules, so the frame alone would carry
+            # the correlation: such a fit may lift the score only if it is very good
+            if fit >= BLUR_MIN_FIT[min(d.hamming, 1)] or sigma * sigma + L * L / 12.0 < (BLUR_WIDE * mpx) ** 2:
+                d.score = max(d.score, fit)
         H2 = m.align(s)
         if H2 is None:
             break
