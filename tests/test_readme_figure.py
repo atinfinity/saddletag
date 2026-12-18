@@ -10,6 +10,7 @@ def test_readme_figure_script(tmp_path):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     out = tmp_path / "fig.png"
-    mod.main(out)          # exits with SystemExit unless the detected IDs == {0, 7, 21}
+    _, ids = mod.main(out)
+    assert ids == {0, 7, 21}
     img = cv2.imread(str(out))
     assert img.shape == (720, 1280, 3)

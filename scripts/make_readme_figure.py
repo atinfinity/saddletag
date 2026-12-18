@@ -52,7 +52,7 @@ def _text(img, s, org, scale=0.9):
         cv2.putText(img, s, org, cv2.FONT_HERSHEY_SIMPLEX, scale, col, th, cv2.LINE_AA)
 
 
-def _draw(canvas, d, scale, ox, oy, k, label=True):
+def _draw(canvas, d, scale, ox, oy, label=True):
     """Draw one detection on `canvas`; image coordinates map to canvas by (p - (ox, oy)) * scale."""
     m = lambda p: (np.asarray(p, float) - (ox, oy)) * scale  # noqa: E731
     c = np.array([m(p) for p in d.corners])
@@ -78,16 +78,18 @@ def main(out_path="docs/saddletag_detection.png"):
     # The detector sees `gray`; the figure shows a coarsened copy so that sensor noise does not bloat the PNG.
     out = cv2.cvtColor((gray // QUANT * QUANT + QUANT // 2).astype(np.uint8), cv2.COLOR_GRAY2BGR)
     for d in dets:
-        _draw(out, d, 1, 0, 0, K)
+        _draw(out, d, 1, 0, 0)
         _axes(out, d)
     # inset: 4x magnification of the small, blurred tag, without axes
     d = next(d for d in dets if d.id == INSET_ID)
     c = d.corners.mean(0)
     half, mag = 40, 4
-    x0, y0 = int(round(c[0])) - half, int(round(c[1])) - half
+    x0 = min(max(int(round(c[0])) - half, 0), W - 2 * half)     # keep the crop inside the image
+    y0 = min(max(int(round(c[1])) - half, 0), H - 2 * half)
     patch = cv2.resize(cv2.cvtColor(gray[y0:y0 + 2 * half, x0:x0 + 2 * half], cv2.COLOR_GRAY2BGR),
                        None, fx=mag, fy=mag, interpolation=cv2.INTER_CUBIC)
-    _draw(patch, d, mag, x0, y0, K, label=False)
+    # cv2.resize maps source pixel p to output pixel mag*(p - x0) + (mag - 1) / 2
+    _draw(patch, d, mag, x0 - (mag - 1) / (2 * mag), y0 - (mag - 1) / (2 * mag), label=False)
     ph = patch.shape[0]
     ix, iy = W - ph - 16, H - ph - 16
     cv2.rectangle(out, (ix - 2, iy - 2), (ix + ph + 1, iy + ph + 1), WHITE, 2, cv2.LINE_AA)
@@ -98,7 +100,7 @@ def main(out_path="docs/saddletag_detection.png"):
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(out_path), out, [cv2.IMWRITE_PNG_COMPRESSION, 9])
-    return out_path
+    return out_path, ids
 
 
 if __name__ == "__main__":
