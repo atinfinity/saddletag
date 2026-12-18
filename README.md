@@ -100,6 +100,7 @@ dets = trk.update(gray)
 | `benchmarks/bench_speed.py`, `benchmarks/bench_track.py` | 速度、追跡モード |
 | `benchmarks/eval_survey.py` | 既存の比較研究の手順に合わせた評価（FMAC 方式の 6 自由度精度、誤検出、モーションブラー・影・低照度） |
 | `benchmarks/results/` | ベンチマーク結果（JSON） |
+| `docs/prior_art.md` | 先行研究の調査（近い設計、見つからなかった点、調べきれていない範囲） |
 | `docs/` | サンプル画像、印刷用 SVG |
 
 ベンチマークは `uv sync --group bench` の後、`benchmarks/` から実行します（例：`cd benchmarks && uv run python bench.py`、`uv run python eval_survey.py robust`）。結果は `benchmarks/results/` に書き出されます。
