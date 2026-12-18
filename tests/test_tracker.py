@@ -10,7 +10,7 @@ W, H = 640, 360
 K = np.array([[460.0, 0, W / 2 - .5], [0, 460.0, H / 2 - .5], [0, 0, 1]])   # smoke-test K scaled to 640 px
 SIZE = 0.1
 IDS = (3, 5, 9)
-# Tracker corners vs. full-frame detect corners (px). Measured max over these sequences is 0.04 px
+# Tracker corners vs. full-frame detect corners (px). Measured max over these sequences is 0.047 px
 # (the Tracker detects in a re-scaled crop, so sub-pixel differences are expected); 0.2 px leaves
 # 5x headroom for platform float differences, yet is far below the tag size (~85 px), so a wrong
 # tag or wrong corner order would still fail.
