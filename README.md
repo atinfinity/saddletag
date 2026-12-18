@@ -62,28 +62,29 @@ dets = trk.update(gray)
 
 ## 合成画像での評価（抜粋）
 
-合成画像（1280×720、焦点距離 920 px、タグ 100 mm 角、ガウスノイズ σ=2）での結果です。比較対象は OpenCV 5.0 の ArUco（DICT_6X6_250、サブピクセル補正）と AprilTag 3（tag36h11、pupil-apriltags）。姿勢推定は 3 手法とも同じソルバー（IPPE の後に LM で精密化）ですが、入力の点は ArUco と AprilTag が外枠の 4 隅、SaddleTag が内部のサドル点です。ArUco と AprilTag は、検出した 4 隅の順序を真値に最も近くなるよう選んでから姿勢を求めており、比較対象に有利な条件です。
+合成画像（1280×720、焦点距離 920 px、タグ 100 mm 角、ガウスノイズ σ=2）での結果です。比較対象は OpenCV 5.0 の ArUco（DICT_6X6_250、サブピクセル補正）と AprilTag 3（tag36h11、pupil-apriltags）。姿勢推定は 3 手法とも同じソルバー（IPPE の後に LM で精密化）ですが、入力の点は ArUco と AprilTag が外枠の 4 隅、SaddleTag が内部のサドル点です。ArUco と AprilTag は、検出した 4 隅の順序を真値に最も近くなるよう選んでから姿勢を求めており、AprilTag は画素中心の取り方のずれ（平均の偏り）も真値から求めて補正しています。どちらも比較対象に有利な条件です。
 
-`benchmarks/eval_survey.py` の「FMAC 方式」の評価は、論文（Laurent & Sandoz）の再現ではありません。カメラパラメータと 6 自由度の走査だけを踏襲しており、レイトレーシング・ピンぼけ・回折は再現していません。
+`benchmarks/eval_survey.py` の「FMAC 方式」の評価は、Laurent と Sandoz の論文 [1] の再現ではありません。カメラパラメータと 6 自由度の走査だけを踏襲しており、レイトレーシング・ピンぼけ・回折は再現していません。
 
 ### 並進誤差（単位 mm、小さいほど良い）
 
 - 値: 推定したタグ中心の位置（カメラ座標の 3 次元ベクトル）と真の位置の距離（ユークリッド距離）。検出に成功したフレームだけの中央値。
 - 試行数: 各条件 60 フレーム（フレームごとにタグの傾き 0〜50° の一様乱数、タグの向き、ID、画面内の位置を変える）。
-- 共通の条件: ぼけ σ=0.7 px（下表で指定した行を除く）、ゲイン 1.0。
-- 出典: `benchmarks/bench.py`（乱数シード 1）→ `benchmarks/results/results.json`（`distance`、`blur`、`gain`）、直線ブレだけ `benchmarks/eval_survey.py robust` → `benchmarks/results/results_robust.json`（`motion_px`）。
+- 共通の条件: ぼけ σ=0.7 px、ゲイン 1.0（下表で別の値を指定した行を除く）。
+- 丸め: 1 未満は小数 2 桁、1 以上は有効数字 2 桁。
+- 出典: `benchmarks/bench.py`（乱数シード 1）→ `benchmarks/results/results.json`（`distance`、`blur`、`gain`）、直線ブレだけ `benchmarks/eval_survey.py robust`（乱数シード 21）→ `benchmarks/results/results_robust.json`（`motion_px`）。
 
 | 条件 | SaddleTag | AprilTag 3 | ArUco |
 |---|---|---|---|
 | 距離 0.75 m | 0.07 | 0.10 | 1.6 |
 | 距離 2.5 m | 0.74 | 1.8 | 31 |
 | ガウスぼけ σ=3 px（距離 0.75 m） | 0.07 | 0.30 | 8.5 |
-| 直線ブレ 12 px（距離 0.75 m） | 0.34 | 0.66 | 17.5 |
-| 白飛び ゲイン 1.7 倍（距離 0.75 m） | 0.14 | 6.4 | 8.75 |
+| 直線ブレ 12 px（距離 0.75 m） | 0.34 | 0.66 | 17 |
+| 白飛び ゲイン 1.7 倍（距離 0.75 m、ぼけ σ=1.0 px） | 0.14 | 6.4 | 8.8 |
 
 - 距離: カメラからタグ中心までの奥行き（カメラ座標の z）。
 - ガウスぼけ σ: 画像に掛けたガウスぼけの標準偏差（単位 px）。
-- 直線ブレ: ブレの長さ 12 px（向きはフレームごとにランダム）。ぼけ σ=0.7 px の上にさらに掛けています。ここでの試行は 60 フレームで、SaddleTag は 59 フレーム、ArUco は 48 フレーム（検出率 80%）でしか検出できず、中央値はそのフレームだけの値です。AprilTag は全フレームで検出できました。
+- 直線ブレ: ブレの長さ 12 px（向きはフレームごとにランダム）。ぼけ σ=0.7 px の上にさらに掛けています。ここでの試行は 60 フレームで、SaddleTag は 59 フレーム、ArUco は 48 フレーム（検出率 80%）でしか検出できず、中央値はそのフレームだけの値です。AprilTag は全フレームで検出できました。この行だけ別のスクリプトで、乱数シードと画面内の位置の範囲がほかの行と違うため、ほかの行と数値をそのまま比べられません。
 - 白飛び: 画素値を 1.7 倍して 255 で飽和させた画像（白 215 は飽和し、背景も明るくなる）。
 
 ### 検出率（単位 %、大きいほど良い）
@@ -100,7 +101,7 @@ dets = trk.update(gray)
 
 - 値: 1 フレームの検出にかかった時間（姿勢推定は含まない）。フレームごとに 7 回測った最小値の、10 フレームの中央値。
 - 条件: 単一スレッド、タグ 1 枚（ID 5）、距離 0.5〜0.9 m、傾き 0〜45°。SaddleTag は既定の設定（作業画像 640 px）、AprilTag は `quad_decimate=2.0`。
-- 出典: `benchmarks/bench_speed.py` → `benchmarks/results/results_speed.json`。
+- 出典: `benchmarks/bench_speed.py`（乱数シード 8）→ `benchmarks/results/results_speed.json`。
 - 測定環境: JSON には記録がありません（未確認）。絶対値は環境で変わるため、手法どうしの大小関係の目安として見てください。
 
 | 画像 | SaddleTag | AprilTag 3 | ArUco |
@@ -137,6 +138,10 @@ dets = trk.update(gray)
 | `docs/` | サンプル画像、印刷用 SVG |
 
 ベンチマークは `uv sync --group bench` の後、`benchmarks/` から実行します（例：`cd benchmarks && uv run python bench.py`、`uv run python eval_survey.py robust`）。結果は `benchmarks/results/` に書き出されます。
+
+## 参考文献
+
+1. Guillaume J. Laurent, Patrick Sandoz. "FMAC: a Fair Fiducial Marker Accuracy Comparison Software." arXiv:2601.07723 [cs.CV], 2026. https://arxiv.org/abs/2601.07723 （doi:[10.48550/arXiv.2601.07723](https://doi.org/10.48550/arXiv.2601.07723)）
 
 ## ライセンス
 
