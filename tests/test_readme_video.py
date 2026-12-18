@@ -42,5 +42,6 @@ def test_motion_is_periodic():
 def test_display_frame_close_to_detector_input():
     mod = _load()
     bg = mod.rd.background(mod.W, mod.H, np.random.default_rng(mod.SEED))
+    mod.cv2.setRNGSeed(mod.SEED)
     clean, noisy = mod.frame(0, bg)
     assert np.abs(noisy.astype(int) - clean.astype(int)).max() <= 6 * mod.NOISE

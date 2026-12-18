@@ -124,8 +124,9 @@ def main(out_path="docs/saddletag_tracking.gif", check_dir=None):
     stats = {"ids": ids, "full_frames": full, "bytes": size}
     if check_dir is not None:
         errs, first = check_frames(out_path, check_dir, frames)
-        stats["mean_err"] = max(errs)
+        stats["max_mean_err"] = max(errs)
         bg = rd.background(W, H, np.random.default_rng(SEED))
+        cv2.setRNGSeed(SEED)            # same noise as frame 0 in build_frames
         _, noisy = frame(0, bg)
         trk = st.Tracker()
         d = next(d for d in trk.update(noisy) if d.id == FAR_ID)
@@ -143,5 +144,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="docs/saddletag_tracking.gif")
     ap.add_argument("--check-dir", default=None)
-    _, s = main(**{"out_path": ap.parse_args().out, "check_dir": ap.parse_args().check_dir})
-    print(f"{s['bytes']} bytes, full_frames={s['full_frames']}", f"max mean err={s.get('mean_err')}")
+    args = ap.parse_args()
+    _, s = main(args.out, args.check_dir)
+    print(f"{s['bytes']} bytes, full_frames={s['full_frames']}, max_mean_err={s.get('max_mean_err')}")
