@@ -1,0 +1,97 @@
+# SaddleTag（仮称）
+
+ビットそのものをサドル点（チェッカー模様の交点）にした正方形のフィデューシャルマーカーと、その検出器の試作です。Python + OpenCV + numpy だけで動きます。
+
+![samples](docs/saddletag_samples.png)
+
+> **注意**：性能の数値はすべて合成画像での結果です。実機のカメラや印刷物では未検証です。
+
+## 設計
+
+- 10×10 モジュール。外周 1 モジュールが黒枠、内側が 4×4 ブロック（16 ビット）。
+- 各ブロックは 2×2 の小さなチェッカーで、その極性が 1 ビット。全ビットの中心がサブピクセル特徴点（サドル点）になる。
+- 辞書は 32 ID、回転を含む最小ハミング距離 5、2 ビットまで訂正。
+- サドル点は 2 本の線の交点なので、白飛びやボケで辺が動いても位置がずれにくい。
+
+## 検出の流れ
+
+1. 縮小した作業画像で四角形を検出。復号できなかった小さな四角形らしい領域は、2 倍細かい倍率で見直す。
+2. 対角の差分で復号（しきい値不要）、黒枠と余白を確認。
+3. フル解像度でサドル点をサブピクセル精緻化。
+4. 模様全体と画像の相関で誤復号を除外（ぼけ判定を兼ねる）。
+5. ぼけている・小さいタグだけ、既知の模様全体を画像に合わせ込む。ぼけはガウス＋直線ブレとして画像から推定。
+
+## セットアップ
+
+[uv](https://docs.astral.sh/uv/) を使います。
+
+```sh
+uv sync                       # 本体 + pytest
+uv sync --group bench         # ベンチマーク用の依存（pupil-apriltags, scipy, scikit-image）も入れる
+uv run pytest                 # テスト
+uv run saddletag frame.png    # 画像中のタグを検出して ID と四隅を表示
+```
+
+## 使い方
+
+```python
+import cv2, saddletag as st
+
+cv2.imwrite("tag0.png", st.draw(0))                 # マーカー画像
+open("tag0.svg", "w").write(st.svg(0, size_mm=100)) # 印刷用 SVG
+
+gray = cv2.imread("frame.png", cv2.IMREAD_GRAYSCALE)
+for d in st.detect(gray):
+    rvec, tvec = d.pose(K, dist, size=0.10)         # size = 黒枠外側の一辺 [m]
+
+trk = st.Tracker()                                  # 動画：前フレームの周辺だけを探す
+dets = trk.update(gray)
+```
+
+- 印刷時は周囲に 1 モジュール以上の白い余白を残す。
+- sRGB などガンマのかかった画像では `st.set_gamma("srgb")`。
+- `detect(gray, small_tags="off" | "auto" | "thorough")` で小さいタグの見直しを切り替え。
+- `st.DENSE_FROM = 0.09` で精度優先（遅くなる）。
+
+## 合成画像での評価（抜粋）
+
+1280×720、タグ 100 mm 角、並進誤差の中央値。比較対象は OpenCV 5.0 の ArUco（6×6、サブピクセル補正）と AprilTag 3（tag36h11、pupil-apriltags）。姿勢推定は 3 手法とも同じソルバー。
+
+| 条件 | SaddleTag | AprilTag 3 | ArUco |
+|---|---|---|---|
+| 0.75 m | 0.07 mm | 0.10 mm | 1.6 mm |
+| 2.5 m | 0.74 mm | 1.8 mm | 31 mm |
+| ガウスぼけ σ=3 px | 0.07 mm | 0.30 mm | 8.5 mm |
+| 直線ブレ 12 px | 0.34 mm | 0.66 mm | 17.5 mm |
+| 白飛び（ゲイン 1.7 倍） | 0.14 mm | 6.4 mm | 8.5 mm |
+| 内側を 20% 遮蔽（検出率） | 100% | 2% | 8% |
+| 処理時間 720p 鮮明 | 約 3〜4.5 ms | 約 14 ms | 約 14 ms |
+| 処理時間 720p 直線ブレ 12 px | 約 18 ms | 約 12 ms | 約 14 ms |
+
+全結果は `benchmarks/results/` にあります。
+
+## 既知の弱点
+
+- 枠が欠ける遮蔽に弱い（辺を 10% 隠すとほぼ検出できない）。
+- 極端な低コントラストでは AprilTag だけが検出できる領域がある。
+- ブレた画像の処理は遅い。
+- ID は 32 個だけ。
+- 実機未検証。レンズ歪みは姿勢推定でのみ考慮。
+- Python 実装。C++ への移植は未着手。
+
+## ファイル
+
+| パス | 内容 |
+|---|---|
+| `src/saddletag/__init__.py` | マーカー生成、辞書、検出器、追跡 |
+| `src/saddletag/render.py` | 合成画像レンダラ（`from saddletag import render`） |
+| `src/saddletag/__main__.py` | コマンドライン（`saddletag` / `python -m saddletag`） |
+| `tests/` | スモークテスト |
+| `benchmarks/bench.py` | 距離・ぼけ・白飛び・傾きのベンチマーク |
+| `benchmarks/bench_occlusion.py` | 遮蔽 |
+| `benchmarks/bench_speed.py`, `benchmarks/bench_track.py` | 速度、追跡モード |
+| `benchmarks/eval_survey.py` | 既存の比較研究の手順に合わせた評価（FMAC 方式の 6 自由度精度、誤検出、モーションブラー・影・低照度） |
+| `benchmarks/results/` | ベンチマーク結果（JSON） |
+| `docs/` | サンプル画像、印刷用 SVG |
+
+ベンチマークは `uv sync --group bench` の後、`benchmarks/` から実行します（例：`cd benchmarks && uv run python bench.py`、`uv run python eval_survey.py robust`）。結果は `benchmarks/results/` に書き出されます。

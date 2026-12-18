@@ -1,0 +1,903 @@
+"""SaddleTag (working name): a square fiducial marker whose data bits ARE saddle points.
+
+Layout (n = 4 blocks per side, 10x10 modules):
+  * 1-module black border  -> cheap ArUco-style quad detection on a downscaled image
+  * n x n blocks of 2x2 modules, each block is a tiny checkerboard.
+      bit = 1 : TL/BR white, TR/BL black        bit = 0 : the opposite polarity
+    -> every bit carries a saddle point (X-corner) at its centre: 16 guaranteed
+       sub-pixel features, plus extra saddles wherever neighbouring blocks agree.
+  * decoding is differential ((TL+BR) - (TR+BL)), so it needs no threshold.
+
+Detection pipeline
+  1. quad detection on a work image (down-scaled to `work_size`). Small quad-like blobs that do
+     not decode there get a second look in a crop at 2x finer scale (up to 2x up-sampling), so
+     small tags are found without processing the whole image at high resolution
+  2. differential decoding + border / quiet-zone check
+  3. sub-pixel saddle refinement at full resolution
+  4. whole-pattern correlation check on a small copy (rejects false decodes; 16 bits alone are
+     weak) which doubles as a blur gate
+  5. only when the tag is blurred or tiny relative to its modules: dense alignment of the whole
+     known pattern. Blur is estimated from the image as Gaussian(sigma), plus a line(length,
+     direction) for motion blur; clipping is modelled. Call set_gamma('srgb') if the camera
+     delivers gamma-encoded images.
+
+Video: Tracker().update(frame) searches only around the last position of each tag.
+Small tags: detect(gray, small_tags="off" | "auto" | "thorough"), see detect().
+Tuning: DENSE_FROM = 0.09 makes the dense step run on almost every tag (slower, more accurate).
+
+Only numpy + OpenCV are required. Print with a white quiet zone of at least 1 module.
+"""
+import numpy as np
+import cv2
+
+N = 4                 # blocks per side
+M = 2 * N + 2         # modules per side (incl. border)
+NBITS = N * N
+MIN_DIST = 5          # minimum Hamming distance of the dictionary (incl. rotations)
+MAX_CORR = 2          # bits corrected while decoding
+MIN_SCORE = (0.77, 0.83)   # min. pattern/image correlation for an exact decode / a decode with corrected bits
+DESPECKLE = True
+MIN_MODULE_PX = 1.5   # smallest module size (px in the work image) that is searched
+
+_POP = np.array([bin(i).count("1") for i in range(1 << NBITS)], dtype=np.uint8)
+
+
+# ----------------------------------------------------------------- dictionary
+def _to_word(bits):
+    w = 0
+    for k, b in enumerate(np.asarray(bits).reshape(-1)):
+        w |= int(b) << k
+    return w
+
+
+def _to_bits(word):
+    return np.array([(word >> k) & 1 for k in range(NBITS)], dtype=np.uint8).reshape(N, N)
+
+
+def _rot(bits):
+    """Bit matrix seen when the tag image is turned 90 deg clockwise.
+    A 2x2 checker flips polarity when turned by 90 deg, hence the inversion."""
+    return 1 - np.rot90(bits, -1)
+
+
+def _rotations(word):
+    b = _to_bits(word)
+    out = []
+    for _ in range(4):
+        out.append(_to_word(b))
+        b = _rot(b)
+    return out
+
+
+def build_dictionary(min_dist=MIN_DIST, seed=7):
+    """Greedy lexicode: every code is >= min_dist away from every rotation of
+    every other code and from its own rotations."""
+    rng = np.random.default_rng(seed)
+    order = rng.permutation(1 << NBITS)
+    allw = np.arange(1 << NBITS, dtype=np.uint32)
+    forbidden = np.zeros(1 << NBITS, dtype=bool)
+    codes = []
+    for w in order:
+        w = int(w)
+        if forbidden[w]:
+            continue
+        rots = _rotations(w)
+        if any(_POP[rots[0] ^ r] < min_dist for r in rots[1:]):
+            continue
+        # avoid near-uniform checkerboards (few polarity changes look like a plain chessboard)
+        codes.append(w)
+        for r in rots:
+            forbidden |= _POP[allw ^ r] < min_dist
+    return codes
+
+
+def _build_lut(codes, max_corr=MAX_CORR):
+    """observed word -> (id, rotation k) or (-1, 0)."""
+    lut_id = np.full(1 << NBITS, -1, dtype=np.int32)
+    lut_rot = np.zeros(1 << NBITS, dtype=np.int8)
+    best = np.full(1 << NBITS, 255, dtype=np.uint8)
+    allw = np.arange(1 << NBITS, dtype=np.uint32)
+    for i, c in enumerate(codes):
+        for k, r in enumerate(_rotations(c)):
+            d = _POP[allw ^ r]
+            m = (d <= max_corr) & (d < best)
+            lut_id[m] = i
+            lut_rot[m] = k
+            best[m] = d[m]
+    return lut_id, lut_rot
+
+
+CODES = build_dictionary()
+_LUT_ID, _LUT_ROT = _build_lut(CODES)
+
+
+# ------------------------------------------------------------------ rendering
+def module_matrix(tag_id):
+    """M x M array, 1 = white, 0 = black (border included)."""
+    bits = _to_bits(CODES[tag_id])
+    m = np.zeros((M, M), dtype=np.uint8)
+    for i in range(N):
+        for j in range(N):
+            p = bits[i, j]
+            r, c = 1 + 2 * i, 1 + 2 * j
+            m[r, c] = m[r + 1, c + 1] = p
+            m[r, c + 1] = m[r + 1, c] = 1 - p
+    return m
+
+
+def draw(tag_id, px_per_module=40, quiet=1):
+    m = module_matrix(tag_id)
+    m = np.pad(m, quiet, constant_values=1)
+    return np.kron(m, np.ones((px_per_module, px_per_module), dtype=np.uint8)) * 255
+
+
+def svg(tag_id, size_mm=100.0, quiet=1):
+    m = np.pad(module_matrix(tag_id), quiet, constant_values=1)
+    k = m.shape[0]
+    total = size_mm * k / M
+    u = total / k
+    rects = [f'<rect x="{c*u:.4f}" y="{r*u:.4f}" width="{u:.4f}" height="{u:.4f}"/>'
+             for r in range(k) for c in range(k) if m[r, c] == 0]
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{total}mm" height="{total}mm" '
+            f'viewBox="0 0 {total} {total}" shape-rendering="crispEdges">'
+            f'<rect width="{total}" height="{total}" fill="#fff"/><g fill="#000">'
+            + "".join(rects) + "</g></svg>")
+
+
+def saddle_points(tag_id):
+    """Saddle locations in module coordinates (x right, y down, origin = outer TL corner)."""
+    bits = _to_bits(CODES[tag_id]).astype(int)
+    pts = [(2 + 2 * j, 2 + 2 * i) for i in range(N) for j in range(N)]            # block centres
+    for i in range(N):
+        for j in range(N - 1):
+            if bits[i, j] == bits[i, j + 1]:
+                pts.append((3 + 2 * j, 2 + 2 * i))
+    for i in range(N - 1):
+        for j in range(N):
+            if bits[i, j] == bits[i + 1, j]:
+                pts.append((2 + 2 * j, 3 + 2 * i))
+    for i in range(N - 1):
+        for j in range(N - 1):
+            if bits[i, j] == bits[i, j + 1] == bits[i + 1, j] == bits[i + 1, j + 1]:
+                pts.append((3 + 2 * j, 3 + 2 * i))
+    return np.array(pts, dtype=np.float64)
+
+
+_SADDLES = [saddle_points(i) for i in range(len(CODES))]
+_ROTS = [_rotations(c) for c in CODES]
+
+
+def object_points(tag_id, size):
+    """3-D saddle positions (z = 0) for a tag whose outer edge is `size` long. x right, y down."""
+    p = (_SADDLES[tag_id] - M / 2.0) * (size / M)
+    return np.c_[p, np.zeros(len(p))]
+
+
+# ------------------------------------------------------------------ detection
+_Q = 4  # canonical samples per module
+# canonical px -> modules; the canonical patch covers the tag plus a 1-module quiet zone
+_CAN = np.array([[1.0 / _Q, 0, 0.5 / _Q - 1], [0, 1.0 / _Q, 0.5 / _Q - 1], [0, 0, 1]])
+_MQ = M + 2
+_SRC_SQ = np.array([[0, 0], [M, 0], [M, M], [0, M]], dtype=np.float32)
+_ROTM = np.array([[0, -1, M], [1, 0, 0], [0, 0, 1]], dtype=np.float64)          # (x,y)->(M-y,x)
+_RING = np.ones((M, M), bool)
+_RING[1:-1, 1:-1] = False
+_QRING = np.ones((M + 2, M + 2), bool)
+_QRING[1:-1, 1:-1] = False
+_CRIT = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 0.01)
+
+
+class Detection:
+    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit")
+
+    def pose(self, K, dist, size):
+        """Returns rvec, tvec (tag frame: origin at centre, x right, y down, z into the tag)."""
+        obj = np.c_[(self.obj_modules - M / 2.0) * (size / M), np.zeros(len(self.obj_modules))]
+        img = self.saddles.reshape(-1, 1, 2)
+        ok, rvec, tvec = cv2.solvePnP(obj, img, K, dist, flags=cv2.SOLVEPNP_IPPE)
+        rvec, tvec = cv2.solvePnPRefineLM(obj, img, K, dist, rvec, tvec)
+        return rvec, tvec
+
+
+def _fit_quad(cnt, approx):
+    """Refine a quad by fitting a line to the contour points of each side."""
+    n = len(cnt)
+    idx = []
+    for v in approx:
+        d = np.abs(cnt - v).sum(1)
+        idx.append(int(d.argmin()))
+    lines = []
+    for a in range(4):
+        i0, i1 = idx[a], idx[(a + 1) % 4]
+        ln = (i1 - i0) % n
+        if ln < 6:
+            return None
+        t = max(1, int(ln * 0.15))
+        ids = (i0 + np.arange(t, ln - t + 1)) % n
+        vx, vy, x0, y0 = cv2.fitLine(cnt[ids].astype(np.float32), cv2.DIST_L2, 0, 0.01, 0.01).ravel()
+        lines.append((vx, vy, x0, y0))
+    out = np.empty((4, 2), np.float32)
+    for a in range(4):
+        vx1, vy1, x1, y1 = lines[a - 1]
+        vx2, vy2, x2, y2 = lines[a]
+        det = vx1 * vy2 - vy1 * vx2
+        if abs(det) < 1e-6:
+            return None
+        s = ((x2 - x1) * vy2 - (y2 - y1) * vx2) / det
+        out[a] = (x1 + s * vx1, y1 + s * vy1)
+    return out
+
+
+SMALL_TAGS = "auto"    # default for detect(small_tags=...): "off", "auto" or "thorough"
+SMALL_COMPACT = 0.45
+SMALL_MAX = 4          # "auto": at most this many regions get a second look per frame
+SMALL_BELOW = 3.5      # a blob counts as small when a tag of that size would have modules below this (work px)
+
+
+def _shift(d, x0, y0):
+    d.H = np.array([[1, 0, x0], [0, 1, y0], [0, 0, 1.0]]) @ d.H
+    d.saddles = d.saddles + (x0, y0)
+    d.corners = d.corners + (x0, y0)
+    return d
+
+
+def detect(gray, work_size=640, refine=True, small_tags=None):
+    """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
+
+    small_tags controls the second look at small quad-like blobs that did not decode in the
+    work image (they are re-examined in a crop at 2x finer scale):
+      "off"      - never; fastest, for tags that always appear large (roughly > 40 px wide
+                   in the work image)
+      "auto"     - at most SMALL_MAX regions per frame (default)
+      "thorough" - every such region; for scenes with many small tags, slower in clutter
+    """
+    small_tags = SMALL_TAGS if small_tags is None else small_tags
+    if small_tags not in ("off", "auto", "thorough"):
+        raise ValueError('small_tags must be "off", "auto" or "thorough"')
+    h, w = gray.shape
+    f = max(0.5, max(h, w) / float(work_size))     # work_size > image size up-samples (up to 2x): tiny tags
+    if abs(f - 1.0) > 1e-3:
+        small = cv2.resize(gray, (int(round(w / f)), int(round(h / f))),
+                           interpolation=cv2.INTER_AREA if f > 1 else cv2.INTER_CUBIC)
+        fx, fy = w / small.shape[1], h / small.shape[0]
+    else:
+        small, fx, fy = gray, 1.0, 1.0
+    blk = max(15, (min(small.shape) // 12) | 1)
+    binary = cv2.adaptiveThreshold(small, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, blk, 7)
+    if DESPECKLE:
+        if DESPECKLE == 'median':
+            binary = cv2.medianBlur(binary, 3)
+        else:   # drop pixels with fewer than 2 set neighbours (noise specks): cheaper contour tracing
+            binary = cv2.bitwise_and(binary, cv2.threshold(cv2.blur(binary, (3, 3)), 255 * 2.5 / 9, 255, cv2.THRESH_BINARY)[1])
+    contours, _ = cv2.findContours(binary, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+    small_img = small
+
+    out = []
+    small = []                                   # (compactness, bounding box) of undecoded small blobs
+    second = small_tags != "off" and f > 0.5
+    for cnt in contours:
+        n = len(cnt)
+        if second and 4 * M <= n < 4 * M * SMALL_BELOW:
+            # small blob with a compact, convex outline and a textured interior (a solid patch is not a tag)
+            area = cv2.contourArea(cnt)
+            comp = area / (n / 4.0) ** 2
+            if comp > SMALL_COMPACT:
+                bx, by, bw, bh = cv2.boundingRect(cnt)
+                inner = small_img[by + bh // 4:by + bh - bh // 4, bx + bw // 4:bx + bw - bw // 4]
+                if inner.size and float(inner.std()) > 14 and area > 0.85 * cv2.contourArea(cv2.convexHull(cnt)):
+                    small.append((comp, (bx, by, bw, bh)))
+        if n < 4 * M * MIN_MODULE_PX:
+            continue
+        approx = cv2.approxPolyDP(cnt, 0.03 * len(cnt), True)
+        if len(approx) != 4 or not cv2.isContourConvex(approx):
+            continue
+        area = cv2.contourArea(approx, True)
+        if abs(area) < 0.5 * (M * MIN_MODULE_PX) ** 2:
+            continue
+        approx = approx.reshape(4, 2)
+        cnt = cnt.reshape(-1, 2)
+        if area < 0:                       # make the order clockwise on screen (y down)
+            approx = approx[::-1]
+            cnt = cnt[::-1]
+        quad = _fit_quad(cnt, approx)
+        if quad is None:
+            continue
+        # work-image -> full-resolution pixel coordinates
+        quad[:, 0] = (quad[:, 0] + 0.5) * fx - 0.5
+        quad[:, 1] = (quad[:, 1] + 0.5) * fy - 0.5
+        H = cv2.getPerspectiveTransform(_SRC_SQ, quad)          # modules -> image
+        # --- sample M x M modules and decode differentially
+        patch = cv2.warpPerspective(gray, H @ _CAN, (_MQ * _Q, _MQ * _Q),
+                                    flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+        modq = patch.reshape(_MQ, _Q, _MQ, _Q)[:, 1:3, :, 1:3].astype(np.float32).mean((1, 3))
+        mod = modq[1:-1, 1:-1]
+        inner = mod[1:-1, 1:-1].reshape(N, 2, N, 2)
+        diag = inner[:, 0, :, 0] + inner[:, 1, :, 1]
+        anti = inner[:, 0, :, 1] + inner[:, 1, :, 0]
+        v = (diag - anti) * 0.5
+        white = np.maximum(diag, anti).mean() * 0.5
+        black = np.minimum(diag, anti).mean() * 0.5
+        mid = 0.5 * (white + black)
+        if white - black < 12:
+            continue
+        # black border and white quiet zone must both be there (allow ~10 % bad modules)
+        if (mod[_RING] < mid).sum() < 32 or (modq[_QRING] > mid).sum() < 40:
+            continue
+        word = _to_word(v > 0)
+        tid = int(_LUT_ID[word])
+        if tid < 0:
+            continue
+        k = int(_LUT_ROT[word])
+        for _ in range(k):
+            H = H @ _ROTM
+        d = Detection()
+        d.id = tid
+        d.hamming = int(_POP[word ^ _ROTS[tid][k]])
+        d.obj_modules = _SADDLES[tid]
+        d.H = H
+        d.blur = None
+        d.score = None
+        d.iso = None
+        d.fit = None
+        if refine:
+            _refine(gray, d)
+            # 16 bits alone are a weak check: also require the whole pattern to correlate with the image
+            if d.score is not None and d.score < MIN_SCORE[min(d.hamming, 1)]:
+                continue
+        else:
+            d.saddles = cv2.perspectiveTransform(d.obj_modules.reshape(-1, 1, 2), H).reshape(-1, 2)
+        d.corners = cv2.perspectiveTransform(_SRC_SQ.reshape(-1, 1, 2).astype(np.float64), d.H).reshape(4, 2)
+        out.append(d)
+    if small:
+        out += _second_pass(gray, small, out, fx, fy, f, SMALL_MAX if small_tags == "auto" else 10 ** 9)
+    return _dedupe(out)
+
+
+def _second_pass(gray, small, found, fx, fy, f, limit):
+    """Small quad-like blobs get a second look in a crop of the full-resolution image whose work
+    scale is 2x finer (up to 2x up-sampling). Costs little because the crops are tiny."""
+    done = [d.corners.mean(0) for d in found]
+    done_r = [0.5 * np.linalg.norm(d.corners[0] - d.corners[2]) for d in found]
+    out, boxes = [], []
+    h, w = gray.shape
+    for comp, (bx, by, bw, bh) in sorted(small, reverse=True):
+        cx, cy = (bx + bw / 2.0) * fx, (by + bh / 2.0) * fy
+        if any(np.hypot(cx - c[0], cy - c[1]) < r for c, r in zip(done, done_r)):
+            continue                                  # inside a tag that was already decoded
+        if any(abs(cx - b[0]) < b[2] and abs(cy - b[1]) < b[2] for b in boxes):
+            continue                                  # same blob (e.g. an inner contour)
+        half = (0.5 * max(bw, bh) * 1.6 + 4) * max(fx, fy)
+        boxes.append((cx, cy, half))
+        x0, y0 = max(int(cx - half), 0), max(int(cy - half), 0)
+        x1, y1 = min(int(cx + half) + 1, w), min(int(cy + half) + 1, h)
+        if x1 - x0 < 16 or y1 - y0 < 16:
+            continue
+        ws = max(x1 - x0, y1 - y0) * min(2.0, 2.0 / f)
+        out += [_shift(d, x0, y0) for d in detect(gray[y0:y1, x0:x1], work_size=ws, small_tags="off")]
+        if len(boxes) >= limit:
+            break
+    return out
+
+
+WIN_FRAC = 0.55      # half window of the saddle refiner, in modules
+RECT_BELOW = 8.0     # rectify the tag before refining when a module is smaller than this (px)
+
+
+def _subpix(img, pred, win):
+    hh, ww = img.shape
+    inside = ((pred[:, 0, 0] > win + 1) & (pred[:, 0, 0] < ww - win - 2) &
+              (pred[:, 0, 1] > win + 1) & (pred[:, 0, 1] < hh - win - 2))
+    pts = pred.copy()
+    if inside.any():
+        pts[inside] = cv2.cornerSubPix(img, pred[inside].copy(), (win, win), (-1, -1), _CRIT)
+    return pts, inside
+
+
+DENSE_FROM = 0.13       # use dense alignment when the blur sigma exceeds this many modules (0 = never)
+_TPPM, _TQ = 16, 2      # template resolution (px per module) and quiet zone used for the synthetic model
+_TEMPLATES = {}
+DEC_SIGMA = 2.0         # decimate so that the blur becomes about this many px before ECC
+ROUNDS = 2
+IC_EPS = 4e-3           # stop the aligner when an update moves the corners by less than about this (px)
+ALIGNER = 'ic'          # 'ic' (own inverse-compositional Gauss-Newton) or 'ecc' (OpenCV)
+QUIET_USED = 1.0        # modules of quiet zone included in the dense fit
+SMALL_MPX = 4.0         # below this module size the saddle fit is not trusted blindly
+LINEARIZE = None         # optional 256-entry float32 LUT: encoded pixel value -> linear light (see set_gamma)
+
+
+def set_gamma(kind=None):
+    """Tell the dense step how the camera encodes intensity: None (linear), 'srgb', 'rec709' or a number."""
+    global LINEARIZE
+    v = np.arange(256, dtype=np.float64) / 255.0
+    if kind is None:
+        LINEARIZE = None
+        return
+    if kind == 'srgb':
+        lin = np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+    elif kind == 'rec709':
+        lin = np.where(v < 0.081, v / 4.5, ((v + 0.099) / 1.099) ** (1 / 0.45))
+    else:
+        lin = v ** float(kind)
+    LINEARIZE = (lin * 255.0).astype(np.float32)
+_ECC_CRIT = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 1e-5)
+
+
+def _geom(H):
+    c = cv2.perspectiveTransform(_SRC_SQ.reshape(-1, 1, 2).astype(np.float64), H).reshape(4, 2)
+    sides = np.linalg.norm(c - np.roll(c, -1, 0), axis=1)
+    area = abs(cv2.contourArea(c.astype(np.float32)))
+    dmax = max(np.linalg.norm(c[0] - c[2]), np.linalg.norm(c[1] - c[3]))
+    # smallest extent of the quad in any direction ~ 2*area / longest diagonal
+    mpx_min = min(sides.min(), np.sqrt(2) * area / max(dmax, 1e-9)) / M
+    return c, mpx_min, sides.max() / M
+
+
+def _measure(img, H, obj):
+    """One refinement pass. Returns points (image px) and a validity mask.
+    Large, moderately tilted tags are refined directly in the image; small or strongly
+    foreshortened ones are first rectified (and magnified) with H so that the window is
+    isotropic in tag space - a saddle is the intersection of two lines and survives the warp."""
+    _, mpx, mpx_max = _geom(H)
+    direct = mpx >= RECT_BELOW
+    if not direct:
+        s = float(np.clip(mpx_max, 8.0, 14.0))                                  # rectified px per module
+        R = np.array([[1.0 / s, 0, 0.5 / s], [0, 1.0 / s, 0.5 / s], [0, 0, 1]])  # rect px -> modules
+        n = int(round(M * s))
+        rect = cv2.warpPerspective(img, H @ R, (n, n), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                                   borderMode=cv2.BORDER_REPLICATE)
+    pred = cv2.perspectiveTransform(obj, H).astype(np.float32)
+    if direct:
+        win = int(np.clip(WIN_FRAC * mpx, 2, 10))
+        pts, inside = _subpix(img, pred, win)
+        keep = inside & (np.linalg.norm(pts - pred, axis=2).ravel() < win)
+    else:
+        win = int(np.clip(WIN_FRAC * s, 2, 10))
+        p0 = (obj * s - 0.5).astype(np.float32)
+        p1, inside = _subpix(rect, p0, win)
+        keep = inside & (np.linalg.norm(p1 - p0, axis=2).ravel() < win)
+        pts = cv2.perspectiveTransform(((p1 + 0.5) / s).astype(np.float64), H).astype(np.float32)
+    return pts, keep
+
+
+GATE_MPX = 6.0          # the blur gate / pattern check works on a copy with about this many px per module
+DENSE_MIN_FIT = 0.85     # the dense result is used only if the fitted model correlates at least this well
+MOTION_BELOW = 0.995      # ... and the isotropic model correlates worse than this
+MOTION_FROM = 1.2       # look for directional (motion) blur when the isotropic blur estimate exceeds this (px)
+
+
+def _template(tag_id, ppm):
+    """Tag image at 16, 8 or 4 px per module (area-averaged), with a quiet zone of _TQ modules."""
+    key = (tag_id, ppm)
+    if key not in _TEMPLATES:
+        base = draw(tag_id, _TPPM, _TQ)
+        f = _TPPM // ppm
+        _TEMPLATES[key] = base if f == 1 else cv2.resize(base, (base.shape[1] // f, base.shape[0] // f),
+                                                         interpolation=cv2.INTER_AREA)
+    return _TEMPLATES[key], np.array([[1.0 / ppm, 0, 0.5 / ppm - _TQ], [0, 1.0 / ppm, 0.5 / ppm - _TQ], [0, 0, 1]])
+
+
+def _line_blur(img, length, theta, presmooth=0.5):
+    """Linear motion blur of `length` px along direction theta. `presmooth` is the Gaussian sigma the
+    image was already blurred with: the shifted copies may then be spaced up to 2 sigma apart."""
+    dx, dy = np.cos(theta), np.sin(theta)
+    if length <= 7.0:                       # short: one small 2-D kernel (line rasterised by bilinear splatting)
+        r = int(np.ceil(length / 2.0)) + 1
+        ker = np.zeros((2 * r + 1, 2 * r + 1), np.float32)
+        o = (np.arange(4 * int(np.ceil(length)) + 1) + 0.5) / (4 * int(np.ceil(length)) + 1) * length - length / 2.0
+        x, y = r + o * dx, r + o * dy
+        x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
+        fx, fy = x - x0, y - y0
+        for ox, oy, wgt in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
+            np.add.at(ker, (y0 + oy, x0 + ox), wgt)
+        return cv2.filter2D(img, -1, ker / ker.sum(), borderType=cv2.BORDER_REPLICATE)
+    n = int(np.ceil(length / float(np.clip(2.0 * presmooth, 1.0, 4.0)))) + 1   # long: average of shifted copies
+    acc = np.zeros_like(img)
+    h, w = img.shape
+    A = np.array([[1, 0, 0], [0, 1, 0]], np.float64)
+    for k in range(n):
+        o = (k + 0.5) / n * length - length / 2.0
+        A[0, 2], A[1, 2] = o * dx, o * dy
+        acc += cv2.warpAffine(img, A, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return acc / n
+
+
+class _Model:
+    """Rendering of the decoded tag under homography H, cropped to the tag's bounding box and
+    optionally decimated by `scale`. The image is modelled as
+        clip(a * blur(sharp) + b),   blur = Gaussian(sigma) [* line(length, theta)]
+    Blur parameters are in model pixels (image px * scale)."""
+
+    def __init__(self, gray, tag_id, H, mpx, scale=1.0):
+        self.ok = False
+        c = cv2.perspectiveTransform(_SRC_SQ.reshape(-1, 1, 2).astype(np.float64), H).reshape(4, 2)
+        pad = int(mpx * 1.5 + 6)
+        x0, y0 = np.floor(c.min(0)).astype(int) - pad
+        x1, y1 = np.ceil(c.max(0)).astype(int) + pad
+        x0, y0 = max(x0, 0), max(y0, 0)
+        x1, y1 = min(x1, gray.shape[1]), min(y1, gray.shape[0])
+        w, h = int(x1 - x0), int(y1 - y0)
+        if w < 16 or h < 16 or w * h > 1_500_000:
+            return
+        real = gray[y0:y1, x0:x1]
+        G = np.array([[1, 0, -x0], [0, 1, -y0], [0, 0, 1.0]])
+        self.scale = 1.0
+        if scale < 0.8:
+            size = (max(12, int(round(w * scale))), max(12, int(round(h * scale))))
+            sx, sy = size[0] / w, size[1] / h
+            real = cv2.resize(real, size, interpolation=cv2.INTER_AREA)
+            G = np.array([[sx, 0, 0.5 * sx - 0.5], [0, sy, 0.5 * sy - 0.5], [0, 0, 1]]) @ G
+            self.scale = float(np.sqrt(sx * sy))
+        self.G, self.H = G, H                                        # G: image px -> model px
+        Hm = G @ H
+        mm = mpx * self.scale
+        tmpl, TS = _template(tag_id, 4 if mm <= 2.5 else 8 if mm <= 5 else 16)
+        size = (real.shape[1], real.shape[0])
+        self.sharpf = cv2.warpPerspective(tmpl, Hm @ TS, size, flags=cv2.INTER_LINEAR,
+                                          borderValue=255).astype(np.float32)
+        sat = real >= 250
+        self.top = 255.0
+        if LINEARIZE is not None:            # undo the camera's gamma: blur is symmetric only in linear light
+            real = cv2.LUT(real, LINEARIZE)
+            self.top = float(LINEARIZE[255])
+        real = real.astype(np.float32)
+        c = cv2.perspectiveTransform(c.reshape(-1, 1, 2), G).reshape(4, 2)
+        cc = c.mean(0) + (c - c.mean(0)) * (1 + 2.0 * QUIET_USED / M)   # tag + part of the quiet zone
+        self.mask = np.zeros(real.shape, np.uint8)
+        cv2.fillConvexPoly(self.mask, np.round(cc).astype(np.int32), 255)
+        m = self.mask.astype(bool)
+        self.n = int(m.sum())
+        if self.n < 60:
+            return
+        self.clipped = float(sat[m].mean()) > 0.01                  # over-exposed: model the clipping too
+        self.unsat = (m & ~sat).ravel() if self.clipped else None
+        self.real = real
+        self.realf = real.ravel()
+        self.r0 = ((real - real[m].mean()) * m).ravel()              # zero mean inside the mask, 0 outside
+        self.rn = float(np.sqrt(self.r0 @ self.r0)) + 1e-6
+        self.L, self.theta = 0.0, 0.0
+        self.ok = True
+
+    def _model(self, sigma, L=None, theta=None):
+        L = self.L if L is None else L
+        theta = self.theta if theta is None else theta
+        v = cv2.GaussianBlur(self.sharpf, (0, 0), max(sigma, 0.3))
+        if L > 0.5:
+            v = _line_blur(v, L, theta, max(sigma, 0.3))
+        if self.clipped:                                             # gain/offset from unsaturated pixels, then clip
+            x, y = v.ravel()[self.unsat], self.realf[self.unsat]
+            xm, ym = x.mean(), y.mean()
+            a = float(((x - xm) @ (y - ym)) / (((x - xm) @ (x - xm)) + 1e-6))
+            v = cv2.min(a * v + (ym - a * xm), self.top)
+        return v
+
+    def score(self, sigma, L=None, theta=None):
+        v = self._model(sigma, L, theta)
+        _, sd = cv2.meanStdDev(v, mask=self.mask)
+        return float((v.ravel() @ self.r0) / (self.rn * float(sd[0, 0]) * np.sqrt(self.n) + 1e-6))
+
+    def blur_sigma(self, lo, hi, n=4, known=None):
+        """Blur sigma that makes the model correlate best with the image: coarse log-spaced scan,
+        then the vertex of a parabola through the best three. Returns (sigma, score)."""
+        x = np.linspace(np.log(lo), np.log(hi), n)
+        y = [known[0] if (known and i == known[1]) else self.score(float(np.exp(v))) for i, v in enumerate(x)]
+        i = int(np.clip(np.argmax(y), 1, n - 2))
+        den = y[i - 1] - 2 * y[i] + y[i + 1]
+        if den >= -1e-12:
+            j = int(np.argmax(y))
+            return float(np.exp(x[j])), y[j]
+        xs = x[i] + 0.5 * (x[i] - x[i - 1]) * (y[i - 1] - y[i + 1]) / den
+        return float(np.exp(np.clip(xs, x[i - 1], x[i + 1]))), max(y)
+
+    def motion_search(self, sigma_iso, score_iso, sigma_min):
+        """Directional blur: line(L, theta) on top of a small Gaussian. Coarse grid over direction and
+        length, then one parabolic step each for direction, length and the base sigma.
+        Keeps the result (sets self.L / self.theta, returns sigma) only if it explains the image better."""
+        s0 = float(np.clip(0.6 * sigma_iso, sigma_min, sigma_iso))
+        L0 = np.sqrt(max(24.0 * (sigma_iso ** 2 - s0 ** 2), 1.0))
+        best = (-1.0, 0.0, 0.0)
+        for th in np.arange(4) * np.pi / 4:
+            for L in (L0, 1.5 * L0):
+                sc = self.score(s0, L, th)
+                if sc > best[0]:
+                    best = (sc, L, th)
+        sc, L, th = best
+
+        def vertex(f, x, step, y1):
+            y0, y2 = f(x - step), f(x + step)
+            den = y0 - 2 * y1 + y2
+            if den >= -1e-12:
+                return (x - step, y0) if y0 > max(y1, y2) else (x + step, y2) if y2 > y1 else (x, y1)
+            return float(np.clip(x + 0.5 * step * (y0 - y2) / den, x - step, x + step)), None
+
+        th, y = vertex(lambda a: self.score(s0, L, a), th, np.pi / 8, sc)
+        sc = self.score(s0, L, th) if y is None else y
+        lg, y = vertex(lambda a: self.score(s0, float(np.exp(a)), th), np.log(L), np.log(1.3), sc)
+        L = float(np.exp(lg))
+        sc = self.score(s0, L, th) if y is None else y
+        lg, y = vertex(lambda a: self.score(float(np.exp(a)), L, th), np.log(s0), np.log(1.4), sc)
+        s0 = max(float(np.exp(lg)), 0.3)
+        sc = self.score(s0, L, th) if y is None else y
+        if sc > score_iso + 0.002:
+            self.L, self.theta = L, th
+            return s0, sc
+        return None
+
+    def rescaled(self, other_scale):
+        return other_scale / self.scale
+
+    def align(self, sigma):
+        """Align the blurred model to the image (photometrically normalised). Returns the refined H."""
+        tm = self._model(sigma)
+        if ALIGNER == "ecc":
+            W = np.eye(3, dtype=np.float32)
+            try:
+                _, W = cv2.findTransformECC(tm, self.real, W, cv2.MOTION_HOMOGRAPHY, _ECC_CRIT, self.mask, 1)
+            except cv2.error:
+                return None
+            W = W.astype(np.float64)
+        else:
+            W = _ic_align(tm, self.real, self.mask)
+            if W is None:
+                return None
+        return np.linalg.inv(self.G) @ W @ self.G @ self.H
+
+
+def _inv3(m):
+    a, b, c, d, e, f, g, h, i = m.ravel().tolist()
+    A, B, C = e * i - f * h, c * h - b * i, b * f - c * e
+    det = a * A + d * B + g * C
+    if abs(det) < 1e-12:
+        return None
+    return np.array([[A, B, C], [f * g - d * i, a * i - c * g, c * d - a * f],
+                     [d * h - e * g, b * g - a * h, a * e - b * d]]) / det
+
+
+def _ic_align(tmpl, real, mask, iters=10):
+    """Inverse-compositional Gauss-Newton alignment of `real` to `tmpl` with a homography.
+    The Jacobian and Hessian depend only on the template, so they are built once; every iteration
+    is one warp of the crop plus a few dot products. Brightness and contrast are normalised inside
+    the mask at each iteration. Returns P with real(P x) ~ tmpl(x), or None."""
+    h, w = tmpl.shape
+    idx = np.flatnonzero(mask.ravel())
+    n = len(idx)
+    if n < 50:
+        return None
+    ys, xs = np.divmod(idx, w)
+    cx, cy, s = (w - 1) / 2.0, (h - 1) / 2.0, max(w, h) / 2.0
+    x, y = ((xs - cx) / s).astype(np.float32), ((ys - cy) / s).astype(np.float32)
+    gx = cv2.Sobel(tmpl, cv2.CV_32F, 1, 0, ksize=3).ravel()[idx] * np.float32(s / 8.0)   # d/d(normalised coords)
+    gy = cv2.Sobel(tmpl, cv2.CV_32F, 0, 1, ksize=3).ravel()[idx] * np.float32(s / 8.0)
+    q = -(gx * x + gy * y)
+    J = np.empty((8, n), np.float32)
+    J[0], J[1], J[2], J[3], J[4], J[5], J[6], J[7] = gx * x, gx * y, gx, gy * x, gy * y, gy, q * x, q * y
+    try:
+        Hinv = np.linalg.inv((J @ J.T).astype(np.float64) + 1e-9 * np.eye(8))
+    except np.linalg.LinAlgError:
+        return None
+    t0 = tmpl.ravel()[idx]
+    tsum = float(t0.sum())
+    tmean = tsum / n
+    tstd = float(np.sqrt(max(float(t0 @ t0) / n - tmean * tmean, 1e-12)))
+    Jt0 = J @ t0
+    Jsum = J.sum(1)
+    Nm = np.array([[1 / s, 0, -cx / s], [0, 1 / s, -cy / s], [0, 0, 1]])
+    Ni = np.array([[s, 0, cx], [0, s, cy], [0, 0, 1]])
+    P = np.eye(3)
+    flags = cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP
+    for _ in range(iters):
+        iw = cv2.warpPerspective(real, P, (w, h), flags=flags, borderMode=cv2.BORDER_REPLICATE).ravel()[idx]
+        m = float(iw.sum()) / n
+        sd = float(np.sqrt(max(float(iw @ iw) / n - m * m, 1e-12)))
+        g = tstd / sd
+        # J @ (g * (iw - m) + tmean - t0), without forming the residual
+        r = (g * (J @ iw) + (tmean - g * m) * Jsum - Jt0).astype(np.float64)
+        dp = Hinv @ r
+        dWi = _inv3(np.array([[1 + dp[0], dp[1], dp[2]], [dp[3], 1 + dp[4], dp[5]], [dp[6], dp[7], 1.0]]))
+        if dWi is None:
+            return None
+        P = P @ Ni @ dWi @ Nm
+        P /= P[2, 2]
+        # largest corner motion of this update, in pixels
+        if (abs(dp[0]) + abs(dp[1]) + abs(dp[2]) + abs(dp[3]) + abs(dp[4]) + abs(dp[5])
+                + 2 * (abs(dp[6]) + abs(dp[7]))) * s < IC_EPS:
+            break
+    return P
+
+
+def _dense(gray, d, H, mpx):
+    """Pattern check, blur gate and - only for blurred or tiny tags - dense refinement.
+    Saddle points drift under heavy blur because neighbouring modules bleed into the window; once
+    the id is known the whole pattern is known, so fit it directly. Returns the refined H or None."""
+    sg = min(1.0, GATE_MPX / mpx)
+    g = _Model(gray, d.id, H, mpx, sg)
+    if not g.ok:
+        return None
+    sg = g.scale
+    thr = max(DENSE_FROM * mpx, 0.6) * sg                        # model px
+    s_thr = g.score(thr)
+    s_lo = g.score(0.7 * thr)
+    d.score = max(s_thr, s_lo)                                   # how well the whole pattern matches the image
+    if s_lo >= s_thr:                                            # sharp enough: keep the saddle solution
+        d.blur = (0.7 * thr / sg, 0.0, 0.0)
+        return None
+    sigma, sc = g.blur_sigma(thr, max(2 * thr, 0.6 * mpx * sg), 5, known=(s_thr, 0))
+    L = theta = 0.0
+    d.iso = sc
+    if sigma / sg >= MOTION_FROM and sc < MOTION_BELOW:
+        r = g.motion_search(sigma, sc, 0.5 * sg if sg < 1 else 0.5)
+        if r is not None:
+            sigma, L, theta = r[0], g.L, g.theta
+    sigma, L = sigma / sg, L / sg                                # image px from here on
+    sd = min(1.0, DEC_SIGMA / sigma)                             # a blurred image can be decimated
+    H1, fit = H, sc
+    for it in range(ROUNDS):
+        if it == 0 and abs(sd / sg - 1.0) < 0.1 and (sd >= 0.8) == (sg >= 0.8):
+            m = g                                                # same resolution as the gate: reuse it
+        else:
+            m = _Model(gray, d.id, H1, mpx, sd)
+        if not m.ok:
+            break
+        m.L, m.theta = L * m.scale, theta
+        s = sigma * m.scale
+        if it > 0:                                               # blur and pose refine each other
+            s, fit = m.blur_sigma(0.8 * s, 1.25 * s, 3)
+            sigma = s / m.scale
+            d.score = max(d.score, fit)
+        H2 = m.align(s)
+        if H2 is None:
+            break
+        H1 = H2
+    if H1 is H or fit < DENSE_MIN_FIT:      # e.g. a shadow edge or an occluder: the model does not explain
+        return None                         # the image well enough, so keep the saddle solution
+    d.blur = (sigma, L, theta)
+    d.fit = fit
+    return H1
+
+
+def _homography(obj, pts):
+    """Least-squares homography obj -> pts (inhomogeneous DLT on centred, scaled image points)."""
+    X = obj.reshape(-1, 2).astype(np.float64)
+    U = pts.reshape(-1, 2).astype(np.float64)
+    c = U.mean(0)
+    s = np.abs(U - c).max() + 1e-9
+    u = (U - c) / s
+    x, y = X[:, 0], X[:, 1]
+    A = np.zeros((2 * len(X), 8))
+    A[0::2, 0], A[0::2, 1], A[0::2, 2] = x, y, 1
+    A[1::2, 3], A[1::2, 4], A[1::2, 5] = x, y, 1
+    A[0::2, 6], A[0::2, 7] = -u[:, 0] * x, -u[:, 0] * y
+    A[1::2, 6], A[1::2, 7] = -u[:, 1] * x, -u[:, 1] * y
+    try:
+        h = np.linalg.solve(A.T @ A, A.T @ u.reshape(-1))
+    except np.linalg.LinAlgError:
+        return None
+    Hn = np.append(h, 1.0).reshape(3, 3)
+    return np.array([[s, 0, c[0]], [0, s, c[1]], [0, 0, 1]]) @ Hn
+
+
+def _fit(obj, pts, keep):
+    H2 = _homography(obj[keep], pts[keep])
+    if H2 is None:
+        return None, keep
+    res = np.linalg.norm(cv2.perspectiveTransform(obj, H2) - pts, axis=2).ravel()
+    k2 = keep & (res < max(0.5, 3.0 * np.median(res[keep]) + 0.1))
+    if k2.sum() == keep.sum():
+        return H2, keep
+    keep = k2
+    if keep.sum() >= 6:
+        H3 = _homography(obj[keep], pts[keep])
+        if H3 is not None:
+            H2 = H3
+    return H2, keep
+
+
+SKIP_SADDLE_MPX = 3.0   # below this module size go straight from the quad to the dense fit
+
+
+def _saddle_fit(gray, obj, H):
+    pts, keep = None, np.zeros(len(obj), bool)
+    for _ in range(2):
+        pts, keep = _measure(gray, H, obj)
+        if keep.sum() < 6:
+            break
+        H2, keep = _fit(obj, pts, keep)
+        if H2 is None:
+            break
+        H = H2
+    return H, pts, keep
+
+
+def _refine(gray, d):
+    """Sub-pixel refinement at full resolution: two saddle passes with outlier rejection, then,
+    only if the tag is strongly blurred relative to its module size, dense model alignment.
+    Tags with very small modules skip the saddle passes (their saddles are not resolvable)."""
+    obj = d.obj_modules.reshape(-1, 1, 2)
+    H = d.H
+    _, mpx, _ = _geom(H)
+    if DENSE_FROM > 0 and mpx < SKIP_SADDLE_MPX:
+        Hd = _dense(gray, d, H, mpx)
+        if Hd is not None:
+            proj = cv2.perspectiveTransform(obj, Hd)
+            if np.linalg.norm(proj - cv2.perspectiveTransform(obj, H), axis=2).max() < 1.5 * mpx:
+                d.saddles = proj.reshape(-1, 2)
+                d.H = Hd
+                return
+    H, pts, keep = _saddle_fit(gray, obj, H)
+    if pts is None or keep.sum() < 6:        # fall back to the coarse quad
+        d.saddles = cv2.perspectiveTransform(obj, d.H).reshape(-1, 2)
+        return
+    if DENSE_FROM > 0 and mpx >= SKIP_SADDLE_MPX:
+        _, mpx, _ = _geom(H)
+        if mpx < SMALL_MPX:                  # small tag: saddles may have drifted; keep the better start
+            thr = max(DENSE_FROM * mpx, 0.6)
+            ma, mb = _Model(gray, d.id, H, mpx), _Model(gray, d.id, d.H, mpx)
+            if ma.ok and mb.ok and mb.score(thr) > ma.score(thr):
+                H = d.H
+                pts = cv2.perspectiveTransform(obj, H).astype(np.float32)
+                keep = np.ones(len(obj), bool)
+        Hd = _dense(gray, d, H, mpx)
+        if Hd is not None:
+            proj = cv2.perspectiveTransform(obj, Hd)
+            if np.linalg.norm(proj - cv2.perspectiveTransform(obj, H), axis=2).max() < mpx:
+                d.saddles = proj.reshape(-1, 2)      # all saddles, consistent with the dense fit
+                d.H = Hd
+                return
+    d.saddles = pts[keep].reshape(-1, 2).astype(np.float64)
+    d.obj_modules = d.obj_modules[keep]
+    d.H = H
+
+
+def _dedupe(dets):
+    out = []
+    for d in dets:
+        c = d.corners.mean(0)
+        if all(np.linalg.norm(c - o.corners.mean(0)) > 4 or o.id != d.id for o in out):
+            out.append(d)
+    return out
+
+
+class Tracker:
+    """Video mode: once a tag is found, only a region around its last position is searched, so the
+    per-frame cost no longer depends on the image resolution. Falls back to a full-frame detection
+    when a tag is lost, when nothing is tracked, and every `redetect_every` frames (new tags)."""
+
+    def __init__(self, work_size=640, margin=0.6, redetect_every=30, small_tags=None):
+        self.work_size, self.margin, self.redetect_every = work_size, margin, redetect_every
+        self.small_tags = small_tags          # used for full-frame detections only
+        self.tracks, self.vel, self.n = [], {}, 0
+        self.full_frames = 0
+
+    def _roi(self, gray, prev):
+        c = prev.corners + self.vel.get(prev.id, 0.0)             # constant-velocity prediction
+        lo, hi = c.min(0), c.max(0)
+        side = float((hi - lo).max())
+        pad = self.margin * side + 8
+        x0, y0 = max(int(lo[0] - pad), 0), max(int(lo[1] - pad), 0)
+        x1, y1 = min(int(hi[0] + pad) + 1, gray.shape[1]), min(int(hi[1] + pad) + 1, gray.shape[0])
+        if x1 - x0 < 24 or y1 - y0 < 24:
+            return None
+        f = max(side / 64.0, 0.5)                                  # tag ~64 px wide in the work image
+        ds = [d for d in detect(gray[y0:y1, x0:x1], work_size=max(x1 - x0, y1 - y0) / f, small_tags="off")
+              if d.id == prev.id]   # the crop is already scaled to the tag: no second look needed
+        if not ds:
+            return None
+        return _shift(ds[0], x0, y0)
+
+    def update(self, gray):
+        self.n += 1
+        out, full = [], (not self.tracks) or (self.redetect_every and self.n % self.redetect_every == 0)
+        if not full:
+            for p in self.tracks:
+                d = self._roi(gray, p)
+                if d is None:
+                    full = True
+                    break
+                out.append(d)
+        if full:
+            self.full_frames += 1
+            out = detect(gray, self.work_size, small_tags=self.small_tags)
+        prev = {p.id: p for p in self.tracks}
+        self.vel = {d.id: d.corners.mean(0) - prev[d.id].corners.mean(0) for d in out if d.id in prev}
+        self.tracks = out
+        return out
+

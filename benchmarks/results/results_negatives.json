@@ -1,0 +1,58 @@
+{
+ "natural": {
+  "images": 2000,
+  "fp": [
+   0,
+   0,
+   0
+  ]
+ },
+ "clutter": {
+  "images": 200,
+  "fp": [
+   0,
+   0,
+   0
+  ]
+ },
+ "random 10x10 bordered grid": {
+  "images": 500,
+  "detections[SaddleTag,ArUco,AprilTag]": [
+   1,
+   0,
+   0
+  ]
+ },
+ "random 8x8 bordered grid": {
+  "images": 500,
+  "detections[SaddleTag,ArUco,AprilTag]": [
+   0,
+   0,
+   0
+  ]
+ },
+ "SaddleTag": {
+  "images": 500,
+  "detections[SaddleTag,ArUco,AprilTag]": [
+   500,
+   0,
+   0
+  ]
+ },
+ "ArUco 6x6": {
+  "images": 500,
+  "detections[SaddleTag,ArUco,AprilTag]": [
+   0,
+   500,
+   0
+  ]
+ },
+ "AprilTag 36h11": {
+  "images": 500,
+  "detections[SaddleTag,ArUco,AprilTag]": [
+   1,
+   0,
+   500
+  ]
+ }
+}

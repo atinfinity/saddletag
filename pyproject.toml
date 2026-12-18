@@ -1,0 +1,31 @@
+[project]
+name = "saddletag"
+version = "0.1.0"
+description = "Square fiducial marker whose data bits are saddle points, with a detector"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "opencv-python",
+]
+
+[project.scripts]
+saddletag = "saddletag.__main__:main"
+
+[dependency-groups]
+dev = ["pytest"]
+bench = [
+    "pupil-apriltags",
+    "scipy",
+    "scikit-image",
+]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.13"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
