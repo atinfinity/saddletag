@@ -1,4 +1,4 @@
-"""SaddleTag (working name): a square fiducial marker whose data bits ARE saddle points.
+"""SaddleTag: a square fiducial marker whose data bits ARE saddle points.
 
 Layout (n = 4 blocks per side, 10x10 modules):
   * 1-module black border  -> cheap ArUco-style quad detection on a downscaled image
