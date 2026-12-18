@@ -36,6 +36,7 @@ NBITS = N * N
 MIN_DIST = 5          # minimum Hamming distance of the dictionary (incl. rotations)
 MAX_CORR = 2          # bits corrected while decoding
 MIN_SCORE = (0.77, 0.83)   # min. pattern/image correlation for an exact decode / a decode with corrected bits
+MIN_INNER = 0.5       # min. correlation of the 8x8 inner modules (black border excluded) with the model; 0 = off
 DESPECKLE = True
 ADAPT_C = 7           # adaptive-threshold offset (gray levels)
 MIN_CONTRAST = 12     # smallest white-black difference of a decoded tag (gray levels)
@@ -194,7 +195,7 @@ _CRIT = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 0.01)
 
 
 class Detection:
-    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit")
+    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "inner", "iso", "fit", "_gate")
 
     def pose(self, K, dist, size):
         """Returns rvec, tvec (tag frame: origin at centre, x right, y down, z into the tag)."""
@@ -363,6 +364,8 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None):
         d.H = H
         d.blur = None
         d.score = None
+        d.inner = None
+        d._gate = None
         d.iso = None
         d.fit = None
         if refine:
@@ -370,6 +373,12 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None):
             # 16 bits alone are a weak check: also require the whole pattern to correlate with the image
             if d.score is not None and d.score < MIN_SCORE[min(d.hamming, 1)]:
                 continue
+            # the border and quiet zone also match a wrong decode; the inner modules alone do not
+            if MIN_INNER > 0 and d.score is not None:
+                d.inner = _inner_corr(gray, d)
+                if d.inner is not None and d.inner < MIN_INNER:
+                    continue
+            d._gate = None
         else:
             d.saddles = cv2.perspectiveTransform(d.obj_modules.reshape(-1, 1, 2), H).reshape(-1, 2)
         d.corners = cv2.perspectiveTransform(_SRC_SQ.reshape(-1, 1, 2).astype(np.float64), d.H).reshape(4, 2)
@@ -654,6 +663,7 @@ class _Model:
     def align(self, sigma):
         """Align the blurred model to the image (photometrically normalised). Returns the refined H."""
         tm = self._model(sigma)
+        self._tm = tm                        # kept for the inner-correlation check
         if ALIGNER == "ecc":
             W = np.eye(3, dtype=np.float32)
             try:
@@ -730,6 +740,39 @@ def _ic_align(tmpl, real, mask, iters=10):
     return P
 
 
+def _inner_corr(gray, d):
+    """Correlation (mean removed) between the model of the decoded tag and the image, over the inner
+    (M-2)x(M-2) modules only. None if it cannot be computed."""
+    gate = d._gate if d._gate is not None and np.array_equal(d._gate[1], d.H) else None
+    if gate is not None:                     # reuse the model (and its image) of the pattern check / last alignment
+        g, _, v = gate
+        if not g.ok:
+            return None
+        if v is None:
+            v = g._model(d.blur[0] * g.scale)
+    else:
+        _, mpx, _ = _geom(d.H)
+        g = _Model(gray, d.id, d.H, mpx, min(1.0, GATE_MPX / mpx))
+        if not g.ok:
+            return None
+        if d.blur is not None:
+            sig = d.blur[0] * g.scale
+            g.L, g.theta = d.blur[1] * g.scale, d.blur[2]
+        else:
+            sig = max(DENSE_FROM * mpx, 0.6) * g.scale
+        v = g._model(sig)
+    sq = np.array([[1, 1], [M - 1, 1], [M - 1, M - 1], [1, M - 1]], np.float64).reshape(-1, 1, 2)
+    p = cv2.perspectiveTransform(sq, g.G @ g.H).reshape(4, 2)
+    mk = np.zeros(g.real.shape, np.uint8)
+    cv2.fillConvexPoly(mk, np.round(p).astype(np.int32), 255)
+    m = mk.astype(bool)
+    if m.sum() < 30:
+        return None
+    a = v[m] - v[m].mean()
+    b = g.real[m] - g.real[m].mean()
+    return float(a @ b / (np.sqrt((a @ a) * (b @ b)) + 1e-6))
+
+
 def _dense(gray, d, H, mpx):
     """Pattern check, blur gate and - only for blurred or tiny tags - dense refinement.
     Saddle points drift under heavy blur because neighbouring modules bleed into the window; once
@@ -745,6 +788,7 @@ def _dense(gray, d, H, mpx):
     d.score = max(s_thr, s_lo)                                   # how well the whole pattern matches the image
     if s_lo >= s_thr:                                            # sharp enough: keep the saddle solution
         d.blur = (0.7 * thr / sg, 0.0, 0.0)
+        d._gate = (g, H, None)
         return None
     sigma, sc = g.blur_sigma(thr, max(2 * thr, 0.6 * mpx * sg), 5, known=(s_thr, 0))
     L = theta = 0.0
@@ -756,6 +800,7 @@ def _dense(gray, d, H, mpx):
     sigma, L = sigma / sg, L / sg                                # image px from here on
     sd = min(1.0, DEC_SIGMA / sigma)                             # a blurred image can be decimated
     H1, fit = H, sc
+    last = None
     for it in range(ROUNDS):
         if it == 0 and abs(sd / sg - 1.0) < 0.1 and (sd >= 0.8) == (sg >= 0.8):
             m = g                                                # same resolution as the gate: reuse it
@@ -772,11 +817,12 @@ def _dense(gray, d, H, mpx):
         H2 = m.align(s)
         if H2 is None:
             break
-        H1 = H2
+        H1, last = H2, m
     if H1 is H or fit < DENSE_MIN_FIT:      # e.g. a shadow edge or an occluder: the model does not explain
         return None                         # the image well enough, so keep the saddle solution
     d.blur = (sigma, L, theta)
     d.fit = fit
+    d._gate = (last, H1, last._tm)           # the model of the last alignment, reused by _inner_corr
     return H1
 
 

@@ -63,6 +63,7 @@ dets = trk.update(gray)
 - sRGB などガンマのかかった画像では `st.set_gamma("srgb")`。
 - `detect(gray, small_tags="off" | "auto" | "thorough")` で小さいタグの見直しを切り替え。
 - `st.DENSE_FROM = 0.09` で精度優先（遅くなる）。
+- `st.MIN_INNER = 0.5`（既定）は、内側 8×8 モジュールだけの相関の下限。偶然ビットが一致した偽物を落とす。0 で無効（#11）。
 
 ## 合成画像での評価（抜粋）
 
