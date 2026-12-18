@@ -50,7 +50,7 @@
  "AprilTag 36h11": {
   "images": 500,
   "detections[SaddleTag,ArUco,AprilTag]": [
-   1,
+   0,
    0,
    500
   ]
