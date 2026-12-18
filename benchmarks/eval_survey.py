@@ -208,6 +208,16 @@ def negatives(N):
             R, t = rd.pose_from(rng.uniform(0.4, 1.5), rng.uniform(0, 50), rng.uniform(0, 360), rng.uniform(0, 360))
             fp += count(rd.render(gen(), 0.1, B.K, R, t, bg, rng)[0])
         out[name] = {"images": N // 4, "detections[SaddleTag,ArUco,AprilTag]": fp.tolist()}
+    # (d) dark natural images (x0.06, noise 2): the low-contrast path must not invent tags
+    fp = np.zeros(3, int)
+    for i in range(N):
+        im = imgs[i % len(imgs)]
+        s = rng.uniform(0.6, 3.0); ang = rng.uniform(0, 360)
+        A = cv2.getRotationMatrix2D((im.shape[1] / 2, im.shape[0] / 2), ang, s)
+        A[:, 2] += (320 - im.shape[1] / 2 + rng.uniform(-80, 80), 240 - im.shape[0] / 2 + rng.uniform(-80, 80))
+        fp += count(degrade(cv2.warpAffine(im, A, (640, 480), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_REFLECT),
+                            rng, light=0.06))
+    out["natural, dimmed x0.06"] = {"images": N, "fp": fp.tolist()}
     for k, v in out.items():
         print(k, v)
     save("results_negatives.json", out)
