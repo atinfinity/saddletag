@@ -2,11 +2,16 @@
 
 ビットそのものをサドル点（チェッカー模様の交点）にした正方形のフィデューシャルマーカーと、その検出器の試作です。Python + OpenCV + numpy だけで動きます。
 
-![samples](docs/saddletag_samples.png)
+![合成画像での検出結果](docs/saddletag_detection.png)
 
-> **注意**：性能の数値はすべて合成画像での結果です。実機のカメラや印刷物では未検証です。
+合成画像（実機ではありません）に 3 枚のタグを置いた検出結果です。緑が四隅を結ぶ枠、マゼンタがサドル点、赤・緑・青の線が姿勢推定の座標軸（x・y・z）、ラベルが ID です。右下は小さくぼけた ID 21 の 4 倍拡大で、全体図ではサドル点が見えないため添えています。再生成は `uv run python scripts/make_readme_figure.py`。
+
+> [!IMPORTANT]
+> 性能の数値はすべて合成画像での結果です。実機のカメラや印刷物では未検証です。
 
 ## 設計
+
+![マーカーの例](docs/saddletag_samples.png)
 
 - 10×10 モジュール。外周 1 モジュールが黒枠、内側が 4×4 ブロック（16 ビット）。
 - 各ブロックは 2×2 の小さなチェッカーで、その極性が 1 ビット。全ビットの中心がサブピクセル特徴点（サドル点）になる。
@@ -88,7 +93,8 @@ dets = trk.update(gray)
 | `src/saddletag/__init__.py` | マーカー生成、辞書、検出器、追跡 |
 | `src/saddletag/render.py` | 合成画像レンダラ（`from saddletag import render`） |
 | `src/saddletag/__main__.py` | コマンドライン（`saddletag` / `python -m saddletag`） |
-| `tests/` | スモークテスト |
+| `scripts/make_readme_figure.py` | README の検出結果図を生成 |
+| `tests/` | スモークテスト、図スクリプトのテスト |
 | `benchmarks/bench.py` | 距離・ぼけ・白飛び・傾きのベンチマーク |
 | `benchmarks/bench_occlusion.py` | 遮蔽 |
 | `benchmarks/bench_speed.py`, `benchmarks/bench_track.py` | 速度、追跡モード |
