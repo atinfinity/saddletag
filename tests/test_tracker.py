@@ -38,7 +38,7 @@ def _frames(poses_per_frame, seed=0):
 
 
 def _compare(frames):
-    """Returns per-frame (missing ids, extra ids, max corner err) of Tracker vs full detect."""
+    """Returns (rows, tracker); row = (missing ids, extra ids, max corner err, full-detect ids) per frame."""
     trk = st.Tracker(redetect_every=0)
     rows = []
     for img in frames:
@@ -46,15 +46,17 @@ def _compare(frames):
         b = {d.id: d for d in st.detect(img)}
         err = max((np.abs(a[i].corners - b[i].corners).max() for i in a.keys() & b.keys()), default=0.0)
         rows.append((sorted(b.keys() - a.keys()), sorted(a.keys() - b.keys()), err, sorted(b)))
-    return rows
+    return rows, trk
 
 
 def _assert_same(frames):
-    rows = _compare(frames)
+    rows, trk = _compare(frames)
     for i, (miss, extra, err, truth) in enumerate(rows):
         assert truth == sorted(IDS), f"frame {i}: bad scene, full detect found {truth}"
         assert not miss and not extra, f"frame {i}: tracker missing {miss}, extra {extra}"
         assert err < CORNER_TOL, f"frame {i}: corner diff {err:.3f}px"
+    # only the first frame is a full-frame detection: every other frame went through the ROI path
+    assert trk.full_frames == 1, f"{trk.full_frames} full-frame detections in {len(frames)} frames"
     return rows
 
 
@@ -91,36 +93,73 @@ def test_fast_motion():
     _assert_same(_frames(_fast()))
 
 
-def _vanish(mode, n=12, gone=(3, 4, 5, 6)):
+EVERY = 4
+GONE = (3, 4, 5, 6, 7)     # tag 5 is hidden in these frames
+BACK = 8                   # first frame where it is visible again
+# Full-frame detections happen at frames 3, 7, 11 (n % EVERY == 0): it returns at 8, the worst case,
+# so it can only be picked up again at frame 11 = BACK + EVERY - 1.
+OFF_X = {3: 0.40, 4: 0.44, 5: 0.40, 6: 0.44, 7: 0.40}   # off_screen: x offset (m) of tag 5, see below
+
+
+def _vanish(mode, n=12):
     seq = _multi(n)
-    for i in gone:
-        seq[i][5] = None if mode == "not_drawn" else (0.60, 20, 40, 0, (0.55, 0.0))
+    for i in GONE:
+        # not_drawn: absent. off_screen: tag 5 sits at the right image edge, only partly in view
+        seq[i][5] = None if mode == "not_drawn" else (0.60, 20, 40, 0, (OFF_X[i], 0.0))
     return seq
+
+
+def test_off_screen_differs_from_not_drawn():
+    a, b = _frames(_vanish("not_drawn")), _frames(_vanish("off_screen"))
+    for i in GONE:     # (other frames differ by noise only: drawing consumes the shared rng)
+        # the partly visible tag changes real pixels, not just noise (noise sigma 1 -> |diff| ~ 1-3)
+        assert (np.abs(a[i].astype(int) - b[i]) > 30).sum() > 200, f"frame {i}"
 
 
 @pytest.mark.parametrize("mode", ["not_drawn", "off_screen"])
 def test_tag_disappears_and_returns_periodic_redetect(mode):
-    # With the default periodic full-frame re-detection a returning tag is picked up again, but only
-    # at the next periodic full frame, so allow a lag of up to `every` frames after it returns.
-    every, back = 4, 7
     frames = _frames(_vanish(mode))
-    trk = st.Tracker(redetect_every=every)
+    trk = st.Tracker(redetect_every=EVERY)
+    reacquired = None
     for i, img in enumerate(frames):
-        got = {d.id for d in trk.update(img)}
-        truth = {d.id for d in st.detect(img)}
-        if i < 3:
-            assert got == truth == set(IDS)
-        elif i < back:
-            assert got == truth == {3, 9}, f"frame {i}"       # hidden tag is not reported (no ghost)
-        elif i >= back + every:
-            assert got == truth == set(IDS), f"frame {i}: {got} vs {truth}"
+        dets = {d.id: d for d in trk.update(img)}
+        full = {d.id: d for d in st.detect(img)}
+        assert set(dets) <= set(full), f"frame {i}: ghost ids {set(dets) - set(full)}"
+        for k in dets:
+            assert np.abs(dets[k].corners - full[k].corners).max() < CORNER_TOL, f"frame {i} id {k}"
+        if i < GONE[0]:
+            assert set(dets) == set(full) == set(IDS)
+        elif i in GONE:
+            assert set(dets) == set(full) == {3, 9}     # hidden tag not reported
+        else:
+            assert set(full) == set(IDS), f"frame {i}: bad scene"
+            if reacquired is None and set(dets) == set(IDS):
+                reacquired = i
+    assert reacquired is not None, "tag never re-acquired"
+    assert reacquired > BACK, "re-acquired immediately: the delayed path was not exercised"
+    assert reacquired - BACK <= EVERY - 1, f"re-acquired {reacquired - BACK} frames late"
 
 
-@pytest.mark.xfail(strict=True, reason="redetect_every=0: after a tag is lost, nothing triggers a full-frame "
-                   "detect while the other tags are tracked, so the returning tag is never re-acquired")
-@pytest.mark.parametrize("mode", ["not_drawn", "off_screen"])
-def test_tag_disappears_and_returns_no_periodic_redetect(mode):
+def _lost_tag_run(mode):
     frames = _frames(_vanish(mode))
     trk = st.Tracker(redetect_every=0)
     got = [{d.id for d in trk.update(img)} for img in frames]
-    assert got[-1] == set(IDS)
+    return got, {d.id for d in st.detect(frames[-1])}, trk
+
+
+@pytest.mark.parametrize("mode", ["not_drawn", "off_screen"])
+def test_lost_tag_not_reacquired_without_periodic_redetect(mode):
+    """Pins HOW the redetect_every=0 case behaves (the xfail below only says that it differs)."""
+    got, truth, trk = _lost_tag_run(mode)
+    assert truth == set(IDS)
+    assert got[-1] == {3, 9}
+    assert trk.full_frames == 2      # first frame + the frame where tag 5 was lost; none after
+
+
+@pytest.mark.xfail(strict=True, reason="Tracker docstring: new tags are picked up by the periodic "
+                   "redetect_every detection. redetect_every=0 not picking up a returned tag may be "
+                   "working as documented (to be decided in #24)")
+@pytest.mark.parametrize("mode", ["not_drawn", "off_screen"])
+def test_lost_tag_reacquired_without_periodic_redetect(mode):
+    got, truth, _ = _lost_tag_run(mode)
+    assert got[-1] == truth
