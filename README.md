@@ -1,4 +1,4 @@
-# SaddleTag（仮称）
+# SaddleTag
 
 ビットそのものをサドル点（チェッカー模様の交点）にした正方形のフィデューシャルマーカーと、その検出器の試作です。Python + OpenCV + numpy だけで動きます。
 
@@ -95,3 +95,7 @@ dets = trk.update(gray)
 | `docs/` | サンプル画像、印刷用 SVG |
 
 ベンチマークは `uv sync --group bench` の後、`benchmarks/` から実行します（例：`cd benchmarks && uv run python bench.py`、`uv run python eval_survey.py robust`）。結果は `benchmarks/results/` に書き出されます。
+
+## ライセンス
+
+[Apache License 2.0](LICENSE)
