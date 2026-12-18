@@ -16,6 +16,7 @@ saddletag = "saddletag.__main__:main"
 
 [dependency-groups]
 dev = [
+    "pillow>=13.0.0",
     "pytest",
     "ruff>=0.17.8",
 ]
