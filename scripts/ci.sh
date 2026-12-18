@@ -13,13 +13,13 @@ run_test() {
 run_lint() {
   uv run --locked ruff check .
   uv run --locked python -m compileall -q src tests benchmarks
-  local dist
-  dist="$(mktemp -d)"
-  trap 'rm -rf "$dist"' RETURN
-  uv build -o "$dist"
-  local wheel
-  wheel="$(ls "$dist"/*.whl)"
-  uv run --isolated --no-project --with "$wheel" saddletag
+  # 一時ディレクトリはサブシェルの EXIT trap で、途中失敗でも必ず消す
+  (
+    dist="$(mktemp -d)"
+    trap 'rm -rf "$dist"' EXIT
+    uv build -o "$dist"
+    uv run --isolated --no-project --with "$(ls "$dist"/*.whl)" saddletag
+  )
 }
 
 case "${1:-all}" in
