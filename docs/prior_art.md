@@ -119,7 +119,7 @@ SaddleTag の設計は次の 5 点です（`README.md`、`src/saddletag/__init__
 
 ## FMAC 論文が比較しているもの
 
-- Laurent & Sandoz, "FMAC: a Fair Fiducial Marker Accuracy Comparison Software", arXiv:2601.07723 https://arxiv.org/abs/2601.07723 。確認：本文（HTML 版を要約ツール経由で）。
+- Guillaume J. Laurent, Patrick Sandoz, "FMAC: a Fair Fiducial Marker Accuracy Comparison Software", arXiv:2601.07723 [cs.CV], 2026（v1、2026-01-12）。https://arxiv.org/abs/2601.07723 、doi:10.48550/arXiv.2601.07723 。確認：本文（HTML 版を要約ツール経由で）。
 - 比較対象は ArUco（OpenCV 4.13.0）、AprilTag（3.4.5）、STag、TopoTag の 4 つ。ChArUco や CALTag など、チェッカーボード・サドル点系のマーカーは比較に入っていない（CALTag は参考文献にあるだけ）。
 - この文書での扱い：SaddleTag の比較対象（ArUco、AprilTag 3）は FMAC の 4 つのうち 2 つにあたる。STag と TopoTag は SaddleTag の評価に入っていない。
 

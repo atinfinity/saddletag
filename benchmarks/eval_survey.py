@@ -1,7 +1,8 @@
 """Evaluation that follows the protocols of recent fiducial-marker comparison papers.
 
-  fmac     : FMAC-style accuracy test (Laurent & Sandoz 2026): 640x480 webcam model with lens
-             distortion, 50 mm marker, Halton sampling of the 6 DoF (depth 0.5-1.5 m, roll/pitch
+  fmac     : FMAC-style accuracy test (G. J. Laurent, P. Sandoz, "FMAC: a Fair Fiducial Marker Accuracy
+             Comparison Software", arXiv:2601.07723, 2026; not a reproduction of the paper):
+             640x480 webcam model with lens distortion, 50 mm marker, Halton sampling of the 6 DoF (depth 0.5-1.5 m, roll/pitch
              +-45 deg, yaw 360 deg), detection rate, per-component bias / std / MAE on the poses
              detected by every method.
   neg      : specificity (Jurado-Rodriguez et al. 2023): false positives on marker-free images,
