@@ -504,27 +504,30 @@ def _template(tag_id, ppm):
 
 def _line_blur(img, length, theta, presmooth=0.5):
     """Linear motion blur of `length` px along direction theta. `presmooth` is the Gaussian sigma the
-    image was already blurred with: the shifted copies may then be spaced up to 2 sigma apart."""
-    dx, dy = np.cos(theta), np.sin(theta)
-    if length <= 7.0:                       # short: one small 2-D kernel (line rasterised by bilinear splatting)
-        r = int(np.ceil(length / 2.0)) + 1
-        ker = np.zeros((2 * r + 1, 2 * r + 1), np.float32)
-        o = (np.arange(4 * int(np.ceil(length)) + 1) + 0.5) / (4 * int(np.ceil(length)) + 1) * length - length / 2.0
-        x, y = r + o * dx, r + o * dy
-        x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
-        fx, fy = x - x0, y - y0
-        for ox, oy, wgt in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
-            np.add.at(ker, (y0 + oy, x0 + ox), wgt)
-        return cv2.filter2D(img, -1, ker / ker.sum(), borderType=cv2.BORDER_REPLICATE)
-    n = int(np.ceil(length / float(np.clip(2.0 * presmooth, 1.0, 4.0)))) + 1   # long: average of shifted copies
-    acc = np.zeros_like(img)
+    image was already blurred with: the shifted copies may then be spaced up to 2 sigma apart.
+    The line is sampled at m offsets with bilinear weights; the weights are merged per integer shift
+    and the result is the weighted sum of integer-shifted copies (edges replicated)."""
+    if length <= 7.0:                       # short: dense sampling
+        m = 4 * int(np.ceil(length)) + 1
+    else:                                   # long: sample spacing up to 2 sigma
+        m = int(np.ceil(length / float(np.clip(2.0 * presmooth, 1.0, 4.0)))) + 1
+    o = (np.arange(m) + 0.5) / m * length - length / 2.0
+    x, y = o * np.cos(theta), o * np.sin(theta)
+    x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
+    fx, fy = x - x0, y - y0
+    taps = {}
+    for ox, oy, wgt in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
+        for a, b, c in zip((y0 + oy).tolist(), (x0 + ox).tolist(), wgt.tolist()):
+            if c > 1e-9:
+                taps[(a, b)] = taps.get((a, b), 0.0) + c
+    total = sum(taps.values())
+    r = max(max(abs(a), abs(b)) for a, b in taps)
     h, w = img.shape
-    A = np.array([[1, 0, 0], [0, 1, 0]], np.float64)
-    for k in range(n):
-        o = (k + 0.5) / n * length - length / 2.0
-        A[0, 2], A[1, 2] = o * dx, o * dy
-        acc += cv2.warpAffine(img, A, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-    return acc / n
+    pad = cv2.copyMakeBorder(img, r, r, r, r, cv2.BORDER_REPLICATE)
+    acc = np.zeros_like(img)
+    for (a, b), c in taps.items():
+        cv2.scaleAdd(pad[r - a:r - a + h, r - b:r - b + w], c / total, acc, acc)
+    return acc
 
 
 class _Model:
@@ -581,14 +584,21 @@ class _Model:
         self.r0 = ((real - real[m].mean()) * m).ravel()              # zero mean inside the mask, 0 outside
         self.rn = float(np.sqrt(self.r0 @ self.r0)) + 1e-6
         self.L, self.theta = 0.0, 0.0
+        self._gcache = None
         self.ok = True
 
     def _model(self, sigma, L=None, theta=None):
         L = self.L if L is None else L
         theta = self.theta if theta is None else theta
-        v = cv2.GaussianBlur(self.sharpf, (0, 0), max(sigma, 0.3))
+        s = max(sigma, 0.3)
+        gc = self._gcache                                            # reuse the last Gaussian (never modified in place)
+        if gc is not None and gc[0] == s:
+            v = gc[1]
+        else:
+            v = cv2.GaussianBlur(self.sharpf, (0, 0), s)
+            self._gcache = (s, v)
         if L > 0.5:
-            v = _line_blur(v, L, theta, max(sigma, 0.3))
+            v = _line_blur(v, L, theta, s)
         if self.clipped:                                             # gain/offset from unsaturated pixels, then clip
             x, y = v.ravel()[self.unsat], self.realf[self.unsat]
             xm, ym = x.mean(), y.mean()
