@@ -39,7 +39,7 @@ CHECK_FRAMES = (0, 15, 30, 45, 59)
 def poses(i):
     """(id, (dist, tilt, azimuth, roll, offset)) for frame i; poses(N) == poses(0) up to 360 deg in azimuth.
 
-    Each tag swings its tilt between ~5 and ~58 deg (never near the 80 deg limit) with a different phase, while the
+    Each tag swings its tilt between ~6 and ~58 deg (never near the 80 deg limit) with a different phase, while the
     direction it leans toward (azimuth) turns once per loop, so the tags rise and fall toward front, back, left, right.
     """
     a = 2 * np.pi * i / N
