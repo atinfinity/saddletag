@@ -6,7 +6,7 @@ The detector sees the noisy frames; the GIF shows the same frames *before* the s
 (coarsened to QUANT gray levels) so that the file stays small.
 Exits non-zero if the IDs found in any frame differ from the expected ones.
 With --check-dir, the written GIF is read back and frames 0, 15, 30, 45, 59 (and a 3x crop of the
-farthest tag in frame 0) are saved there as PNG for visual inspection.
+farthest tag in frame 30) are saved there as PNG for visual inspection.
 """
 import argparse
 import sys
@@ -29,10 +29,12 @@ N = 60                          # frames; the motion is periodic in N, so the GI
 DURATION_MS = 50
 SEED = 31
 NOISE = 2.0
-EXPECTED_IDS = {0, 7, 21}
+EXPECTED_IDS = {0, 3, 7, 12, 21}
 EXPECTED_FULL_FRAMES = 3        # frames 1, 30, 60 (redetect_every=30); the other 57 use the ROI path
 MAX_BYTES = 2_500_000
 FAR_ID = 7
+FAR_DIST = 2.5                  # farthest distance of the tag that swings in depth [m]
+FAR_FRAME = N // 2              # ID 7 is farthest here
 CHECK_FRAMES = (0, 15, 30, 45, 59)
 
 
@@ -43,10 +45,15 @@ def poses(i):
     direction it leans toward (azimuth) turns once per loop, so the tags rise and fall toward front, back, left, right.
     """
     a = 2 * np.pi * i / N
+    far = 0.5 - 0.5 * np.cos(a)         # 0 at the start of the loop, 1 half way
     return [
         (0, (0.60, 32 - 26 * np.cos(a), 90 + 360.0 * i / N, 12 * np.sin(a), (-0.25 + 0.03 * np.cos(a), -0.02 + 0.06 * np.sin(a)))),
-        (7, (0.95 + 0.20 * np.cos(a), 32 - 26 * np.cos(a - 2.1), 200 - 360.0 * i / N, 10 * np.sin(a + 1), (0.05 * np.sin(2 * a), 0.02 + 0.10 * np.sin(a)))),
+        # ID 7 swings in depth, 0.80 -> FAR_DIST -> 0.80 m, and leans less the farther it is
+        (7, (0.80 + (FAR_DIST - 0.80) * far, (32 - 26 * np.cos(a - 2.1)) * (1 - 0.4 * far), 200 - 360.0 * i / N, 10 * np.sin(a + 1), (0.05 * np.sin(2 * a), 0.02 + 0.10 * np.sin(a)))),
         (21, (0.65, 32 - 26 * np.cos(a - 4.2), 310 + 360.0 * i / N, 12 * np.sin(a + 2), (0.25 + 0.05 * np.cos(a), 0.07 * np.sin(2 * a)))),
+        # two tags that stay far away, with a modest lean
+        (3, (1.75 + 0.10 * np.cos(a), 32 + 8 * np.cos(a + 1), 40 + 360.0 * i / N, 8 * np.sin(a + 3), (-0.95, -0.50))),
+        (12, (2.25 + 0.10 * np.sin(a), 34 + 8 * np.sin(a), 250 - 360.0 * i / N, 8 * np.sin(a), (1.05, 0.55))),
     ]
 
 
@@ -113,7 +120,7 @@ def check_frames(gif_path, check_dir, frames):
             errs.append(float(np.abs(back.astype(int) - frames[i].astype(int)).mean()))
             if i in CHECK_FRAMES:
                 cv2.imwrite(str(check_dir / f"frame_{i:02d}.png"), back)
-            if i == 0:
+            if i == FAR_FRAME:
                 first = back
     return errs, first
 
@@ -128,8 +135,9 @@ def main(out_path="docs/saddletag_tracking.gif", check_dir=None):
         errs, first = check_frames(out_path, check_dir, frames)
         stats["max_mean_err"] = max(errs)
         bg = rd.background(W, H, np.random.default_rng(SEED))
-        cv2.setRNGSeed(SEED)            # same noise as frame 0 in build_frames
-        _, noisy = frame(0, bg)
+        cv2.setRNGSeed(SEED)            # same noise as in build_frames
+        for j in range(FAR_FRAME + 1):
+            _, noisy = frame(j, bg)
         trk = st.Tracker()
         d = next(d for d in trk.update(noisy) if d.id == FAR_ID)
         c = d.corners.mean(0)

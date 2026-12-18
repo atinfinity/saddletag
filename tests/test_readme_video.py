@@ -26,7 +26,7 @@ def test_readme_video_script(tmp_path):
             assert im.info["duration"] == 50
     assert stats["bytes"] == out.stat().st_size < 2_500_000
     assert len(stats["ids"]) == 60
-    assert all(s == {0, 7, 21} for s in stats["ids"])
+    assert all(s == {0, 3, 7, 12, 21} for s in stats["ids"])
     assert stats["full_frames"] == 3
 
 
@@ -49,6 +49,24 @@ def test_display_frame_close_to_detector_input():
 
 def test_tilt_swings_widely_but_stays_below_80():
     mod = _load()
-    tilts = np.array([[a[1] for _, a in mod.poses(i)] for i in range(mod.N)])
-    assert tilts.max() <= 60 and tilts.min() >= 0
-    assert (tilts.max(0) - tilts.min(0) >= 45).all()
+    tilts = {tid: [] for tid, _ in mod.poses(0)}
+    for i in range(mod.N):
+        for tid, a in mod.poses(i):
+            tilts[tid].append(a[1])
+    for tid, v in tilts.items():
+        assert 0 <= min(v) and max(v) <= 60
+    for tid in (0, 21):                       # near tags lean through a wide range
+        assert max(tilts[tid]) - min(tilts[tid]) >= 45
+
+
+def test_far_tags_and_depth_swing():
+    mod = _load()
+    dists = {tid: [] for tid, _ in mod.poses(0)}
+    for i in range(mod.N):
+        for tid, a in mod.poses(i):
+            dists[tid].append(a[0])
+    # a tag that swings in depth from near to far, and tags that stay far away
+    assert min(dists[mod.FAR_ID]) <= 0.85 and max(dists[mod.FAR_ID]) >= 2.5
+    assert min(dists[3]) >= 1.5 and min(dists[12]) >= 2.0
+    assert max(max(v) for v in dists.values()) <= 2.5 + 1e-9
+    assert max(dists[0]) <= 1.15 and max(dists[21]) <= 1.15
