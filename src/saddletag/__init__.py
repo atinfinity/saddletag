@@ -596,6 +596,7 @@ class _Model:
             v = gc[1]
         else:
             v = cv2.GaussianBlur(self.sharpf, (0, 0), s)
+            v.setflags(write=False)
             self._gcache = (s, v)
         if L > 0.5:
             v = _line_blur(v, L, theta, s)
