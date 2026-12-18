@@ -55,6 +55,8 @@ def test_tilt_swings_widely_but_stays_below_80():
             tilts[tid].append(a[1])
     for tid, v in tilts.items():
         assert 0 <= min(v) and max(v) <= 60
+    far = [t for tid in (7, 3, 12) for t in tilts[tid][mod.N // 2 - 2: mod.N // 2 + 3]]
+    assert min(far) >= 25                      # far tags keep a clear lean (small lean flips the pose estimate)
     for tid in (0, 21):                       # near tags lean through a wide range
         assert max(tilts[tid]) - min(tilts[tid]) >= 45
 
@@ -66,7 +68,7 @@ def test_far_tags_and_depth_swing():
         for tid, a in mod.poses(i):
             dists[tid].append(a[0])
     # a tag that swings in depth from near to far, and tags that stay far away
-    assert min(dists[mod.FAR_ID]) <= 0.85 and max(dists[mod.FAR_ID]) >= 2.5
-    assert min(dists[3]) >= 1.5 and min(dists[12]) >= 2.0
-    assert max(max(v) for v in dists.values()) <= 2.5 + 1e-9
+    assert min(dists[mod.FAR_ID]) <= 0.85 and max(dists[mod.FAR_ID]) >= 2.25
+    assert min(dists[3]) >= 1.5 and min(dists[12]) >= 1.85
+    assert max(max(v) for v in dists.values()) <= 2.25 + 1e-9
     assert max(dists[0]) <= 1.15 and max(dists[21]) <= 1.15

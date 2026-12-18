@@ -5,8 +5,8 @@
 The detector sees the noisy frames; the GIF shows the same frames *before* the sensor noise is added
 (coarsened to QUANT gray levels) so that the file stays small.
 Exits non-zero if the IDs found in any frame differ from the expected ones.
-With --check-dir, the written GIF is read back and frames 0, 15, 30, 45, 59 (and a 3x crop of the
-farthest tag in frame 30) are saved there as PNG for visual inspection.
+With --check-dir, the written GIF is read back and frames 0, 15, 30, 45, 59 (and 3x crops of the
+far tags 7, 3, 12 in frame 30) are saved there as PNG for visual inspection.
 """
 import argparse
 import sys
@@ -17,7 +17,8 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from make_readme_figure import QUANT, SIZE, _draw, _text, draw_pose  # noqa: E402
+from make_readme_figure import (BLACK, BLUE, GREEN, GREEN_AX, MAGENTA, QUANT, RED, SIZE, _arrow, SH,  # noqa: E402
+                                _axis_label, _pt, _text, pose_axes_px)
 
 import saddletag as st  # noqa: E402
 from saddletag import render as rd  # noqa: E402
@@ -32,8 +33,11 @@ NOISE = 2.0
 EXPECTED_IDS = {0, 3, 7, 12, 21}
 EXPECTED_FULL_FRAMES = 3        # frames 1, 30, 60 (redetect_every=30); the other 57 use the ROI path
 MAX_BYTES = 2_500_000
+MAX_ROT_ERR_DEG = 3.0           # required: estimated vs. true rotation, every tag in every frame
+REF_SIDE = 110.0                # tag edge [px] at which the overlay has its full size
+LABEL_MIN_SIDE = 60.0           # smaller tags get no axis labels
 FAR_ID = 7
-FAR_DIST = 2.5                  # farthest distance of the tag that swings in depth [m]
+FAR_DIST = 2.25                 # farthest distance of the tag that swings in depth [m]
 FAR_FRAME = N // 2              # ID 7 is farthest here
 CHECK_FRAMES = (0, 15, 30, 45, 59)
 
@@ -49,11 +53,11 @@ def poses(i):
     return [
         (0, (0.60, 32 - 26 * np.cos(a), 90 + 360.0 * i / N, 12 * np.sin(a), (-0.25 + 0.03 * np.cos(a), -0.02 + 0.06 * np.sin(a)))),
         # ID 7 swings in depth, 0.80 -> FAR_DIST -> 0.80 m, and leans less the farther it is
-        (7, (0.80 + (FAR_DIST - 0.80) * far, (32 - 26 * np.cos(a - 2.1)) * (1 - 0.4 * far), 200 - 360.0 * i / N, 10 * np.sin(a + 1), (0.05 * np.sin(2 * a), 0.02 + 0.10 * np.sin(a)))),
+        (7, (0.80 + (FAR_DIST - 0.80) * far, (6 + 22 * far) + (52 - 42 * far) * (0.5 - 0.5 * np.cos(a - 2.1)), 200 - 360.0 * i / N, 10 * np.sin(a + 1), (0.05 * np.sin(2 * a), 0.02 + 0.10 * np.sin(a)))),
         (21, (0.65, 32 - 26 * np.cos(a - 4.2), 310 + 360.0 * i / N, 12 * np.sin(a + 2), (0.25 + 0.05 * np.cos(a), 0.07 * np.sin(2 * a)))),
         # two tags that stay far away, with a modest lean
         (3, (1.75 + 0.10 * np.cos(a), 32 + 8 * np.cos(a + 1), 40 + 360.0 * i / N, 8 * np.sin(a + 3), (-0.95, -0.50))),
-        (12, (2.25 + 0.10 * np.sin(a), 34 + 8 * np.sin(a), 250 - 360.0 * i / N, 8 * np.sin(a), (1.05, 0.55))),
+        (12, (2.0 + 0.10 * np.sin(a), 34 + 8 * np.sin(a), 250 - 360.0 * i / N, 8 * np.sin(a), (1.05, 0.55))),
     ]
 
 
@@ -69,30 +73,73 @@ def frame(i, bg):
     return img, cv2.add(img, n, dtype=cv2.CV_8U)
 
 
+def _side(d):
+    c = d.corners
+    return float(np.mean([np.linalg.norm(c[k] - c[(k + 1) % 4]) for k in range(4)]))
+
+
+def draw_pose_scaled(out, d):
+    """Like make_readme_figure.draw_pose, but line widths, arrowheads and dots shrink with the tag's size."""
+    f = min(1.0, _side(d) / REF_SIDE)
+    rvec, tvec = d.pose(K, np.zeros(5), size=SIZE)
+    o, x, y, n = pose_axes_px(K, rvec, tvec, SIZE)
+    axes = ((x, RED, "x"), (y, GREEN_AX, "y"), (n, BLUE, "-z"))
+    th, edge, head = max(1, round(3 * f)), 1 if f < 0.5 else 2, max(4.0, 9.0 * f)
+    for tip, col, _ in axes:
+        _arrow(out, o, tip, col, th=th, edge=edge, head=head)
+    r = max(2, round(5 * f))
+    cv2.circle(out, _pt(o), r << SH, BLACK, -1, cv2.LINE_AA, SH)
+    cv2.circle(out, _pt(o), max(1, r - 2) << SH, BLUE, -1, cv2.LINE_AA, SH)
+    if _side(d) >= LABEL_MIN_SIDE:
+        for tip, _, lab in axes:
+            _axis_label(out, lab, tip, o)
+    return rvec, tvec
+
+
 def overlay(clean, dets):
+    """Returns the display frame and {id: (rvec, tvec)} of the poses that were drawn."""
     out = cv2.cvtColor((clean // QUANT * QUANT + QUANT // 2).astype(np.uint8), cv2.COLOR_GRAY2BGR)
+    poses_est = {}
     for d in dets:
-        _draw(out, d, 1, 0, 0)
-        draw_pose(out, d, K, SIZE)
+        f = min(1.0, _side(d) / REF_SIDE)
+        cv2.polylines(out, [np.array([_pt(p) for p in d.corners])], True, GREEN, 2 if f > 0.5 else 1, cv2.LINE_AA, SH)
+        for p in d.saddles:
+            cv2.circle(out, _pt(p), max(1, round(2 * f)) << SH, MAGENTA, -1, cv2.LINE_AA, SH)
+        small = _side(d) < LABEL_MIN_SIDE
+        _text(out, f"ID {d.id}", (int(d.corners[:, 0].min()), int(d.corners[:, 1].min()) - 8), 0.5 if small else 0.9)
+        poses_est[d.id] = draw_pose_scaled(out, d)
     _text(out, "synthetic", (12, H - 14), 0.6)
-    return out
+    return out, poses_est
+
+
+def rot_err_deg(R_true, rvec):
+    Re, _ = cv2.Rodrigues(rvec)
+    return float(np.degrees(np.arccos(np.clip((np.trace(R_true.T @ Re) - 1) / 2, -1, 1))))
 
 
 def build_frames():
     bg = rd.background(W, H, np.random.default_rng(SEED))
     trk = st.Tracker()
-    frames, ids = [], []
+    frames, ids, rot = [], [], {}
     cv2.setRNGSeed(SEED)
     for i in range(N):
         clean, noisy = frame(i, bg)
         dets = trk.update(noisy)
         ids.append({d.id for d in dets})
-        frames.append(overlay(clean, dets))
+        img, est = overlay(clean, dets)
+        frames.append(img)
+        for tid, args in poses(i):
+            if tid in est:
+                R, _ = rd.pose_from(*args[:4], offset=args[4])
+                rot.setdefault(tid, []).append(rot_err_deg(R, est[tid][0]))
     bad = [(i, sorted(s)) for i, s in enumerate(ids) if s != EXPECTED_IDS]
     if bad:
         raise SystemExit(f"frames with unexpected IDs (frame, ids): {bad}; expected {sorted(EXPECTED_IDS)}")
     if trk.full_frames != EXPECTED_FULL_FRAMES:
         raise SystemExit(f"full_frames={trk.full_frames}, expected {EXPECTED_FULL_FRAMES}")
+    worst = {t: max(v) for t, v in rot.items()}
+    if any(v > MAX_ROT_ERR_DEG for v in worst.values()):
+        raise SystemExit(f"rotation error above {MAX_ROT_ERR_DEG} deg: {worst}")
     return frames, ids, trk.full_frames
 
 
@@ -138,15 +185,16 @@ def main(out_path="docs/saddletag_tracking.gif", check_dir=None):
         cv2.setRNGSeed(SEED)            # same noise as in build_frames
         for j in range(FAR_FRAME + 1):
             _, noisy = frame(j, bg)
-        trk = st.Tracker()
-        d = next(d for d in trk.update(noisy) if d.id == FAR_ID)
-        c = d.corners.mean(0)
-        half = 40
-        x0 = min(max(int(round(c[0])) - half, 0), W - 2 * half)
-        y0 = min(max(int(round(c[1])) - half, 0), H - 2 * half)
-        crop = first[y0:y0 + 2 * half, x0:x0 + 2 * half]
-        cv2.imwrite(str(Path(check_dir) / "far_tag_x3.png"),
-                    cv2.resize(crop, None, fx=3, fy=3, interpolation=cv2.INTER_NEAREST))
+        dets = {d.id: d for d in st.Tracker().update(noisy)}
+        for tid in (FAR_ID, 3, 12):
+            c = dets[tid].corners.mean(0)
+            half = 40
+            x0 = min(max(int(round(c[0])) - half, 0), W - 2 * half)
+            y0 = min(max(int(round(c[1])) - half, 0), H - 2 * half)
+            crop = first[y0:y0 + 2 * half, x0:x0 + 2 * half]
+            name = "far_tag_x3.png" if tid == FAR_ID else f"tag{tid}_x3.png"
+            cv2.imwrite(str(Path(check_dir) / name),
+                        cv2.resize(crop, None, fx=3, fy=3, interpolation=cv2.INTER_NEAREST))
     return Path(out_path), stats
 
 
