@@ -40,6 +40,7 @@ DESPECKLE = True
 ADAPT_C = 7           # adaptive-threshold offset (gray levels)
 MIN_CONTRAST = 12     # smallest white-black difference of a decoded tag (gray levels)
 CONTRAST_REF = 32     # luminance range (p98 - p2) from which the three values above apply in full; 0 = off
+DIM_BELOW = 25        # the shrinking applies only when the 99.5th percentile of the luminance is below this
 ADAPT_C_MIN = 2.0     # floors of the shrunk values for very low-contrast images
 MIN_CONTRAST_MIN = 4.0
 MIN_MODULE_PX = 1.5   # smallest module size (px in the work image) that is searched
@@ -247,11 +248,14 @@ def _shift(d, x0, y0):
 
 
 def _contrast_scale(img):
-    """min(1, (p98 - p2) / CONTRAST_REF) from a histogram."""
+    """1 unless the image is dim (p99.5 < DIM_BELOW); then min(1, (p98 - p2) / CONTRAST_REF)."""
     if CONTRAST_REF <= 0:
         return 1.0
-    c = np.cumsum(cv2.calcHist([img], [0], None, [256], [0, 256]).ravel())
+    sub = cv2.resize(img, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_NEAREST)
+    c = np.cumsum(cv2.calcHist([sub], [0], None, [256], [0, 256]).ravel())
     n = c[-1]
+    if int(np.searchsorted(c, 0.995 * n)) >= DIM_BELOW:
+        return 1.0
     rng = int(np.searchsorted(c, 0.98 * n)) - int(np.searchsorted(c, 0.02 * n))
     return min(1.0, rng / float(CONTRAST_REF))
 

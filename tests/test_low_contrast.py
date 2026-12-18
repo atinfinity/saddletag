@@ -41,3 +41,15 @@ def test_bright_image_unchanged_without_feature(monkeypatch):
     b = [(d.id, d.corners.copy()) for d in st.detect(img)]
     assert [x[0] for x in a] == [x[0] for x in b]
     assert all(np.array_equal(x[1], y[1]) for x, y in zip(a, b))
+
+
+def test_small_tag_on_bright_background_is_not_scaled(monkeypatch):
+    img = np.full((720, 1280), 230, np.uint8)
+    tag = cv2.resize(st.draw(7), (120, 120), interpolation=cv2.INTER_AREA)
+    img[300:300 + tag.shape[0], 500:500 + tag.shape[1]] = tag
+    assert st._contrast_scale(img) == 1.0
+    a = [(d.id, d.corners.copy()) for d in st.detect(img)]
+    monkeypatch.setattr(st, "CONTRAST_REF", 0)
+    b = [(d.id, d.corners.copy()) for d in st.detect(img)]
+    assert [x[0] for x in a] == [x[0] for x in b]
+    assert all(np.array_equal(x[1], y[1]) for x, y in zip(a, b))
