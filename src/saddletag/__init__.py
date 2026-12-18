@@ -37,6 +37,11 @@ MIN_DIST = 5          # minimum Hamming distance of the dictionary (incl. rotati
 MAX_CORR = 2          # bits corrected while decoding
 MIN_SCORE = (0.77, 0.83)   # min. pattern/image correlation for an exact decode / a decode with corrected bits
 DESPECKLE = True
+ADAPT_C = 7           # adaptive-threshold offset (gray levels)
+MIN_CONTRAST = 12     # smallest white-black difference of a decoded tag (gray levels)
+CONTRAST_REF = 32     # luminance range (p98 - p2) from which the three values above apply in full; 0 = off
+ADAPT_C_MIN = 2.0     # floors of the shrunk values for very low-contrast images
+MIN_CONTRAST_MIN = 4.0
 MIN_MODULE_PX = 1.5   # smallest module size (px in the work image) that is searched
 
 _POP = np.array([bin(i).count("1") for i in range(1 << NBITS)], dtype=np.uint8)
@@ -241,7 +246,17 @@ def _shift(d, x0, y0):
     return d
 
 
-def detect(gray, work_size=640, refine=True, small_tags=None):
+def _contrast_scale(img):
+    """min(1, (p98 - p2) / CONTRAST_REF) from a histogram."""
+    if CONTRAST_REF <= 0:
+        return 1.0
+    c = np.cumsum(cv2.calcHist([img], [0], None, [256], [0, 256]).ravel())
+    n = c[-1]
+    rng = int(np.searchsorted(c, 0.98 * n)) - int(np.searchsorted(c, 0.02 * n))
+    return min(1.0, rng / float(CONTRAST_REF))
+
+
+def detect(gray, work_size=640, refine=True, small_tags=None, _k=None):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
 
     small_tags controls the second look at small quad-like blobs that did not decode in the
@@ -263,7 +278,13 @@ def detect(gray, work_size=640, refine=True, small_tags=None):
     else:
         small, fx, fy = gray, 1.0, 1.0
     blk = max(15, (min(small.shape) // 12) | 1)
-    binary = cv2.adaptiveThreshold(small, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, blk, 7)
+    kc = _contrast_scale(small) if _k is None else _k
+    if kc < 1.0:      # low-contrast image: smaller offset and floors, on a lightly smoothed copy
+        adapt_c, min_contrast, min_std = max(ADAPT_C * kc, ADAPT_C_MIN), max(MIN_CONTRAST * kc, MIN_CONTRAST_MIN), 14 * kc
+        src = cv2.blur(small, (3, 3))
+    else:
+        adapt_c, min_contrast, min_std, src = ADAPT_C, MIN_CONTRAST, 14, small
+    binary = cv2.adaptiveThreshold(src, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, blk, adapt_c)
     if DESPECKLE:
         if DESPECKLE == 'median':
             binary = cv2.medianBlur(binary, 3)
@@ -284,7 +305,7 @@ def detect(gray, work_size=640, refine=True, small_tags=None):
             if comp > SMALL_COMPACT:
                 bx, by, bw, bh = cv2.boundingRect(cnt)
                 inner = small_img[by + bh // 4:by + bh - bh // 4, bx + bw // 4:bx + bw - bw // 4]
-                if inner.size and float(inner.std()) > 14 and area > 0.85 * cv2.contourArea(cv2.convexHull(cnt)):
+                if inner.size and float(inner.std()) > min_std and area > 0.85 * cv2.contourArea(cv2.convexHull(cnt)):
                     small.append((comp, (bx, by, bw, bh)))
         if n < 4 * M * MIN_MODULE_PX:
             continue
@@ -318,7 +339,7 @@ def detect(gray, work_size=640, refine=True, small_tags=None):
         white = np.maximum(diag, anti).mean() * 0.5
         black = np.minimum(diag, anti).mean() * 0.5
         mid = 0.5 * (white + black)
-        if white - black < 12:
+        if white - black < min_contrast:
             continue
         # black border and white quiet zone must both be there (allow ~10 % bad modules)
         if (mod[_RING] < mid).sum() < 32 or (modq[_QRING] > mid).sum() < 40:
@@ -349,11 +370,11 @@ def detect(gray, work_size=640, refine=True, small_tags=None):
         d.corners = cv2.perspectiveTransform(_SRC_SQ.reshape(-1, 1, 2).astype(np.float64), d.H).reshape(4, 2)
         out.append(d)
     if small:
-        out += _second_pass(gray, small, out, fx, fy, f, SMALL_MAX if small_tags == "auto" else 10 ** 9)
+        out += _second_pass(gray, small, out, fx, fy, f, SMALL_MAX if small_tags == "auto" else 10 ** 9, kc)
     return _dedupe(out)
 
 
-def _second_pass(gray, small, found, fx, fy, f, limit):
+def _second_pass(gray, small, found, fx, fy, f, limit, kc=None):
     """Small quad-like blobs get a second look in a crop of the full-resolution image whose work
     scale is 2x finer (up to 2x up-sampling). Costs little because the crops are tiny."""
     done = [d.corners.mean(0) for d in found]
@@ -373,7 +394,7 @@ def _second_pass(gray, small, found, fx, fy, f, limit):
         if x1 - x0 < 16 or y1 - y0 < 16:
             continue
         ws = max(x1 - x0, y1 - y0) * min(2.0, 2.0 / f)
-        out += [_shift(d, x0, y0) for d in detect(gray[y0:y1, x0:x1], work_size=ws, small_tags="off")]
+        out += [_shift(d, x0, y0) for d in detect(gray[y0:y1, x0:x1], work_size=ws, small_tags="off", _k=kc)]
         if len(boxes) >= limit:
             break
     return out
