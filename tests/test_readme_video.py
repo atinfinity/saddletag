@@ -45,3 +45,10 @@ def test_display_frame_close_to_detector_input():
     mod.cv2.setRNGSeed(mod.SEED)
     clean, noisy = mod.frame(0, bg)
     assert np.abs(noisy.astype(int) - clean.astype(int)).max() <= 6 * mod.NOISE
+
+
+def test_tilt_swings_widely_but_stays_below_80():
+    mod = _load()
+    tilts = np.array([[a[1] for _, a in mod.poses(i)] for i in range(mod.N)])
+    assert tilts.max() <= 60 and tilts.min() >= 0
+    assert (tilts.max(0) - tilts.min(0) >= 45).all()

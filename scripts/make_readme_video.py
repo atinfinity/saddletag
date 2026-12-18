@@ -17,7 +17,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from make_readme_figure import QUANT, SIZE, _draw, _text  # noqa: E402
+from make_readme_figure import QUANT, SIZE, _draw, _text, draw_pose  # noqa: E402
 
 import saddletag as st  # noqa: E402
 from saddletag import render as rd  # noqa: E402
@@ -37,13 +37,16 @@ CHECK_FRAMES = (0, 15, 30, 45, 59)
 
 
 def poses(i):
-    """(id, pose args) for frame i; poses(N) == poses(0)."""
+    """(id, (dist, tilt, azimuth, roll, offset)) for frame i; poses(N) == poses(0) up to 360 deg in azimuth.
+
+    Each tag swings its tilt between ~5 and ~58 deg (never near the 80 deg limit) with a different phase, while the
+    direction it leans toward (azimuth) turns once per loop, so the tags rise and fall toward front, back, left, right.
+    """
     a = 2 * np.pi * i / N
-    roll = 360.0 * i / N
     return [
-        (0, (0.60, 25 + 20 * np.sin(a), 30, roll, (-0.25 + 0.03 * np.cos(a), -0.02 + 0.06 * np.sin(a)))),
-        (7, (0.95 + 0.30 * np.cos(a), 20, roll, -25 * np.sin(a), (0.05 * np.sin(2 * a), 0.02 + 0.10 * np.sin(a)))),
-        (21, (0.65, 35 + 25 * np.cos(a), 100, 40 * np.sin(a), (0.25 + 0.05 * np.cos(a), 0.07 * np.sin(2 * a)))),
+        (0, (0.60, 32 - 26 * np.cos(a), 90 + 360.0 * i / N, 12 * np.sin(a), (-0.25 + 0.03 * np.cos(a), -0.02 + 0.06 * np.sin(a)))),
+        (7, (0.95 + 0.20 * np.cos(a), 32 - 26 * np.cos(a - 2.1), 200 - 360.0 * i / N, 10 * np.sin(a + 1), (0.05 * np.sin(2 * a), 0.02 + 0.10 * np.sin(a)))),
+        (21, (0.65, 32 - 26 * np.cos(a - 4.2), 310 + 360.0 * i / N, 12 * np.sin(a + 2), (0.25 + 0.05 * np.cos(a), 0.07 * np.sin(2 * a)))),
     ]
 
 
@@ -63,8 +66,7 @@ def overlay(clean, dets):
     out = cv2.cvtColor((clean // QUANT * QUANT + QUANT // 2).astype(np.uint8), cv2.COLOR_GRAY2BGR)
     for d in dets:
         _draw(out, d, 1, 0, 0)
-        rvec, tvec = d.pose(K, np.zeros(5), size=SIZE)
-        cv2.drawFrameAxes(out, K, np.zeros(5), rvec, tvec, SIZE / 2, 2)
+        draw_pose(out, d, K, SIZE)
     _text(out, "synthetic", (12, H - 14), 0.6)
     return out
 
