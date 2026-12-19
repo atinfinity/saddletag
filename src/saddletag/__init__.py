@@ -222,7 +222,9 @@ _CRIT = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 0.01)
 
 
 class Detection:
-    """`hamming` = bits of the 16 that differ from the dictionary word: <= MAX_CORR, or 3-4 when erased (covered) blocks were filled in."""
+    """`hamming` = bits of the 16 that differ from the dictionary word: <= MAX_CORR, or 3-4 when erased (covered) blocks were filled in.
+    A detection read by the straight-blur templates (strong blur, frame check failed, no dictionary word) is also reported
+    as `hamming` 0, and so gets the looser `MIN_SCORE[0]`; its ID was chosen by correlation, not by bit distance."""
     __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit")
 
     def pose(self, K, dist, size):
@@ -317,6 +319,7 @@ def _blurdec_tables():
     """Templates of the 128 words (32 IDs x 4 rotations) as they look under straight blur (12 directions x 3 lengths),
     sampled at the 12 x 12 module centres of `modq`, inner 8 x 8 only, zero mean, unit norm. Built on first use (not at
     import): the blur of one module is computed once per kernel and applied to all words as a matrix product."""
+    global _BLURDEC
     if _BLURDEC:
         return _BLURDEC
     Q, R = _BLURDEC_Q, 4
@@ -354,10 +357,10 @@ def _blurdec_tables():
             t = (x @ A.T).reshape(-1, K, K)[:, 2:-2, 2:-2].reshape(len(x), -1)
             t = t - t.mean(1, keepdims=True)
             T.append(t / (np.linalg.norm(t, axis=1, keepdims=True) + 1e-9))
-    _BLURDEC["T"] = np.array(T, np.float32)           # (36, 128, 64)
-    _BLURDEC["ids"] = np.array(ids)
-    _BLURDEC["ks"] = ks
-    return _BLURDEC
+    # Assemble in a local dict and publish it with one assignment, so another thread never sees half-built tables.
+    tb = {"T": np.array(T, np.float32), "ids": np.array(ids), "ks": ks}      # T: (36, 128, 64)
+    _BLURDEC = tb
+    return tb
 
 
 def _blurdec(modq):
