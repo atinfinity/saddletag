@@ -37,6 +37,7 @@ import cv2, numpy as np, saddletag as st
 
 cv2.imwrite("tag0.png", st.draw(0))                 # マーカー画像（ID は 0〜31）
 open("tag0.svg", "w").write(st.svg(0, size_mm=100)) # 印刷用 SVG（黒枠の外側が 100 mm）
+# 印刷用のシートはコマンドラインで: saddletag gen 0-9 --size-mm 80 -o sheet.pdf
 
 K = np.array([[920.0, 0, 639.5], [0, 920.0, 359.5], [0, 0, 1]])   # 校正したカメラ行列
 dist = np.zeros(5)                                                 # 歪み係数
@@ -52,6 +53,7 @@ for d in st.detect(gray):
 | 文書 | 内容 |
 |---|---|
 | [はじめに](docs/user/getting-started.md) | インストール、タグの印刷、1 枚の画像での検出、姿勢推定、動画での追跡 |
+| [マーカーの作り方](docs/user/markers.md) | マーカーの各部分、作り方（`saddletag gen`）、大きさの選び方、印刷と画面表示の注意 |
 | [使い方](docs/user/usage.md) | API（`detect` の引数、戻り値、`Tracker`、レンズモデル、調整用の定数） |
 | [評価](docs/user/evaluation.md) | 合成画像での評価（AprilTag 3、ArUco との比較）、自然画像での誤検出 |
 | [既知の弱点](docs/user/limitations.md) | 苦手な条件と、その測定 |
