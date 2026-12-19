@@ -12,21 +12,23 @@
 
 Python 3.12 以上が要ります。依存は numpy と OpenCV（`opencv-python`）だけです。
 
-[uv](https://docs.astral.sh/uv/) を使う場合は、リポジトリを clone して同期します。
+pip で PyPI から入れます（PyPI からは最初のリリースのあとで入れられます）。
+
+```sh
+pip install saddletag
+saddletag                     # 辞書の概要を表示して、入ったことを確かめる
+```
+
+開発するとき（と、最初のリリースの前）は、リポジトリを clone して [uv](https://docs.astral.sh/uv/) で同期します。
 
 ```sh
 git clone https://github.com/atinfinity/saddletag.git
 cd saddletag
 uv sync
-uv run saddletag              # 辞書の概要を表示して、入ったことを確かめる
+uv run saddletag
 ```
 
-pip を使う場合は、clone したディレクトリで入れます。
-
-```sh
-pip install .
-saddletag
-```
+uv を使わない場合は、clone したディレクトリで `pip install .` とします。
 
 どちらも、次の 1 行が出れば入っています。
 
@@ -35,6 +37,9 @@ SaddleTag: 4x4 blocks, 10x10 modules, 32 ids, min Hamming distance 5
 ```
 
 以下の `python` は、uv なら `uv run python`、pip なら仮想環境の `python` で実行します。
+
+> [!NOTE]
+> **ほかの OpenCV がすでに入っているとき：** `opencv-python`、`opencv-python-headless`、`opencv-contrib-python` などは、どれも同じ `cv2` を入れるので、同じ環境に 2 つ入ると互いのファイルを上書きして壊れることがあります。SaddleTag は `opencv-python` に依存しているので、ほかの OpenCV を使っている環境では、依存を入れずに SaddleTag だけを入れ、numpy を足してください（`pip install --no-deps saddletag` のあと `pip install numpy`）。SaddleTag 自体は画面表示（`cv2.imshow` など）を使わないので、headless 版でも動きます。
 
 ## 2. タグを作って印刷する
 

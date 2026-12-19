@@ -6,10 +6,43 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
+authors = [{ name = "atinfinity" }]
+keywords = [
+    "fiducial-marker",
+    "marker",
+    "saddle-point",
+    "checkerboard",
+    "pose-estimation",
+    "computer-vision",
+    "opencv",
+    "apriltag",
+    "aruco",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Natural Language :: Japanese",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+]
+# opencv-python（GUI つき）にしている理由と、headless / contrib を使う人の入れ方は
+# docs/user/getting-started.md の「1. インストール」にある
 dependencies = [
     "numpy",
     "opencv-python",
 ]
+
+[project.urls]
+Homepage = "https://atinfinity.github.io/saddletag/"
+Documentation = "https://atinfinity.github.io/saddletag/"
+Repository = "https://github.com/atinfinity/saddletag"
+Issues = "https://github.com/atinfinity/saddletag/issues"
 
 [project.scripts]
 saddletag = "saddletag.__main__:main"

@@ -1,14 +1,16 @@
 # SaddleTag
 
+*A square fiducial marker whose 16 data bits are saddle points (checker crossings), with a detector in Python + OpenCV + numpy. The pose is estimated from the 24 to 36 sub-pixel saddle points inside the tag, not only from its 4 corners. All numbers so far come from synthetic images. Documentation is in Japanese: <https://atinfinity.github.io/saddletag/>*
+
 ビットそのものをサドル点（チェッカー模様の交点）にした正方形のフィデューシャルマーカーと、その検出器の試作です。Python + OpenCV + numpy だけで動きます。
 
-![合成画像での検出結果](docs/saddletag_detection.png)
+![合成画像での検出結果](https://atinfinity.github.io/saddletag/saddletag_detection.png)
 
-合成画像（実機ではありません）に 3 枚のタグを置いた検出結果です。緑が四隅を結ぶ枠、マゼンタがサドル点、ラベルが ID、矢印が推定した姿勢です。図の読み方は [評価](docs/user/evaluation.md#図) にあります。
+合成画像（実機ではありません）に 3 枚のタグを置いた検出結果です。緑が四隅を結ぶ枠、マゼンタがサドル点、ラベルが ID、矢印が推定した姿勢です。図の読み方は [評価](https://atinfinity.github.io/saddletag/user/evaluation/#図) にあります。
 
-![合成動画での追跡結果](docs/saddletag_tracking.gif)
+![合成動画での追跡結果](https://atinfinity.github.io/saddletag/saddletag_tracking.gif)
 
-合成動画（実機ではありません）を `st.Tracker()` で追跡した結果です。5 枚のタグが傾き・距離を変えながら動き、全フレームで ID が正しく読めています（60 フレーム、960×540）。条件の詳細は [評価](docs/user/evaluation.md#図) にあります。
+合成動画（実機ではありません）を `st.Tracker()` で追跡した結果です。5 枚のタグが傾き・距離を変えながら動き、全フレームで ID が正しく読めています（60 フレーム、960×540）。条件の詳細は [評価](https://atinfinity.github.io/saddletag/user/evaluation/#図) にあります。
 
 > [!IMPORTANT]
 > 性能の数値はすべて合成画像での結果です。実機のカメラや印刷物では未検証です。
@@ -23,12 +25,11 @@
 
 ## インストール
 
-PyPI には未公開なので、リポジトリを clone してから入れます。
-
 ```sh
-uv sync                       # uv を使う場合
-pip install .                 # pip を使う場合
+pip install saddletag
 ```
+
+PyPI からは最初のリリースのあとで入れられます。それまでと、開発するときは、リポジトリを clone して `uv sync`（または `pip install .`）で入れます。依存の OpenCV は `opencv-python` です。`opencv-python-headless` などほかの OpenCV を使っている場合は [はじめに](https://atinfinity.github.io/saddletag/user/getting-started/#1-インストール) を参照してください。
 
 ## 使い方
 
@@ -46,7 +47,7 @@ for d in st.detect(gray):
     rvec, tvec = d.pose(K, dist, size=0.10)         # size = 黒枠外側の一辺 [m]
 ```
 
-手元で動かす手順は [はじめに](docs/user/getting-started.md) にあります。
+手元で動かす手順は [はじめに](https://atinfinity.github.io/saddletag/user/getting-started/) にあります。
 
 ## ドキュメント
 
@@ -54,31 +55,31 @@ for d in st.detect(gray):
 
 | 文書 | 内容 |
 |---|---|
-| [はじめに](docs/user/getting-started.md) | インストール、タグの印刷、1 枚の画像での検出、姿勢推定、動画での追跡 |
-| [マーカーの作り方](docs/user/markers.md) | マーカーの各部分、作り方（`saddletag gen`）、大きさの選び方、印刷と画面表示の注意 |
-| [使い方](docs/user/usage.md) | API（`detect` の引数、戻り値、`Tracker`、レンズモデル、調整用の定数） |
-| [評価](docs/user/evaluation.md) | 合成画像での評価（AprilTag 3、ArUco との比較）、自然画像での誤検出 |
-| [既知の弱点](docs/user/limitations.md) | 苦手な条件と、その測定 |
-| [アルゴリズム](docs/dev/algorithm.md) | マーカーの設計と、検出の各段階 |
-| [アーキテクチャ](docs/dev/architecture.md) | モジュール構成、データの流れ、定数の置き場所 |
-| [開発](docs/dev/development.md) | 開発環境、テスト、CI、ベンチマークの再現 |
-| [実機での撮影](docs/dev/field-test.md) | カメラの校正と撮影の手順 |
-| [関連研究](docs/dev/prior_art.md) | 近い設計の調査 |
+| [はじめに](https://atinfinity.github.io/saddletag/user/getting-started/) | インストール、タグの印刷、1 枚の画像での検出、姿勢推定、動画での追跡 |
+| [マーカーの作り方](https://atinfinity.github.io/saddletag/user/markers/) | マーカーの各部分、作り方（`saddletag gen`）、大きさの選び方、印刷と画面表示の注意 |
+| [使い方](https://atinfinity.github.io/saddletag/user/usage/) | API（`detect` の引数、戻り値、`Tracker`、レンズモデル、調整用の定数） |
+| [評価](https://atinfinity.github.io/saddletag/user/evaluation/) | 合成画像での評価（AprilTag 3、ArUco との比較）、自然画像での誤検出 |
+| [既知の弱点](https://atinfinity.github.io/saddletag/user/limitations/) | 苦手な条件と、その測定 |
+| [アルゴリズム](https://atinfinity.github.io/saddletag/dev/algorithm/) | マーカーの設計と、検出の各段階 |
+| [アーキテクチャ](https://atinfinity.github.io/saddletag/dev/architecture/) | モジュール構成、データの流れ、定数の置き場所 |
+| [開発](https://atinfinity.github.io/saddletag/dev/development/) | 開発環境、テスト、CI、ベンチマークの再現 |
+| [実機での撮影](https://atinfinity.github.io/saddletag/dev/field-test/) | カメラの校正と撮影の手順 |
+| [関連研究](https://atinfinity.github.io/saddletag/dev/prior_art/) | 近い設計の調査 |
 
-一覧は [docs/README.md](docs/README.md) にもあります。
+リンク先はサイトのページです。同じ文書はリポジトリの `docs/` にあり、一覧は `docs/README.md` です。
 
 ## 主な制限
 
-枠が欠ける遮蔽、強い直線ブレ（24 px）、小さいタグと込み入った背景、魚眼の周辺、ID が 32 個だけ、実機は未検証、などがあります。詳しくは [既知の弱点](docs/user/limitations.md) を参照してください。
+枠が欠ける遮蔽、強い直線ブレ（24 px）、小さいタグと込み入った背景、魚眼の周辺、ID が 32 個だけ、実機は未検証、などがあります。詳しくは [既知の弱点](https://atinfinity.github.io/saddletag/user/limitations/) を参照してください。
 
 ## 関連研究
 
-チェッカーの交点（サドル点）を特徴点にするマーカー・校正板には CALTag、ChArUco、PuzzleBoard などがあり、交点の白黒や向きに符号を載せる方式は符号化構造光に先例があります。SaddleTag との違い、調べた範囲、読めなかった資料は [`docs/dev/prior_art.md`](docs/dev/prior_art.md) にまとめています。
+チェッカーの交点（サドル点）を特徴点にするマーカー・校正板には CALTag、ChArUco、PuzzleBoard などがあり、交点の白黒や向きに符号を載せる方式は符号化構造光に先例があります。SaddleTag との違い、調べた範囲、読めなかった資料は [関連研究](https://atinfinity.github.io/saddletag/dev/prior_art/) にまとめています。
 
 > [!NOTE]
 > この調査は、新規性や特許について何かを主張するものではありません。調べた範囲で見つからなかったことは、存在しないことを意味しません。
 
-評価の一部（`benchmarks/eval_survey.py fmac`）は、次の論文のカメラパラメータと 6 自由度の走査を踏襲しています（論文の再現ではありません。[評価](docs/user/evaluation.md) を参照）。
+評価の一部（`benchmarks/eval_survey.py fmac`）は、次の論文のカメラパラメータと 6 自由度の走査を踏襲しています（論文の再現ではありません。[評価](https://atinfinity.github.io/saddletag/user/evaluation/) を参照）。
 
 ## 参考文献
 
@@ -86,4 +87,4 @@ for d in st.detect(gray):
 
 ## ライセンス
 
-[Apache License 2.0](LICENSE)
+[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)（[LICENSE](https://github.com/atinfinity/saddletag/blob/main/LICENSE)）
