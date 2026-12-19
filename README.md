@@ -71,7 +71,8 @@ dets = trk.update(gray)
 
 合成画像（1280×720、焦点距離 920 px、タグ 100 mm 角、ガウスノイズ σ=2）での結果です。比較対象は OpenCV 5.0 の ArUco（DICT_6X6_250、サブピクセル補正）と AprilTag 3（tag36h11、pupil-apriltags）。姿勢推定は 3 手法とも同じソルバー（IPPE の後に LM で精密化）ですが、入力の点は ArUco と AprilTag が外枠の 4 隅、SaddleTag が内部のサドル点です。ArUco と AprilTag は、検出した 4 隅の順序を真値に最も近くなるよう選んでから姿勢を求めており、AprilTag は画素中心の取り方のずれ（平均の偏り）も真値から求めて補正しています。どちらも比較対象に有利な条件です。
 
-`benchmarks/eval_survey.py` の「FMAC 方式」の評価は、Laurent と Sandoz の論文 [1] の再現ではありません。カメラパラメータと 6 自由度の走査だけを踏襲しており、レイトレーシング・ピンぼけ・回折は再現していません。
+> [!NOTE]
+> `benchmarks/eval_survey.py` の「FMAC 方式」の評価は、Laurent と Sandoz の論文 [1] の再現ではありません。カメラパラメータと 6 自由度の走査だけを踏襲しており、レイトレーシング・ピンぼけ・回折は再現していません。比較対象も異なります（論文は ArUco・AprilTag・STag・TopoTag の 4 つ、ここでは ArUco と AprilTag 3 の 2 つ）。数値を論文の表と直接比べることはできません。
 
 ### 並進誤差（単位 mm、小さいほど良い）
 
@@ -192,6 +193,13 @@ dets = trk.update(gray)
 - 実機は未検証です。レンズ歪みと曲線のブレは合成画像で測った結果が上にありますが、実機の校正誤差、歪みモデルのずれ、ローリングシャッター、場所ごとに違うブレは測っていません。レンズ歪みは検出器では考慮せず、姿勢推定でのみ考慮します。
 - Python 実装。C++ への移植は未着手。
 
+## 関連研究
+
+チェッカーの交点（サドル点）を特徴点にするマーカー・校正板には CALTag、ChArUco、PuzzleBoard などがあり、交点の白黒や向きに符号を載せる方式は符号化構造光に先例があります。SaddleTag との違い、調べた範囲、読めなかった資料は [`docs/prior_art.md`](docs/prior_art.md) にまとめています。
+
+> [!NOTE]
+> この調査は、新規性や特許について何かを主張するものではありません。調べた範囲で見つからなかったことは、存在しないことを意味しません。
+
 ## ファイル
 
 | パス | 内容 |
@@ -212,7 +220,7 @@ dets = trk.update(gray)
 | `benchmarks/bench_speed.py`, `benchmarks/bench_track.py` | 速度、追跡モード |
 | `benchmarks/eval_survey.py` | 既存の比較研究の手順に合わせた評価（FMAC 方式の 6 自由度精度、誤検出、モーションブラー・影・低照度） |
 | `benchmarks/results/` | ベンチマーク結果（JSON） |
-| `docs/prior_art.md` | 先行研究の調査（近い設計、見つからなかった点、調べきれていない範囲） |
+| `docs/prior_art.md` | 関連研究の調査（近い設計、見つからなかった点、調べきれていない範囲） |
 | `docs/` | サンプル画像、印刷用 SVG |
 
 ベンチマークは `uv sync --group bench` の後、`benchmarks/` から実行します（例：`cd benchmarks && uv run python bench.py`、`uv run python eval_survey.py robust`）。結果は `benchmarks/results/` に書き出されます。
