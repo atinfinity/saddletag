@@ -199,7 +199,7 @@ if last is not None:
 
 ```python
 # K, dist: 1. の校正の結果。w, h: 画像の大きさ
-K_new, _ = cv2.getOptimalNewCameraMatrix(K, dist, (w, h), 0)
+K_new, _ = cv2.getOptimalNewCameraMatrix(K, dist, (w, h), 1)   # 1: 端まで残す
 maps = cv2.initUndistortRectifyMap(K, dist, None, K_new, (w, h), cv2.CV_16SC2)
 
 cap = cv2.VideoCapture(0)

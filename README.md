@@ -39,8 +39,8 @@ cv2.imwrite("tag0.png", st.draw(0))                 # マーカー画像（ID �
 open("tag0.svg", "w").write(st.svg(0, size_mm=100)) # 印刷用 SVG（黒枠の外側が 100 mm）
 # 印刷用のシートはコマンドラインで: saddletag gen 0-9 --size-mm 80 -o sheet.pdf
 
-K = np.array([[920.0, 0, 639.5], [0, 920.0, 359.5], [0, 0, 1]])   # 校正したカメラ行列
-dist = np.zeros(5)                                                 # 歪み係数
+K = np.array([[920.0, 0, 639.5], [0, 920.0, 359.5], [0, 0, 1]])   # 補正後のカメラ行列
+dist = np.zeros(5)                                 # 歪みを補正した画像なので 0
 gray = cv2.imread("frame.png", cv2.IMREAD_GRAYSCALE)
 for d in st.detect(gray):
     rvec, tvec = d.pose(K, dist, size=0.10)         # size = 黒枠外側の一辺 [m]
