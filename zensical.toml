@@ -37,6 +37,7 @@ nav = [
     { "アルゴリズム" = "dev/algorithm.md" },
     { "アーキテクチャ" = "dev/architecture.md" },
     { "開発" = "dev/development.md" },
+    { "実機での撮影" = "dev/field-test.md" },
     { "関連研究" = "dev/prior_art.md" },
   ] },
 ]

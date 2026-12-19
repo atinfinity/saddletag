@@ -62,6 +62,7 @@ for d in st.detect(gray):
 | [アルゴリズム](docs/dev/algorithm.md) | マーカーの設計と、検出の各段階 |
 | [アーキテクチャ](docs/dev/architecture.md) | モジュール構成、データの流れ、定数の置き場所 |
 | [開発](docs/dev/development.md) | 開発環境、テスト、CI、ベンチマークの再現 |
+| [実機での撮影](docs/dev/field-test.md) | カメラの校正と撮影の手順 |
 | [関連研究](docs/dev/prior_art.md) | 近い設計の調査 |
 
 一覧は [docs/README.md](docs/README.md) にもあります。
