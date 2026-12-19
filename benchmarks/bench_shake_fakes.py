@@ -18,6 +18,7 @@ import saddletag as st
 import synth_common as C
 import synth_shake as sh
 from saddletag import render as rd
+from env_info import env_info
 
 RESULTS = Path(__file__).resolve().parent / "results"
 KINDS = ("line", "dwell", "arc180", "walk")
@@ -61,7 +62,7 @@ if __name__ == "__main__":
     a = ap.parse_args()
     cv2.setNumThreads(1)
     out = [run_seed(int(s), a.n) for s in a.seeds.split(",")]
-    json.dump(out, open(a.out, "w"), indent=1)
+    json.dump({"env": env_info(), "seeds": out}, open(a.out, "w"), indent=1)
     for d in out:
         print("seed", d["seed"], {k: sum(v["fp_images"] for v in d["res"][k].values()) for k in KINDS}, flush=True)
     sys.stdout.flush()

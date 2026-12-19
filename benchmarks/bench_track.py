@@ -3,6 +3,7 @@ import json, time, numpy as np, cv2
 from pathlib import Path
 import saddletag as st
 from saddletag import render as rd
+from env_info import env_info
 RESULTS = Path(__file__).resolve().parent / "results"
 cv2.setNumThreads(1)
 
@@ -21,7 +22,7 @@ def sequence(w, h, n, rng, speed=1.0):
 
 def main():
     rng = np.random.default_rng(3); cv2.setRNGSeed(3)
-    out = {}
+    out = {"env": env_info()}
     for (w, h) in ((1280, 720), (1920, 1080), (3840, 2160)):
         frames, K = sequence(w, h, 90, rng)
         res = {}

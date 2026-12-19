@@ -4,6 +4,7 @@ sys.argv = ['x', 'robust']
 from pathlib import Path
 import saddletag as st
 from saddletag import render as rd
+from env_info import env_info
 RESULTS = Path(__file__).resolve().parent / "results"
 import bench as B, eval_survey as E
 cv2.setNumThreads(1)
@@ -23,7 +24,7 @@ def ms(fn, fr):
         t0 = time.perf_counter(); fn(f); return time.perf_counter() - t0
     return round(float(np.median([min(one(f) for _ in range(7)) for f in fr]) * 1000), 2)
 
-out = {}
+out = {"env": env_info()}
 for name, w, h, kw in (("1280x720 sharp", 1280, 720, {}), ("1920x1080 sharp", 1920, 1080, {}),
                        ("1280x720 gaussian blur 2.5px", 1280, 720, dict(blur=2.5)),
                        ("1280x720 motion blur 12px", 1280, 720, dict(motion=12.0))):

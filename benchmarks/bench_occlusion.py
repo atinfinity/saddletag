@@ -5,6 +5,7 @@ import numpy as np, cv2
 from pathlib import Path
 import saddletag as st
 from saddletag import render as rd
+from env_info import env_info
 RESULTS = Path(__file__).resolve().parent / "results"
 import bench as B          # reuse detectors / helpers (bench.main is not run on import)
 
@@ -29,7 +30,7 @@ def main(N):
     rng = np.random.default_rng(11); cv2.setRNGSeed(11)
     bg = rd.background(B.W, B.H, rng)
     B.APRIL_OFF = np.array([0.5, 0.5])
-    out = {}
+    out = {"env": env_info()}
     for mode in ("interior", "edge", "corner"):
         out[mode] = []
         for frac in (0.02, 0.05, 0.10, 0.20, 0.30):

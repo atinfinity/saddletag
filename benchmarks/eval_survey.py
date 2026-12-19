@@ -18,6 +18,7 @@ import saddletag as st
 from saddletag import render as rd
 RESULTS = Path(__file__).resolve().parent / "results"
 import bench as B
+from env_info import env_info
 
 cv2.setNumThreads(1)
 from pupil_apriltags import Detector
@@ -27,7 +28,7 @@ SQ = lambda s: np.array([[-s/2, -s/2, 0], [s/2, -s/2, 0], [s/2, s/2, 0], [-s/2, 
 
 
 def save(name, obj):
-    json.dump(obj, open(RESULTS / name, "w"), indent=1)
+    json.dump({"env": env_info(), **obj}, open(RESULTS / name, "w"), indent=1)
     sys.stdout.flush()
 
 

@@ -6,6 +6,7 @@ import saddletag as st
 from saddletag import render as rd
 RESULTS = Path(__file__).resolve().parent / "results"
 from pupil_apriltags import Detector
+from env_info import env_info
 
 cv2.setNumThreads(1)
 W, H, F = 1280, 720, 920.0
@@ -134,7 +135,7 @@ def accuracy(seed):
 
 def main():
     if BG_SEEDS:
-        out = {"N": N, "bg_seeds": BG_SEEDS, "per_seed": {}}
+        out = {"env": env_info(), "N": N, "bg_seeds": BG_SEEDS, "per_seed": {}}
         for sd in BG_SEEDS:
             out["per_seed"][str(sd)] = accuracy(sd)[0]
             print("== bg seed", sd, "done", flush=True)
@@ -184,6 +185,7 @@ def main():
     results["speed"]["1280x720-blur2.5"] = {"SaddleTag": tm2(lambda f: st.detect(f, 640), fr["s"]),
         "ArUco": tm2(lambda f: ARUCO.detectMarkers(f), fr["a"]), "AprilTag": tm2(lambda f: APRIL.detect(f), fr["p"])}
     print(results["speed"]["1280x720-blur2.5"], flush=True)
+    results = {"env": env_info(), **results}
     json.dump(results, open(RESULTS / "results.json", "w"), indent=1)
     print("april offset", results["april_offset_raw"], APRIL_OFF)
 
