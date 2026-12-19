@@ -7,7 +7,9 @@ The images come from the same renderer and lens model as benchmarks/bench_distor
 blur 0.7, noise 2.0, detect(..., work_size=640)). The FIRST seed of each row is drawn (no picking of
 successful ones); the title also gives the counts over N seeds. Synthetic images only; nothing here has been
 checked with a real camera. Green: detected tag (ID, corners, saddle points). Red dashed: a tag that
-exists in the image at that place but was not detected. Orange: a wrong ID.
+exists in the image at that place but was not detected. Orange: an ID that is not in the image.
+A tag counts as right when its ID is right and the mean saddle-point error is under TOL px (stricter than the
+benchmarks, which count the ID only).
 """
 import argparse
 import sys
@@ -68,7 +70,8 @@ def make_scene(model, seed):
 
 
 def judge(dets, tags):
-    """Per tag: the matching detection if the ID is right and the corners are within TOL px, else None. Also the wrong ones."""
+    """Returns (per tag: the matching detection if the ID is right and the saddle points are within TOL px, else None;
+    detections with a right ID but an error of TOL px or more; detections with an ID that is not in the image)."""
     res, used = [], set()
     for tid, proj in tags:
         hit = None
@@ -79,8 +82,10 @@ def judge(dets, tags):
                 used.add(k)
                 break
         res.append(hit)
-    wrong = [d for k, d in enumerate(dets) if k not in used]
-    return res, wrong
+    ids = {tid for tid, _ in tags}
+    off = [d for k, d in enumerate(dets) if k not in used and d.id in ids]      # right ID, but corners off by TOL px or more
+    wrong = [d for k, d in enumerate(dets) if k not in used and d.id not in ids]  # an ID that is not in the image
+    return res, off, wrong
 
 
 def outline(proj, n=24):
@@ -124,14 +129,15 @@ def frame_with_lens(d, lens):
 
 
 def panel(img, tags, dets, title_fn, lens=None):
-    res, wrong = judge(dets, tags)
+    res, off, wrong = judge(dets, tags)
+    off_ids = {d.id for d in off}
     canvas = cv2.cvtColor(cv2.resize(img, None, fx=SCALE, fy=SCALE, interpolation=cv2.INTER_AREA), cv2.COLOR_GRAY2BGR)
     canvas = (canvas // QUANT * QUANT + QUANT // 2).astype(np.uint8)
     for (tid, proj), d in zip(tags, res):
         if d is None:
             pts = outline(proj) * SCALE
             dashed(canvas, pts, RED)
-            base._text(canvas, f"ID {tid} missed", (min(int(pts[:, 0].min()), int(W * SCALE) - 130), int(pts[:, 1].min()) - 8), 0.55)
+            base._text(canvas, f"ID {tid} " + (f"off > {TOL:g} px" if tid in off_ids else "missed"), (min(int(pts[:, 0].min()), int(W * SCALE) - 130), int(pts[:, 1].min()) - 8), 0.55)
         else:
             if lens is None:
                 base._draw(canvas, d, SCALE, 0, 0, label=False, shrink=0.5)
@@ -148,7 +154,7 @@ def panel(img, tags, dets, title_fn, lens=None):
         base._text(canvas, f"wrong ID {d.id}", (int(c[:, 0].min()), int(c[:, 1].min()) - 8), 0.55)
     ok = sum(d is not None for d in res)
     base._text(canvas, title_fn(ok, len(tags)), (10, 30), 0.7)
-    return canvas, ok, len(wrong)
+    return canvas, ok, len(off), len(wrong)
 
 
 def bands(res_tags):
@@ -163,7 +169,7 @@ def bands(res_tags):
 def run_fov(fov, n=N):
     model = fisheye_model(fov)
     lens = sl.Fisheye(model.K)
-    stats = {"none": [0, 0, 0], "lens": [0, 0, 0]}          # right, total, wrong-ID detections
+    stats = {"none": [0, 0, 0, 0], "lens": [0, 0, 0, 0]}    # right, total, right ID but off by TOL px or more, wrong ID
     per_band = {"none": {}, "lens": {}}
     first = None
     for s in range(n):
@@ -171,10 +177,11 @@ def run_fov(fov, n=N):
         out = {}
         for key, ln in (("none", None), ("lens", lens)):
             dets = st.detect(img, work_size=640, lens=ln)
-            res, wrong = judge(dets, tags)
+            res, off, wrong = judge(dets, tags)
             stats[key][0] += sum(d is not None for d in res)
             stats[key][1] += len(tags)
-            stats[key][2] += len(wrong)
+            stats[key][2] += len(off)
+            stats[key][3] += len(wrong)
             for (_, band), d in zip(CENTRES, res):
                 a = per_band[key].setdefault(band, [0, 0])
                 a[0] += d is not None
@@ -193,7 +200,7 @@ def main(out_path="docs/saddletag_fisheye.png", n=N):
         summary[fov] = (stats, per_band)
         pans = []
         for key, name in (("none", "lens=None"), ("lens", "lens=Fisheye(K)")):
-            p, ok, nw = panel(img, tags, out[key], lambda ok, nt: f"{fov} deg  {name}   this image {ok}/{nt}   all {n} images {stats[key][0]}/{stats[key][1]}", lens if key == "lens" else None)
+            p, ok, _, _ = panel(img, tags, out[key], lambda ok, nt: f"{fov} deg  {name}   this image {ok}/{nt}   all {n} images {stats[key][0]}/{stats[key][1]}", lens if key == "lens" else None)
             first_counts[(fov, key)] = (ok, len(tags))
             pans.append(p)
         rows.append(np.hstack(pans))
@@ -213,6 +220,6 @@ if __name__ == "__main__":
     print("first image:", fc)
     for fov, (stats, pb) in summ.items():
         for k in ("none", "lens"):
-            print(f"{fov} deg lens={k}: right {stats[k][0]}/{stats[k][1]}  wrong-ID detections {stats[k][2]}  "
+            print(f"{fov} deg lens={k}: right {stats[k][0]}/{stats[k][1]}  right ID but off by {TOL:g} px or more {stats[k][2]}  wrong ID {stats[k][3]}  "
                   + "  ".join(f"{b} {v[0]}/{v[1]}" for b, v in pb[k].items()))
     print(p, p.stat().st_size, "bytes")
