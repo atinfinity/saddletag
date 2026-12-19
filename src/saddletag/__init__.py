@@ -1063,7 +1063,8 @@ class Tracker:
     it stays lost), so it is picked up again after at most min(frames it was gone, 32) - 1 frames.
     With `occluded=True`, a tracked tag that is not found in its region is looked for once more in
     the same crop with `detect(..., occluded=True)` before falling back to a full-frame detection
-    (a finger over the frame no longer costs the track; full-frame detections stay as they are)."""
+    (if the rescue succeeds, a finger over the frame no longer costs the track; if it fails, the tag is
+    lost as before and a full-frame detection follows; full-frame detections never use `occluded`)."""
 
     def __init__(self, work_size=640, margin=0.6, redetect_every=30, small_tags=None, occluded=False):
         self.occluded = occluded

@@ -54,9 +54,14 @@ def _video(sid, seed, occ, n=12, first=4):
 @pytest.mark.parametrize("sid,seed,occ", [(4, 1, DARK), (4, 1, BRIGHT)])
 def test_tracker_keeps_the_id_through_a_finger(sid, seed, occ):
     frames = _video(sid, seed, occ)
+    clean = _video(sid, seed, None)     # the same poses without the finger: reference corners
     trk = st.Tracker(redetect_every=0, occluded=True)
     for i, img in enumerate(frames):
-        assert [d.id for d in trk.update(img)] == [sid], f"frame {i}"
+        dets = trk.update(img)
+        assert [d.id for d in dets] == [sid], f"frame {i}"
+        ref = st.detect(clean[i])
+        assert [d.id for d in ref] == [sid]
+        assert np.abs(dets[0].corners - ref[0].corners).max() < 0.5, f"frame {i}: corners off"
     assert trk.full_frames == 1       # never went back to full-frame detection
 
     plain = st.Tracker(redetect_every=0)
