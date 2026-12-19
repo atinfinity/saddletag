@@ -31,6 +31,7 @@ Tuning: DENSE_FROM = 0.09 makes the dense step run on almost every tag (slower, 
 
 Only numpy + OpenCV are required. Print with a white quiet zone of at least 1 module.
 """
+import importlib
 import itertools
 import math
 
@@ -509,6 +510,9 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None, occluded=
     small_tags = SMALL_TAGS if small_tags is None else small_tags
     if small_tags not in ("off", "auto", "thorough"):
         raise ValueError('small_tags must be "off", "auto" or "thorough"')
+    if lens is not None:
+        from .lens import check
+        check(lens)
     h, w = gray.shape
     f = max(0.5, max(h, w) / float(work_size))     # work_size > image size up-samples (up to 2x): tiny tags
     if abs(f - 1.0) > 1e-3:
@@ -1309,3 +1313,7 @@ class Tracker:
             raise ValueError("d is not a detection returned by the last update()")
         return self._pose[id(d)]
 
+
+# Make st.lens.Fisheye / st.lens.Brown work after `import saddletag as st`. Importing the submodule sets the
+# package attribute without binding the name `lens` here (detect has a parameter of that name).
+importlib.import_module(".lens", __name__)

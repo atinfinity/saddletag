@@ -4,6 +4,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "benchmarks"))
 import synth_distort as sd  # noqa: E402
@@ -138,3 +139,22 @@ def test_edges_and_tiny_crops_do_not_fail():
     crop = sl.render_view(img, sl.Fisheye(KF), v)
     assert crop.shape == (sl.CROP_MIN, sl.CROP_MIN)
     assert st.detect(np.zeros((40, 40), np.uint8), lens=sl.Fisheye(KF)) == []
+
+
+def test_bad_lens_is_rejected_early():
+    img = np.full((120, 160), 128, np.uint8)               # 候補のない画像でも、検出の前に弾く
+    with pytest.raises(TypeError, match="lens must be"):
+        st.detect(img, lens=KF)                            # K をそのまま渡す誤り
+    with pytest.raises(TypeError, match="lens must be"):
+        st.detect(img, lens="fisheye")
+    with pytest.raises(ValueError, match="3x3"):
+        st.lens.Fisheye(np.eye(2))
+    with pytest.raises(ValueError, match="positive fx"):
+        st.lens.Brown(np.diag([0.0, 1.0, 1.0]))
+    with pytest.raises(ValueError, match="dist must hold"):
+        st.lens.Brown(KF, [0.1, 0.2, 0.3])
+    L = st.lens.Fisheye(KF)
+    L.K = np.full((3, 3), np.nan)                          # 作った後に壊した中身も detect で弾く
+    with pytest.raises(ValueError, match="3x3"):
+        st.detect(img, lens=L)
+    assert st.detect(img, lens=st.lens.Brown(KF, np.zeros(5))) == []

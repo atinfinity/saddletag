@@ -24,12 +24,28 @@ MAX_HAMMING = 1                  # a crop detection needing a 2-bit correction i
 _CRIT = (cv2.TERM_CRITERIA_COUNT + cv2.TERM_CRITERIA_EPS, 60, 1e-14)
 
 
+def _check_K(K):
+    if K.shape != (3, 3) or not np.isfinite(K).all() or K[0, 0] <= 0 or K[1, 1] <= 0:
+        raise ValueError(f"K must be a finite 3x3 camera matrix with positive fx and fy, got shape {K.shape}")
+
+
+def check(lens):
+    """Raise TypeError unless `lens` is a Brown or a Fisheye, ValueError if its K or dist is unusable."""
+    if not isinstance(lens, (Brown, Fisheye)):
+        raise TypeError(f"lens must be saddletag.lens.Fisheye(K) or saddletag.lens.Brown(K, dist), "
+                        f"not {type(lens).__name__}")
+    _check_K(lens.K)
+    if isinstance(lens, Brown) and (lens.dist.size not in (4, 5, 8, 12, 14) or not np.isfinite(lens.dist).all()):
+        raise ValueError(f"dist must hold 4, 5, 8, 12 or 14 finite coefficients, got {lens.dist.size}")
+
+
 class Brown:
     """OpenCV's pinhole + Brown distortion model (`dist` as for cv2.projectPoints; None = no distortion)."""
 
     def __init__(self, K, dist=None):
         self.K = np.asarray(K, float)
         self.dist = np.zeros(5) if dist is None else np.asarray(dist, float).ravel()
+        check(self)
 
     def project(self, P):
         """Camera-frame points (N, 3) -> pixels (N, 2); NaN behind the camera or beyond MAX_THETA."""
@@ -54,6 +70,7 @@ class Fisheye:
 
     def __init__(self, K):
         self.K = np.asarray(K, float)
+        _check_K(self.K)
         self.f = float(self.K[0, 0])
         self.c = self.K[:2, 2].copy()
 
