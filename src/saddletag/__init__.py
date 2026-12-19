@@ -32,7 +32,7 @@ Tuning: DENSE_FROM = 0.09 makes the dense step run on almost every tag (slower, 
 Only numpy + OpenCV are required. Print with a white quiet zone of at least 1 module.
 """
 
-# release-please rewrites this line together with pyproject.toml (release-please-config.json)
+# release-please rewrites this line together with pyproject.toml and uv.lock (python strategy + release-please-config.json)
 __version__ = "0.1.0"  # x-release-please-version
 
 import importlib

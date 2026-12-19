@@ -20,9 +20,7 @@
     ".": {
       "release-type": "python",
       "package-name": "saddletag",
-      "release-as": "0.1.0",
       "extra-files": [
-        { "type": "generic", "path": "src/saddletag/__init__.py" },
         {
           "type": "toml",
           "path": "uv.lock",

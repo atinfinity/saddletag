@@ -47,7 +47,7 @@ GitHub Actions（`.github/workflows/ci.yml`）で、`main` への push と pull 
 | ジョブ | 環境 | 中身 |
 |---|---|---|
 | `test (ubuntu, py3.12)`、`test (ubuntu, py3.14)` | ubuntu-latest | `scripts/ci.sh test`: `uv sync --locked` と `uv run --locked pytest` |
-| `test (macos, py3.12)` | macos-latest | 同じ。`main` への push のときだけ（private リポジトリでは macOS の実行分数が 10 倍で数えられるため） |
+| `test (macos, py3.12)` | macos-latest | 同じ。`main` への push のときだけ（private だったころ、macOS の実行分数が 10 倍で数えられたための設定。リポジトリは public になったので、pull request でも回すように変えてよい） |
 | `lint-build (ubuntu, py3.12)` | ubuntu-latest | `scripts/ci.sh lint`: `ruff check .`、`src` `tests` `benchmarks` の `compileall`、`uv build` で sdist と wheel を作り、中身が `src/saddletag`・README・LICENSE などだけか確認し、その wheel だけを入れた環境で `saddletag` が起動するか確認 |
 
 - Python の版は環境変数 `UV_PYTHON` で渡します。
@@ -173,9 +173,10 @@ type!: 説明                例: feat!: detect の戻り値を変える（互�
 ### 版の付け方とリリースノート
 
 - 版は `MAJOR.MINOR.PATCH` で、最初は `0.1.0` です。タグは `v0.1.0` の形です。
-- 版の番号は `pyproject.toml` の `version`、`saddletag.__version__`、`uv.lock` の 3 か所にあり、release-please がリリース PR でまとめて書き換えます（`release-please-config.json`、現在の版は `.release-please-manifest.json`）。手では変えないでください。3 か所が揃っていることは `tests/test_version.py` が確かめます。
+- 版の番号は `pyproject.toml` の `version`、`saddletag.__version__`、`uv.lock` の 3 か所にあり、release-please がリリース PR でまとめて書き換えます（`pyproject.toml` と `__init__.py` は python の既定、`uv.lock` は `release-please-config.json` の `extra-files`。最後に出した版は `.release-please-manifest.json`）。手では変えないでください。3 か所が揃っていることは `tests/test_version.py` が確かめます。
 - リリースノートは GitHub Releases と、release-please が書く `CHANGELOG.md` です。
-- 最初のリリースを `0.1.0` にするため、`release-please-config.json` に `"release-as": "0.1.0"` を書いています。`0.1.0` を出したら、この行を消す PR を出してください（残すと、次のリリース PR も `0.1.0` になります）。
+- 最初のリリースは `0.1.0` です。`.release-please-manifest.json` の版を `0.0.0`（まだリリースがない印）にしてあり、このとき release-please は python の既定の最初の版 `0.1.0` を使います。リリースのあとは release-please がこのファイルを書き換えます。
+- 最初のリリース PR は、過去の履歴を全部さかのぼって読みます（`bootstrap-sha` は使っていません）。そのため、release-please を入れた PR をマージした直後にリリース PR ができ、0.1.0 の `CHANGELOG.md` には、それまでに Conventional Commits の形で書かれていたコミット（昔の `docs:` など）も載ります。形の違う昔のコミットは載りません。
 - PyPI と TestPyPI では、同じ版を出し直せません（消しても同じ版番号は使えません）。間違えたら版を上げて出し直します。
 
 ### リリースの流れ

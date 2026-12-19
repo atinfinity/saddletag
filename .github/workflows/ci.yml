@@ -29,7 +29,7 @@ jobs:
         env:
           UV_PYTHON: ${{ matrix.python }}
 
-  # private リポジトリでは macOS の実行分数が 10 倍で数えられるため、main への push のときだけ回す
+  # private だったころ macOS の実行分数が 10 倍で数えられたため、main への push のときだけ回している（今は public）
   test-macos:
     name: test (macos, py3.12)
     if: github.event_name == 'push'

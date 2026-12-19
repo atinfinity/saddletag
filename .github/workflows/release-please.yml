@@ -49,7 +49,11 @@ jobs:
       (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.release_created == 'true')
     runs-on: ubuntu-latest
     steps:
+      # リリースのときはタグを取り出す（あとの push で取り消された実行の代わりに次の実行がリリースを作っても、
+      # タグより新しいコミットを出さないように）。手で起動したときは選んだブランチ
       - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name || github.ref }}
       - uses: astral-sh/setup-uv@v10.4.2
       - name: Check that the tag matches the version
         if: github.event_name == 'push'
