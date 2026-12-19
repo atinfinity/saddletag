@@ -36,6 +36,7 @@ M = 2 * N + 2         # modules per side (incl. border)
 NBITS = N * N
 MIN_DIST = 5          # minimum Hamming distance of the dictionary (incl. rotations)
 MAX_CORR = 2          # bits corrected while decoding
+ERASED_BELOW = 0.1    # a block whose diagonal difference is below this fraction of (white - black) is unreadable
 MIN_SCORE = (0.77, 0.83)   # min. pattern/image correlation for an exact decode / a decode with corrected bits
 DESPECKLE = True
 ADAPT_C = 7           # adaptive-threshold offset (gray levels)
@@ -116,6 +117,26 @@ def _build_lut(codes, max_corr=MAX_CORR):
 
 CODES = build_dictionary()
 _LUT_ID, _LUT_ROT = _build_lut(CODES)
+_ALLROT = np.array([r for c in CODES for r in _rotations(c)], dtype=np.uint32)   # 4 * id + rotation
+
+
+def _decode(word, erased):
+    """Errors-and-erasures decoding. `erased` marks unreadable (covered) blocks; with e of them and t wrong
+    readable ones a code is accepted only if 2 t + e < MIN_DIST, and more than MAX_CORR differing bits only if
+    every readable block agrees (t = 0). Returns (id, rotation) or (-1, 0)."""
+    if not erased.any():
+        return int(_LUT_ID[word]), int(_LUT_ROT[word])
+    m = _to_word(erased)
+    e = int(_POP[m])
+    if e >= MIN_DIST:
+        return -1, 0
+    t = _POP[(_ALLROT ^ word) & (~m & 0xFFFF)]
+    j = int(np.argmin(t))
+    if 2 * int(t[j]) + e >= MIN_DIST:
+        return -1, 0
+    if t[j] > 0 and int(_POP[int(_ALLROT[j]) ^ word]) > MAX_CORR:
+        return -1, 0
+    return j // 4, j % 4
 
 
 # ------------------------------------------------------------------ rendering
@@ -195,6 +216,7 @@ _CRIT = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 0.01)
 
 
 class Detection:
+    """`hamming` = bits of the 16 that differ from the dictionary word: <= MAX_CORR, or 3-4 when erased (covered) blocks were filled in."""
     __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit")
 
     def pose(self, K, dist, size):
@@ -352,10 +374,9 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None):
         if weak and not refine:
             continue
         word = _to_word(v > 0)
-        tid = int(_LUT_ID[word])
+        tid, k = _decode(word, np.abs(v) < ERASED_BELOW * (white - black))
         if tid < 0:
             continue
-        k = int(_LUT_ROT[word])
         if weak and int(_POP[word ^ _ROTS[tid][k]]) > 0:
             continue        # a failed frame check never gets corrected bits
         for _ in range(k):
