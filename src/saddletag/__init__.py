@@ -932,10 +932,11 @@ class Tracker:
     """Video mode: once a tag is found, only a region around its last position is searched, so the
     per-frame cost no longer depends on the image resolution. A full-frame detection runs when a
     tracked tag is lost, when nothing is tracked, and every `redetect_every` frames (this is what
-    picks up new tags). With `redetect_every=0` there is no periodic detection: tags never seen
-    before are not picked up, but a tag that was tracked and lost is looked for again with
-    full-frame detections 1, 2, 4, ... frames apart (at most 32 apart, for as long as it stays
-    lost), so it is picked up again after at most min(frames it was gone, 32) - 1 frames."""
+    picks up new tags). With `redetect_every=0` there is no periodic detection: new tags are not
+    searched for on purpose (one that happens to be in view during a search for a lost tag is
+    picked up too, but that is not guaranteed). A tag that was tracked and lost is looked for
+    again with full-frame detections 1, 2, 4, ... frames apart (at most 32 apart, for as long as
+    it stays lost), so it is picked up again after at most min(frames it was gone, 32) - 1 frames."""
 
     def __init__(self, work_size=640, margin=0.6, redetect_every=30, small_tags=None):
         self.work_size, self.margin, self.redetect_every = work_size, margin, redetect_every

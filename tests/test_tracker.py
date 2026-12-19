@@ -184,3 +184,31 @@ def test_lost_tag_never_returns_bounded_full_frames():
 def test_redetect_every_positive_has_no_backoff():
     _, fulls, _ = _run(_never_returns(), redetect_every=40)
     assert fulls == [0, 2, 39, 79]
+
+
+def _seq(gone_sets, n):
+    """_multi(n) with the given tag-5 / tag-9 hidden frames: gone_sets = {id: set of frame indices}."""
+    seq = _multi(n)
+    for tid, frames in gone_sets.items():
+        for i in frames:
+            seq[i][tid] = None
+    return seq
+
+
+def test_lost_again_after_return_resets_gap():
+    # tag 5 hidden at 3..6 and again at 12..16: the second loss restarts the backoff at gap 1
+    frames = _frames(_seq({5: set(range(3, 7)) | set(range(12, 17))}, 18))
+    got, fulls, _ = _run(frames)
+    assert fulls == [0, 3, 4, 6, 10, 12, 13, 15]     # no search between 10 and 12: nothing is lost
+    assert got[10] == got[11] == set(IDS)
+    assert all(g == {3, 9} for g in got[12:])        # still hidden at the end (back at 17, next search 19)
+
+
+def test_two_ids_lost_and_reacquired():
+    # tag 5 hidden at 3..6, tag 9 at 4..8: losing the second one resets the gap to 1 (search at 5)
+    frames = _frames(_seq({5: set(range(3, 7)), 9: set(range(4, 9))}, 12))
+    got, fulls, _ = _run(frames)
+    assert fulls == [0, 3, 4, 5, 7, 11]
+    assert got[5] == got[6] == {3}                   # both hidden
+    assert got[7] == got[8] == {3, 5}                # 5 is back first, 9 still waits for the next search
+    assert got[11] == set(IDS)
