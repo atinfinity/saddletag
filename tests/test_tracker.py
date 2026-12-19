@@ -137,26 +137,50 @@ def test_tag_disappears_and_returns_periodic_redetect(mode):
     assert reacquired - BACK <= EVERY - 1, f"re-acquired {reacquired - BACK} frames late"
 
 
+def _run(frames, redetect_every=0):
+    """Returns (ids per frame, indices of frames with a full-frame detection, tracker)."""
+    trk = st.Tracker(redetect_every=redetect_every)
+    got, fulls = [], []
+    for i, img in enumerate(frames):
+        before = trk.full_frames
+        got.append({d.id for d in trk.update(img)})
+        if trk.full_frames > before:
+            fulls.append(i)
+    return got, fulls, trk
+
+
 def _lost_tag_run(mode):
     frames = _frames(_vanish(mode))
-    trk = st.Tracker(redetect_every=0)
-    got = [{d.id for d in trk.update(img)} for img in frames]
-    return got, {d.id for d in st.detect(frames[-1])}, trk
+    got, fulls, trk = _run(frames)
+    return got, {d.id for d in st.detect(frames[-1])}, fulls
 
 
 @pytest.mark.parametrize("mode", ["not_drawn", "off_screen"])
-def test_lost_tag_not_reacquired_without_periodic_redetect(mode):
-    """Pins HOW the redetect_every=0 case behaves (the xfail below only says that it differs)."""
-    got, truth, trk = _lost_tag_run(mode)
+def test_lost_tag_reacquire_backoff(mode):
+    got, truth, fulls = _lost_tag_run(mode)
     assert truth == set(IDS)
-    assert got[-1] == {3, 9}
-    assert trk.full_frames == 2      # first frame + the frame where tag 5 was lost; none after
+    assert fulls == [0, 3, 4, 6, 10]
+    assert got[8] == got[9] == {3, 9}      # the delayed path was exercised
+    assert got[10] == got[11] == set(IDS)
 
 
-@pytest.mark.xfail(strict=True, reason="Tracker docstring: new tags are picked up by the periodic "
-                   "redetect_every detection. redetect_every=0 not picking up a returned tag may be "
-                   "working as documented (to be decided in #24)")
 @pytest.mark.parametrize("mode", ["not_drawn", "off_screen"])
 def test_lost_tag_reacquired_without_periodic_redetect(mode):
     got, truth, _ = _lost_tag_run(mode)
     assert got[-1] == truth
+
+
+def _never_returns():
+    a, b = _frames(_multi(2)[0:1] + [{**_multi(2)[0], 5: None}])
+    return [a, a] + [b] * 98
+
+
+def test_lost_tag_never_returns_bounded_full_frames():
+    got, fulls, _ = _run(_never_returns())
+    assert fulls == [0, 2, 3, 5, 9, 17, 33, 65, 97]
+    assert all(g == {3, 9} for g in got[2:])
+
+
+def test_redetect_every_positive_has_no_backoff():
+    _, fulls, _ = _run(_never_returns(), redetect_every=40)
+    assert fulls == [0, 2, 39, 79]
