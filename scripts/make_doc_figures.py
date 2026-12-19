@@ -207,7 +207,7 @@ def fig_marker_layout():
             p = int(bits[i, j])
             outlined(a, f"k={k}", (x0 + 5, y0 + 17), 0.45, YELLOW)
             outlined(a, f"p={p}", (x0 + 5, y0 + 2 * P - 8), 0.45, WHITE)
-    a = titled(a, "(a) border (green), 4x4 blocks (orange), bit k")
+    a = titled(a, "(a) border (green), 4x4 blocks (orange), quiet zone (blue)")
     # (b) saddle points
     b = canvas()
     sp = st.saddle_points(tid)
@@ -263,6 +263,7 @@ def fig_candidates():
     small = cv2.resize(gray, (int(round(w / f)), int(round(h / f))), interpolation=cv2.INTER_AREA)
     fx = w / small.shape[1]
     blk = max(15, (min(small.shape) // 12) | 1)
+    # same steps as the bright-image path of detect (the low-contrast branch, kc < 1, is not drawn)
     binary = cv2.adaptiveThreshold(small, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, blk, st.ADAPT_C)
     binary = cv2.bitwise_and(binary, cv2.threshold(cv2.blur(binary, (3, 3)), 255 * 2.5 / 9, 255, cv2.THRESH_BINARY)[1])
     cs, _ = cv2.findContours(binary, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
@@ -759,6 +760,8 @@ def fig_coords():
     base.draw_pose(full, d, Kc, SIZE)
     p = full[lo[1]:lo[1] + side, lo[0]:lo[0] + side]
     p = cv2.resize(p, (S, S), interpolation=cv2.INTER_CUBIC)
+    grey = (p.max(2).astype(int) - p.min(2)) < 8                 # re-quantize the image, keep the coloured marks
+    p[grey] = p[grey] // 16 * 16 + 8
     p = titled(p, "(c) d.pose(): x, y and -z (toward the camera)", scale=0.55)
     return hcat([a, b, p]), {}
 
@@ -804,10 +807,13 @@ def fig_getting_started():
     full = bgr(frame)
     for p0, p1 in zip(path[:-1], path[1:]):
         cv2.line(full, _p(p0), _p(p1), CYAN, 2, cv2.LINE_AA, SH)
-    for p, fl in zip(path, fulls):
-        dot(full, p, 6 if fl else 3, ORANGE if fl else CYAN)
+    for p in path:
+        dot(full, p, 3, CYAN)
     base._draw(full, dd, 1, 0, 0)
     base.draw_pose(full, dd, Kc, SIZE)
+    for p, fl in zip(path, fulls):                                  # on top, so the last one is not under the tag
+        if fl:
+            dot(full, p, 6, ORANGE)
     xs = np.array(path)
     cx = int(np.clip((xs[:, 0].min() + xs[:, 0].max()) / 2, 300, W - 300))
     cy = int(np.clip(xs[:, 1].mean(), 150, H - 150))

@@ -13,16 +13,22 @@ def _load():
 
 
 def test_doc_figures(tmp_path):
+    """All 12 figures are drawn (failure figure with 2 images per condition) and stay small."""
     mod = _load()
-    only = ["algo_marker_structure", "decode", "failures"]
-    stats = mod.main(tmp_path, only=only, n=2)
-    assert sorted(stats) == sorted(only)
+    stats = mod.main(tmp_path, n=2)
+    assert sorted(stats) == sorted(mod.FIGURES) and len(stats) == 12
     for name, (path, shape, _) in stats.items():
         img = cv2.imread(str(path))
-        assert img is not None and img.shape == shape
-        assert path.stat().st_size < 200 * 1024
-    assert stats["algo_marker_structure"][2]["saddles"] == 28          # ID 0
-    dec = stats["decode"][2]
-    assert dec["id"] == dec["true"] and dec["erased"] >= 1          # the grey box erases blocks, still decoded
-    for count, n, _ in stats["failures"][2].values():
+        assert img is not None and img.shape == shape, name
+        assert path.stat().st_size < 200_000, name
+    s = {k: v[2] for k, v in stats.items()}
+    assert s["algo_marker_structure"]["saddles"] == 28                   # ID 0
+    assert s["decode"]["id"] == s["decode"]["true"] and s["decode"]["erased"] >= 1
+    assert s["candidates"]["tags"] == 3
+    assert s["blurdec"]["got"] == s["blurdec"]["tid"]
+    assert s["saddle_window"]["meas_med"] < s["saddle_window"]["pred_med"]
+    assert s["dense_fit"]["rms1"] < s["dense_fit"]["rms0"]
+    assert s["lens_view"]["found"] == 1
+    assert s["getting_started"]["frames"] == 30
+    for count, n, _ in s["failures"].values():
         assert 0 <= count <= n

@@ -54,7 +54,7 @@ for d in st.detect(gray):
     rvec, tvec = d.pose(K_new, np.zeros(5), size=0.10)
 ```
 
-魚眼レンズでは、校正と補正を `cv2.fisheye` の関数に替えます。
+魚眼レンズでは、校正と補正を `cv2.fisheye` の関数に替えます。チェッカーボードの点（`objs`、`pts`）と画像の大きさ（`w`、`h`）は上の 1. と同じものを使い、`cv2.calibrateCamera` は呼びません。
 
 ```python
 objs4 = [o.reshape(-1, 1, 3).astype(np.float64) for o in objs]
@@ -63,12 +63,13 @@ rms, K, D, _, _ = cv2.fisheye.calibrate(objs4, pts4, (w, h), np.zeros((3, 3)), n
                                         flags=cv2.fisheye.CALIB_RECOMPUTE_EXTRINSIC | cv2.fisheye.CALIB_FIX_SKEW)
 K_new = cv2.fisheye.estimateNewCameraMatrixForUndistortRectify(K, D, (w, h), np.eye(3), balance=0.0)
 maps = cv2.fisheye.initUndistortRectifyMap(K, D, np.eye(3), K_new, (w, h), cv2.CV_16SC2)
-gray = cv2.remap(frame_gray, *maps, cv2.INTER_LINEAR)   # 1 枚だけなら cv2.fisheye.undistortImage
+gray = cv2.remap(frame_gray, *maps, cv2.INTER_LINEAR)
+# 1 枚だけなら gray = cv2.fisheye.undistortImage(frame_gray, K, D, Knew=K_new)（Knew を省くと使えない画像になる）
 for d in st.detect(gray):
     rvec, tvec = d.pose(K_new, np.zeros(5), size=0.10)
 ```
 
-- このコードは、合成の歪んだ画像（Brown の歪み k1 = −0.30、k2 = 0.10 と、画角 120° の等距離射影の魚眼）で、チェッカーボードの校正から姿勢まで通して確かめています。
+- このコードは、合成の歪んだ画像（Brown の歪み k1 = −0.30、k2 = 0.10 と、画角 120° の等距離射影の魚眼）で、チェッカーボードの校正から姿勢まで通して確かめました（確かめたスクリプトはリポジトリに含めていません）。
 - `alpha`（`balance`）を 0 にすると、出力に黒い縁は出ませんが、画像の端が切れます。端まで残したいときは 1 に近づけます（そのぶん中央が縮みます）。
 - 画角の広い魚眼（目安 120° 以上）では、画像全体を 1 枚のピンホール画像へ補正すると、端が大きく引き伸ばされたり、出力から外れたりします。上の確かめでも、120° の魚眼の端に置いたタグは、補正前の画像では見つかるのに、補正後（`balance=0`）の画像では見つかりませんでした。このときは、補正せずにレンズモデルを渡す [lens=](#上級-魚眼広角レンズを補正せずに使う-lens) を試してください。
 
