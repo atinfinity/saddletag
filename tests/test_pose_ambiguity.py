@@ -48,3 +48,4 @@ def test_small_tag_is_flagged_and_second_solution_is_right():
     assert _rot_err_deg(ps[1][0], R) <= 5
     rvec, tvec = d.pose(K, dist, SIZE)
     assert np.array_equal(ps[0][0], rvec) and np.array_equal(ps[0][1], tvec)
+    assert _rot_err_deg(rvec, R) > 5  # pose() picks the wrong solution here
