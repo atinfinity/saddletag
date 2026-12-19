@@ -31,6 +31,7 @@ Tuning: DENSE_FROM = 0.09 makes the dense step run on almost every tag (slower, 
 
 Only numpy + OpenCV are required. Print with a white quiet zone of at least 1 module.
 """
+import importlib
 import itertools
 import math
 
@@ -478,7 +479,7 @@ def _rescue_quad(cnt):
     return q
 
 
-def detect(gray, work_size=640, refine=True, small_tags=None, _k=None, occluded=False):
+def detect(gray, work_size=640, refine=True, small_tags=None, _k=None, occluded=False, lens=None):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
 
     small_tags controls the second look at small quad-like blobs that did not decode in the
@@ -499,10 +500,19 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None, occluded=
     best other ID by _BLURDEC_MARGIN and the dense fit correlates at least _BLURDEC_MIN_FIT. Such a
     detection can be off by more than 10 degrees in rotation more often than other detections
     (4 of 65 added detections in the synthetic test, see README). The templates are built on first use.
+
+    lens: a `saddletag.lens.Brown(K, dist)` or `saddletag.lens.Fisheye(K)` for a strongly distorting lens
+    (wide angle, fisheye). Each detection and up to lens.MAX_CANDIDATES convex, textured blobs then get a
+    second look in a crop that a virtual pinhole camera, looking along the candidate's ray, sees through the
+    lens; the points found there are mapped back to the original pixels (see `saddletag.lens.relook`).
+    Default None: no second look, results unchanged.
     """
     small_tags = SMALL_TAGS if small_tags is None else small_tags
     if small_tags not in ("off", "auto", "thorough"):
         raise ValueError('small_tags must be "off", "auto" or "thorough"')
+    if lens is not None:
+        from .lens import check
+        check(lens)
     h, w = gray.shape
     f = max(0.5, max(h, w) / float(work_size))     # work_size > image size up-samples (up to 2x): tiny tags
     if abs(f - 1.0) > 1e-3:
@@ -634,6 +644,10 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None, occluded=
         out.append(d)
     if small:
         out += _second_pass(gray, small, out, fx, fy, f, SMALL_MAX if small_tags == "auto" else 10 ** 9, kc)
+    if lens is not None:
+        from .lens import relook
+        out = relook(gray, _dedupe(out), lens, work_size=work_size, refine=refine, small_tags=small_tags,
+                     occluded=occluded)
     return _dedupe(out)
 
 
@@ -1299,3 +1313,7 @@ class Tracker:
             raise ValueError("d is not a detection returned by the last update()")
         return self._pose[id(d)]
 
+
+# Make st.lens.Fisheye / st.lens.Brown work after `import saddletag as st`. Importing the submodule sets the
+# package attribute without binding the name `lens` here (detect has a parameter of that name).
+importlib.import_module(".lens", __name__)

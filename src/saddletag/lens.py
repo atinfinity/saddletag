@@ -1,0 +1,250 @@
+"""Lens models for `detect(..., lens=...)`: a strongly distorting lens (wide angle, fisheye) is undone locally.
+
+`detect(gray, lens=Fisheye(K))` first runs the normal detector, then takes a second look at each candidate
+(the centre of each detection and up to MAX_CANDIDATES convex, textured blobs) in a crop rendered by a virtual
+pinhole camera that looks along the candidate's ray. In that crop the tag is a plain perspective image again,
+so the normal detector and its dense fit (one homography) apply. The points found there are mapped back to the
+original pixels through the lens model.
+
+Pixel convention: as everywhere in saddletag, integer coordinates are pixel centres.
+"""
+import numpy as np
+import cv2
+
+MAX_THETA = np.deg2rad(85.0)     # rays farther than this from the optical axis are not used (NaN)
+MAX_CANDIDATES = 8               # blobs (largest first) that get a rectified second look per image
+CROP_SCALE = 2.2                 # crop side = this x the diagonal of the candidate's bounding box ...
+CROP_MAX = 512                   # ... at most this many pixels
+CROP_MIN = 32
+HULL_MIN = 0.7                   # a blob must fill this fraction of its convex hull
+MAX_HAMMING = 1                  # a crop detection needing a 2-bit correction is dropped (misreads near the rim)
+# A candidate whose narrow side (minimum-area rectangle) is below M * MIN_MODULE_PX pixels is not looked at again:
+# its modules would be thinner than the detector's smallest module in that direction (seen almost edge-on),
+# and decoding there can return a wrong ID (#60 sieve).
+_CRIT = (cv2.TERM_CRITERIA_COUNT + cv2.TERM_CRITERIA_EPS, 60, 1e-14)
+
+
+def _check_K(K):
+    if K.shape != (3, 3) or not np.isfinite(K).all() or K[0, 0] <= 0 or K[1, 1] <= 0:
+        raise ValueError(f"K must be a finite 3x3 camera matrix with positive fx and fy, got shape {K.shape}")
+
+
+def check(lens):
+    """Raise TypeError unless `lens` is a Brown or a Fisheye, ValueError if its K or dist is unusable."""
+    if not isinstance(lens, (Brown, Fisheye)):
+        raise TypeError(f"lens must be saddletag.lens.Fisheye(K) or saddletag.lens.Brown(K, dist), "
+                        f"not {type(lens).__name__}")
+    _check_K(lens.K)
+    if isinstance(lens, Brown) and (lens.dist.size not in (4, 5, 8, 12, 14) or not np.isfinite(lens.dist).all()):
+        raise ValueError(f"dist must hold 4, 5, 8, 12 or 14 finite coefficients, got {lens.dist.size}")
+
+
+class Brown:
+    """OpenCV's pinhole + Brown distortion model (`dist` as for cv2.projectPoints; None = no distortion)."""
+
+    def __init__(self, K, dist=None):
+        self.K = np.asarray(K, float)
+        self.dist = np.zeros(5) if dist is None else np.asarray(dist, float).ravel()
+        check(self)
+
+    def project(self, P):
+        """Camera-frame points (N, 3) -> pixels (N, 2); NaN behind the camera or beyond MAX_THETA."""
+        P = np.asarray(P, float).reshape(-1, 3)
+        uv = cv2.projectPoints(P.reshape(-1, 1, 3), np.zeros(3), np.zeros(3), self.K, self.dist)[0].reshape(-1, 2)
+        uv[np.arctan2(np.hypot(P[:, 0], P[:, 1]), P[:, 2]) >= MAX_THETA] = np.nan
+        return uv
+
+    def unproject(self, uv):
+        """Pixels (N, 2) -> normalised coordinates (x/z, y/z)."""
+        uv = np.ascontiguousarray(uv, np.float64).reshape(-1, 1, 2)
+        return cv2.undistortPoints(uv, self.K, self.dist, None, None, None, _CRIT).reshape(-1, 2)
+
+    def undistort(self, uv):
+        """Pixels -> pixels of the distortion-free camera K: pass them to cv2.solvePnP(..., K, None)."""
+        xy = self.unproject(uv)
+        return xy @ self.K[:2, :2].T + self.K[:2, 2]
+
+
+class Fisheye:
+    """Equidistant fisheye (r = f * theta). Only the focal length K[0, 0] and the principal point are used."""
+
+    def __init__(self, K):
+        self.K = np.asarray(K, float)
+        _check_K(self.K)
+        self.f = float(self.K[0, 0])
+        self.c = self.K[:2, 2].copy()
+
+    def project(self, P):
+        P = np.asarray(P, float).reshape(-1, 3)
+        r = np.hypot(P[:, 0], P[:, 1])
+        th = np.arctan2(r, P[:, 2])          # valid up to and beyond 90 degrees
+        s = np.where(r > 1e-12, self.f * th / np.maximum(r, 1e-12), self.f / np.maximum(P[:, 2], 1e-12))
+        uv = np.c_[P[:, 0] * s, P[:, 1] * s] + self.c
+        uv[th >= MAX_THETA] = np.nan
+        return uv
+
+    def unproject(self, uv):
+        d = np.asarray(uv, float).reshape(-1, 2) - self.c
+        rd = np.hypot(d[:, 0], d[:, 1])
+        th = rd / self.f
+        bad = th >= MAX_THETA
+        r = np.tan(np.where(bad, 0.0, th))
+        k = np.where(rd > 1e-12, r / np.maximum(rd, 1e-12), 1.0 / self.f)
+        xy = d * k[:, None]
+        xy[bad] = np.nan
+        return xy
+
+    def undistort(self, uv):
+        xy = self.unproject(uv)
+        return xy @ self.K[:2, :2].T + self.K[:2, 2]
+
+
+# ------------------------------------------------------------------ virtual pinhole views
+def _frame(z):
+    """Rotation whose third column is z; its x axis follows the image x axis where possible."""
+    a = np.array([1.0, 0, 0]) if abs(z[0]) < 0.999 else np.array([0, 1.0, 0])
+    x = a - a.dot(z) * z
+    x /= np.linalg.norm(x)
+    return np.c_[x, np.cross(z, x), z]
+
+
+def view(lens, center, diag):
+    """Virtual pinhole looking along the ray of pixel `center`: (Rv, fv, S) or None.
+    Its focal length fv matches the local magnification of the lens there; the crop is S x S pixels."""
+    xy = lens.unproject(np.asarray(center, float).reshape(1, 2))[0]
+    if not np.isfinite(xy).all():
+        return None
+    z = np.r_[xy, 1.0]
+    z /= np.linalg.norm(z)
+    Rv = _frame(z)
+    e = 1e-3
+    q = lens.project(np.array([[0, 0, 1.0], [e, 0, 1.0], [0, e, 1.0]]) @ Rv.T)
+    if not np.isfinite(q).all():
+        return None
+    fv = float(np.sqrt(abs(np.linalg.det(np.c_[q[1] - q[0], q[2] - q[0]] / e))))
+    if not fv > 1e-6:
+        return None
+    S = int(min(CROP_MAX, max(CROP_MIN, np.ceil(CROP_SCALE * diag))))
+    return Rv, fv, S
+
+
+def to_image(lens, v, p):
+    """Crop pixels -> original pixels (NaN where the lens has no image)."""
+    Rv, fv, S = v
+    c = (S - 1) / 2.0
+    p = np.asarray(p, float).reshape(-1, 2)
+    return lens.project(np.c_[(p - c) / fv, np.ones(len(p))] @ Rv.T)
+
+
+def render_view(gray, lens, v, fill=None):
+    """The crop of view v (bilinear). Pixels without an image (outside the frame or beyond MAX_THETA) get `fill`
+    (default: the median of gray)."""
+    S = v[2]
+    u, w = np.meshgrid(np.arange(S, dtype=np.float64), np.arange(S, dtype=np.float64))
+    q = to_image(lens, v, np.c_[u.ravel(), w.ravel()])
+    q = np.nan_to_num(q, nan=-1e4).astype(np.float32).reshape(S, S, 2)
+    fill = float(np.median(gray)) if fill is None else fill
+    return cv2.remap(gray, np.ascontiguousarray(q[..., 0]), np.ascontiguousarray(q[..., 1]), cv2.INTER_LINEAR,
+                     borderMode=cv2.BORDER_CONSTANT, borderValue=fill)
+
+
+# ------------------------------------------------------------------ second look
+def _blobs(gray, work_size):
+    """(area, centre, diagonal, narrow side) of convex, textured blobs in the work image, in original pixels,
+    largest first."""
+    import saddletag as st
+    h, w = gray.shape
+    f = max(0.5, max(h, w) / float(work_size))
+    if abs(f - 1.0) > 1e-3:
+        small = cv2.resize(gray, (int(round(w / f)), int(round(h / f))),
+                           interpolation=cv2.INTER_AREA if f > 1 else cv2.INTER_CUBIC)
+    else:
+        small = gray
+    fx, fy = w / small.shape[1], h / small.shape[0]
+    kc = st._contrast_scale(small)
+    if kc < 1.0:
+        adapt_c, min_std, src = max(st.ADAPT_C * kc, st.ADAPT_C_MIN), 14 * kc, cv2.blur(small, (3, 3))
+    else:
+        adapt_c, min_std, src = st.ADAPT_C, 14, small
+    blk = max(15, (min(small.shape) // 12) | 1)
+    b = cv2.adaptiveThreshold(src, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, blk, adapt_c)
+    b = cv2.bitwise_and(b, cv2.threshold(cv2.blur(b, (3, 3)), 255 * 2.5 / 9, 255, cv2.THRESH_BINARY)[1])
+    cs, _ = cv2.findContours(b, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+    out = []
+    for c in cs:
+        if len(c) < 4 * st.M * st.MIN_MODULE_PX:
+            continue
+        area = cv2.contourArea(c)
+        hull = cv2.contourArea(cv2.convexHull(c))
+        if hull <= 0 or area < HULL_MIN * hull:
+            continue
+        bx, by, bw, bh = cv2.boundingRect(c)
+        inner = small[by + bh // 4:by + bh - bh // 4, bx + bw // 4:bx + bw - bw // 4]
+        if not inner.size or float(inner.std()) <= min_std:
+            continue
+        ctr = np.array([(bx + bw / 2.0) * fx - 0.5, (by + bh / 2.0) * fy - 0.5])
+        narrow = min(cv2.minAreaRect(c)[1]) * max(fx, fy)
+        out.append((area * fx * fy, ctr, float(np.hypot(bw * fx, bh * fy)), float(narrow)))
+    out.sort(key=lambda a: -a[0])
+    return out
+
+
+def _center(d):
+    return d.corners.mean(0)
+
+
+def _diag(d):
+    return float(np.linalg.norm(d.corners.max(0) - d.corners.min(0)))
+
+
+def _narrow(pts):
+    return float(min(cv2.minAreaRect(np.asarray(pts, np.float32).reshape(-1, 1, 2))[1]))
+
+
+def relook(gray, dets, lens, work_size=640, **kw):
+    """Second look through `lens` (see the module docstring). `dets` are the normal detections of `gray`;
+    `kw` are passed on to `detect` for the crops. A crop keeps only a detection whose centre lies within half the
+    candidate's diagonal of the candidate's centre, and only one with `hamming <= MAX_HAMMING`. Returns the merged list: a crop detection replaces a normal one
+    of the same ID whose centre lies within a quarter of its diagonal; normal detections without a crop result
+    are kept as they are.
+
+    In a detection from a crop, `saddles` and `corners` are mapped back to the original pixels; `H` is the
+    least-squares homography from `obj_modules` to the mapped saddles (an approximation: under a distorting lens
+    no homography is exact); `blur`, `score`, `iso` and `fit` refer to the crop."""
+    import saddletag as st
+    thin = st.M * st.MIN_MODULE_PX
+    cands = [(_center(d), _diag(d)) for d in dets if _narrow(d.corners) >= thin]
+    blobs = []
+    for _, c, dg, narrow in _blobs(gray, work_size):
+        if len(blobs) >= MAX_CANDIDATES:
+            break
+        if narrow < thin:
+            continue
+        if any(np.linalg.norm(c - c2) < 0.25 * max(dg, d2) for c2, d2 in cands + blobs):
+            continue                                    # same place as a detection or a larger blob
+        blobs.append((c, dg))
+    new = []
+    for c, dg in cands + blobs:
+        v = view(lens, c, dg)
+        if v is None:
+            continue
+        crop = render_view(gray, lens, v)
+        for d in st.detect(crop, work_size=max(crop.shape), **kw):
+            if d.hamming > MAX_HAMMING:
+                continue
+            sad = to_image(lens, v, d.saddles)
+            cor = to_image(lens, v, d.corners)
+            if not (np.isfinite(sad).all() and np.isfinite(cor).all()):
+                continue
+            if np.linalg.norm(cor.mean(0) - c) > 0.5 * dg:
+                continue          # each crop answers for its own candidate only (a tag near the rim is seen obliquely)
+            Hm, _ = cv2.findHomography(d.obj_modules.astype(np.float64), sad, 0)
+            if Hm is None:
+                continue
+            d.saddles, d.corners, d.H = sad, cor, Hm
+            if any(o.id == d.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o) for o in new):
+                continue
+            new.append(d)
+    keep = [o for o in dets if not any(d.id == o.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o)
+                                       for d in new)]
+    return new + keep
