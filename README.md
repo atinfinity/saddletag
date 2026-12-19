@@ -50,6 +50,8 @@ for d in st.detect(gray):
 
 ## ドキュメント
 
+サイト: <https://atinfinity.github.io/saddletag/>（`docs/` と同じ内容を検索つきで読めます）
+
 | 文書 | 内容 |
 |---|---|
 | [はじめに](docs/user/getting-started.md) | インストール、タグの印刷、1 枚の画像での検出、姿勢推定、動画での追跡 |

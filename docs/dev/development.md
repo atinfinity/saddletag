@@ -22,6 +22,7 @@ uv run saddletag frame.png    # 画像中のタグを検出して ID と四隅�
 | （本体） | numpy、opencv-python | 検出器 |
 | `dev`（`uv sync` で入る） | pillow、pytest、ruff | テスト、GIF の読み書き、リンター |
 | `bench` | pupil-apriltags、scipy、scikit-image | ベンチマーク（AprilTag 3 との比較など） |
+| `docs` | zensical | プロジェクトのサイトの生成（[サイト](#サイト)） |
 
 `uv.lock` に固定した版で入れるときは `uv sync --locked --group bench` とします（CI は `--locked` で、ロックファイルが `pyproject.toml` と合わないと失敗します）。
 
@@ -51,6 +52,7 @@ GitHub Actions（`.github/workflows/ci.yml`）で、`main` への push と pull 
 
 - Python の版は環境変数 `UV_PYTHON` で渡します。
 - 同じ pull request で新しい push があると、古い実行は取り消します（`concurrency`）。
+- サイトは別のワークフロー（`.github/workflows/docs.yml`）で作ります（[サイト](#サイト)）。
 - 使う Action の版は `.github/workflows/actions.lock`（`gh actions-lock` が生成）で commit まで固定しています。Action の版を上げたら `gh actions-lock` で作り直してください。
 
 ### 手元で CI 相当を回す
@@ -124,3 +126,19 @@ uv run python scripts/make_doc_figures.py
 ```sh
 awk -F'|' '/^\|/{if(!t){t=1;h=NF} if(NF!=h)print FILENAME, "BAD",NR} !/^\|/{t=0}' README.md docs/*.md docs/*/*.md
 ```
+
+### サイト
+
+`docs/` の Markdown から [Zensical](https://zensical.org/) でサイトを作り、GitHub Pages（<https://atinfinity.github.io/saddletag/>）に公開しています。設定はリポジトリ直下の `zensical.toml`（ナビゲーション、日本語の検索、mermaid の図など）で、トップページは `docs/README.md` です。
+
+```sh
+uv run --group docs zensical serve             # http://localhost:8000/saddletag/ で見る。書き換えると自動で作り直す
+uv run --group docs zensical build --strict    # site/ に作る。壊れたリンクや見出しへのリンクがあると失敗する
+```
+
+- `.github/workflows/docs.yml` が、pull request と push のたびに `zensical build --strict` を回し、`main` への push のときだけ Pages に公開します。Pages の Source は「GitHub Actions」です。
+- ナビゲーションは `zensical.toml` の `nav` に手で書いています。文書を足したら `nav` にも足してください。
+- `docs/` の外（`src/`、`scripts/`、リポジトリ直下の README など）へのリンクは、サイトでは切れます。`https://github.com/atinfinity/saddletag/blob/main/...` の形で書いてください（GitHub 上でもサイトでも動きます）。
+- 見出しへのリンク（`#見出し`）は GitHub と同じ形のアンカーになるようにしています（`toc.slugify`）。
+- GitHub の注記（`> [!NOTE]` など）と ```` ```mermaid ```` のコードブロックは、サイトでも注記と図になります。数式（`$...$`、`$$...$$`）は MathJax で描きます（`docs/javascripts/mathjax.js`）。
+- `docs/display/index.html` は手を加えずにそのまま配信されます（<https://atinfinity.github.io/saddletag/display/>）。

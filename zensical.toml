@@ -1,0 +1,106 @@
+# SaddleTag のサイト（Zensical）。docs/ から作り、GitHub Pages に公開する。
+# 手元で見る:  uv run --group docs zensical serve
+# 手元で作る:  uv run --group docs zensical build --strict   （出力は site/）
+# 書き方は `zensical new` のテンプレートと https://zensical.org/docs/ に合わせている。
+
+[project]
+site_name = "SaddleTag"
+site_description = "サドル点をデータビットにした正方形のフィデューシャルマーカーと、その検出器"
+site_url = "https://atinfinity.github.io/saddletag/"
+repo_url = "https://github.com/atinfinity/saddletag"
+repo_name = "atinfinity/saddletag"
+edit_uri = "edit/main/docs/"
+docs_dir = "docs"
+copyright = "Apache License 2.0"
+
+# 数式（algorithm.md の $...$ と $$...$$）を MathJax で描く（https://zensical.org/docs/authoring/math/）
+extra_javascript = [
+  "javascripts/mathjax.js",
+  "https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js",
+]
+
+# トップは docs/README.md（Zensical は README.md を index.md と同じに扱う）。
+# GitHub で docs/ を開いたときの目次と同じ文書を、サイトのトップにする。
+nav = [
+  { "ホーム" = "README.md" },
+  { "利用者向け" = [
+    { "はじめに" = "user/getting-started.md" },
+    { "使い方" = "user/usage.md" },
+    { "マーカーの作り方" = "user/markers.md" },
+    { "評価" = "user/evaluation.md" },
+    { "既知の弱点" = "user/limitations.md" },
+  ] },
+  { "開発者向け" = [
+    { "アルゴリズム" = "dev/algorithm.md" },
+    { "アーキテクチャ" = "dev/architecture.md" },
+    { "開発" = "dev/development.md" },
+    { "関連研究" = "dev/prior_art.md" },
+  ] },
+]
+
+[project.theme]
+# 日本語の UI。検索の言語もここから決まる（https://zensical.org/docs/setup/search/）
+language = "ja"
+features = [
+  "content.action.edit",
+  "content.code.copy",
+  "content.tooltips",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "ライトモードにする"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "ダークモードにする"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "システムの設定に合わせる"
+
+# markdown_extensions を書くと既定値が置き換わるので、テンプレートの既定から必要なものを並べる。
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+# 日本語の見出しのアンカーを GitHub と同じ形にする（文書内の `#見出し` リンクを GitHub とサイトの両方で使うため）
+toc.slugify = { object = "pymdownx.slugs.slugify", kwds = { case = "lower" } }
+pymdownx.arithmatex.generic = true
+pymdownx.betterem = {}
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.magiclink = {}
+pymdownx.mark = {}
+pymdownx.smartsymbols = {}
+# GitHub の `> [!NOTE]` などの注記を、サイトでも注記として描く
+pymdownx.quotes.callouts = true
+# ```mermaid のコードブロックを図として描く
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.tabbed.alternate_style = true
+pymdownx.tasklist.custom_checkbox = true
+pymdownx.tilde = {}

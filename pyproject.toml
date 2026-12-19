@@ -25,6 +25,9 @@ bench = [
     "scipy",
     "scikit-image",
 ]
+docs = [
+    "zensical>=0.1.7",
+]
 
 [tool.uv]
 default-groups = ["dev"]
