@@ -34,8 +34,8 @@ def match(c, gt):   # baselines: pick the cyclic order closest to ground truth (
     cands = [np.roll(x, k, 0) for x in (c, c[::-1]) for k in range(4)]
     return min(cands, key=lambda x: np.abs(x - gt).sum())
 
-def run_saddle(img, tid, Hc, ws):
-    d = [x for x in st.detect(img, work_size=ws) if x.id == tid]
+def run_saddle(img, tid, Hc, ws, **kw):
+    d = [x for x in st.detect(img, work_size=ws, **kw) if x.id == tid]
     if not d: return None
     gt = cv2.perspectiveTransform(d[0].obj_modules.reshape(-1, 1, 2), Hc).reshape(-1, 2)
     r, t = d[0].pose(K, None, SIZE)

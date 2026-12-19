@@ -28,6 +28,9 @@ Tuning: DENSE_FROM = 0.09 makes the dense step run on almost every tag (slower, 
 
 Only numpy + OpenCV are required. Print with a white quiet zone of at least 1 module.
 """
+import itertools
+import math
+
 import numpy as np
 import cv2
 
@@ -284,7 +287,105 @@ def _contrast_scale(img):
     return min(1.0, rng / float(CONTRAST_REF))
 
 
-def detect(gray, work_size=640, refine=True, small_tags=None, _k=None):
+# --- occluded frame rescue (detect(..., occluded=True)); constants were fixed before measuring
+_RESCUE_MIN_N = 100       # contours shorter than this are not tried
+_RESCUE_BB_MIN, _RESCUE_BB_ASP = 20, 3.0
+_RESCUE_EPS, _RESCUE_EPS_MIN = 0.004, 1.5
+_RESCUE_SEG_MIN = 12.0    # shortest straight run (work px) that counts as a frame edge
+_RESCUE_NLINES = 6
+_RESCUE_COL_ANG, _RESCUE_COL_OFF = 4.0, 2.0
+_RESCUE_SUP, _RESCUE_COVER, _RESCUE_TOL = 0.35, 0.6, 1.5
+_RESCUE_BAD = (9, 11)     # max bad ring modules (of 36) / quiet-zone modules (of 44)
+_RESCUE_MAX_ERASED = 1
+
+
+def _isect(l1, l2):
+    vx1, vy1, x1, y1 = l1
+    vx2, vy2, x2, y2 = l2
+    det = vx1 * vy2 - vy1 * vx2
+    if abs(det) < 1e-6:
+        return None
+    s = ((x2 - x1) * vy2 - (y2 - y1) * vx2) / det
+    return (x1 + s * vx1, y1 + s * vy1)
+
+def _rescue_quad(cnt):
+    """Rebuild a quad from the long straight runs left on a contour whose 4-corner approximation
+    failed (a finger or object cut into or merged with the frame). Returns 4 points or None."""
+    n = len(cnt)
+    x, y, w, h = cv2.boundingRect(cnt)
+    if min(w, h) < _RESCUE_BB_MIN or max(w, h) > _RESCUE_BB_ASP * min(w, h): return None
+    poly = cv2.approxPolyDP(cnt, max(_RESCUE_EPS_MIN, _RESCUE_EPS * n), True).reshape(-1, 2)
+    m = len(poly)
+    if m < 4: return None
+    pl = poly.tolist()
+    segs = []
+    for i in range(m):
+        (x0, y0), (x1, y1) = pl[i], pl[(i + 1) % m]
+        L = math.hypot(x1 - x0, y1 - y0)
+        if L >= _RESCUE_SEG_MIN: segs.append((L, x0, y0, x1, y1))
+    if len(segs) < 4: return None
+    segs.sort(reverse=True); segs = segs[:2 * _RESCUE_NLINES]
+    sa = math.sin(math.radians(_RESCUE_COL_ANG))
+    groups = []                                   # [ux, uy, px, py, [(L, x0, y0, x1, y1)...]]
+    for sg in segs:
+        L, x0, y0, x1, y1 = sg
+        ux, uy = (x1 - x0) / L, (y1 - y0) / L
+        for g in groups:
+            mx, my = 0.5 * (x0 + x1) - g[2], 0.5 * (y0 + y1) - g[3]
+            if abs(g[0] * uy - g[1] * ux) < sa and abs(mx * g[1] - my * g[0]) < _RESCUE_COL_OFF:
+                g[4].append(sg); break
+        else:
+            groups.append([ux, uy, x0, y0, [sg]])
+    groups = groups[:_RESCUE_NLINES]
+    if len(groups) < 4: return None
+    lines = []
+    for g in groups:                              # 直線: まとめた辺の端点のうち、いちばん離れた 2 点を通る
+        ux, uy, px, py = g[:4]
+        ends = [(q[1], q[2]) for q in g[4]] + [(q[3], q[4]) for q in g[4]]
+        pr = [((ex - px) * ux + (ey - py) * uy, ex, ey) for ex, ey in ends]
+        a, b = min(pr), max(pr)
+        Lg = math.hypot(b[1] - a[1], b[2] - a[2])
+        lines.append(((b[1] - a[1]) / Lg, (b[2] - a[2]) / Lg, a[1], a[2], g[4]))
+    best = None
+    for comb in itertools.combinations(range(len(lines)), 4):
+        for order in ((0, 1, 2, 3), (0, 1, 3, 2), (0, 2, 1, 3)):
+            ls = [lines[comb[o]] for o in order]
+            pts = [_isect(ls[a - 1][:4], ls[a][:4]) for a in range(4)]
+            if any(q is None for q in pts): continue
+            sd = [math.hypot(pts[(a + 1) % 4][0] - pts[a][0], pts[(a + 1) % 4][1] - pts[a][1]) for a in range(4)]
+            if min(sd) < _RESCUE_SEG_MIN or max(sd) > 3.0 * min(sd): continue
+            if max(sd[0] / sd[2], sd[2] / sd[0], sd[1] / sd[3], sd[3] / sd[1]) > 2.0: continue
+            cr = [(pts[(a + 1) % 4][0] - pts[a][0]) * (pts[(a + 2) % 4][1] - pts[(a + 1) % 4][1]) -
+                  (pts[(a + 1) % 4][1] - pts[a][1]) * (pts[(a + 2) % 4][0] - pts[(a + 1) % 4][0]) for a in range(4)]
+            if not (all(c > 0 for c in cr) or all(c < 0 for c in cr)): continue
+            tot = 0.0; ok = True
+            for a in range(4):                    # 辺 a の上にある支え = まとめた辺の区間と [0, sd] の重なり
+                ux, uy = (pts[(a + 1) % 4][0] - pts[a][0]) / sd[a], (pts[(a + 1) % 4][1] - pts[a][1]) / sd[a]
+                sp = 0.0
+                for (L, x0, y0, x1, y1) in ls[a][4]:
+                    s0 = (x0 - pts[a][0]) * ux + (y0 - pts[a][1]) * uy; s1 = (x1 - pts[a][0]) * ux + (y1 - pts[a][1]) * uy
+                    sp += max(0.0, min(max(s0, s1), sd[a]) - max(min(s0, s1), 0.0))
+                if sp < _RESCUE_SUP * sd[a]: ok = False; break
+                tot += sp
+            if not ok or tot < _RESCUE_COVER * sum(sd): continue
+            if best is None or tot > best[0]: best = (tot, pts, sd)
+    if best is None: return None
+    _, pts, sd = best
+    c = cnt.reshape(-1, 2).astype(np.float32)
+    fl = []
+    for a in range(4):                            # 選んだ 4 辺を、辺の近く(TOL 以内、両端 10% を除く)の輪郭点で当て直す
+        p0 = np.float32(pts[a]); u = (np.float32(pts[(a + 1) % 4]) - p0) / sd[a]
+        r = c - p0
+        s = r @ u; dist = np.abs(r[:, 0] * u[1] - r[:, 1] * u[0])
+        sel = (dist < _RESCUE_TOL) & (s > 0.1 * sd[a]) & (s < 0.9 * sd[a])
+        if sel.sum() < 6: return None
+        fl.append(cv2.fitLine(c[sel], cv2.DIST_L2, 0, 0.01, 0.01).ravel())
+    q = [_isect(fl[a - 1], fl[a]) for a in range(4)]
+    if any(v is None for v in q): return None
+    return np.array(q, np.float32)
+
+
+def detect(gray, work_size=640, refine=True, small_tags=None, _k=None, occluded=False):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
 
     small_tags controls the second look at small quad-like blobs that did not decode in the
@@ -293,6 +394,11 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None):
                    in the work image)
       "auto"     - at most SMALL_MAX regions per frame (default)
       "thorough" - every such region; for scenes with many small tags, slower in clutter
+
+    occluded=True also tries to rebuild the frame of a tag that a finger or object cuts into
+    (the outline is rebuilt from its long straight edges; needs refine=True). It accepts such a
+    tag only if every readable bit matches, at most one bit is unreadable, and the frame and score
+    checks pass. Costs about +2 ms per frame (720p); off by default.
     """
     small_tags = SMALL_TAGS if small_tags is None else small_tags
     if small_tags not in ("off", "auto", "thorough"):
@@ -338,17 +444,23 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None):
         if n < 4 * M * MIN_MODULE_PX:
             continue
         approx = cv2.approxPolyDP(cnt, 0.03 * len(cnt), True)
+        resc = None
         if len(approx) != 4 or not cv2.isContourConvex(approx):
-            continue
-        area = cv2.contourArea(approx, True)
+            resc = _rescue_quad(cnt) if (occluded and refine and n >= _RESCUE_MIN_N) else None
+            if resc is None:
+                continue
+        area = cv2.contourArea(approx if resc is None else resc.reshape(4, 1, 2), True)
         if abs(area) < 0.5 * (M * MIN_MODULE_PX) ** 2:
             continue
-        approx = approx.reshape(4, 2)
-        cnt = cnt.reshape(-1, 2)
-        if area < 0:                       # make the order clockwise on screen (y down)
-            approx = approx[::-1]
-            cnt = cnt[::-1]
-        quad = _fit_quad(cnt, approx)
+        if resc is None:
+            approx = approx.reshape(4, 2)
+            cnt = cnt.reshape(-1, 2)
+            if area < 0:                       # make the order clockwise on screen (y down)
+                approx = approx[::-1]
+                cnt = cnt[::-1]
+            quad = _fit_quad(cnt, approx)
+        else:
+            quad = resc[::-1].copy() if area < 0 else resc
         if quad is None:
             continue
         # work-image -> full-resolution pixel coordinates
@@ -377,7 +489,14 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None):
         tid, k = _decode(word, np.abs(v) < ERASED_BELOW * (white - black))
         if tid < 0:
             continue
-        if weak and int(_POP[word ^ _ROTS[tid][k]]) > 0:
+        if resc is not None:
+            # rescued outline: every readable bit must match, at most one unreadable, frame checked below
+            er = _to_word(np.abs(v) < ERASED_BELOW * (white - black))
+            if int(_POP[(word ^ _ROTS[tid][k]) & (~er & 0xFFFF)]) > 0 or int(_POP[er]) > _RESCUE_MAX_ERASED:
+                continue
+            bad_ring = 36 - int((mod[_RING] < mid).sum())
+            bad_quiet = 44 - int((modq[_QRING] > mid).sum())
+        elif weak and int(_POP[word ^ _ROTS[tid][k]]) > 0:
             continue        # a failed frame check never gets corrected bits
         for _ in range(k):
             H = H @ _ROTM
@@ -395,7 +514,10 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None):
             # 16 bits alone are a weak check: also require the whole pattern to correlate with the image
             if d.score is not None and d.score < MIN_SCORE[min(d.hamming, 1)]:
                 continue
-            if weak and (d.fit is None or d.blur is None or d.blur[1] <= 0.5):
+            if resc is not None:
+                if bad_ring > _RESCUE_BAD[0] or bad_quiet > _RESCUE_BAD[1] or d.score is None or d.score < MIN_SCORE[1]:
+                    continue
+            elif weak and (d.fit is None or d.blur is None or d.blur[1] <= 0.5):
                 continue    # frame check failed: only a strong linear blur (dense fit with a line) explains it
         else:
             d.saddles = cv2.perspectiveTransform(d.obj_modules.reshape(-1, 1, 2), H).reshape(-1, 2)
