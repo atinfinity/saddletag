@@ -29,7 +29,7 @@
 pip install saddletag
 ```
 
-PyPI からは最初のリリースのあとで入れられます。それまでと、開発するときは、リポジトリを clone して `uv sync`（または `pip install .`）で入れます。依存の OpenCV は `opencv-python` です。`opencv-python-headless` などほかの OpenCV を使っている場合は [はじめに](https://atinfinity.github.io/saddletag/user/getting-started/#1-インストール) を参照してください。
+開発するときは、リポジトリを clone して `uv sync`（または `pip install .`）で入れます。依存の OpenCV は `opencv-python` です。`opencv-python-headless` などほかの OpenCV を使っている場合は [はじめに](https://atinfinity.github.io/saddletag/user/getting-started/#1-インストール) を参照してください。
 
 ## 使い方
 

@@ -12,14 +12,14 @@
 
 Python 3.12 以上が要ります。依存は numpy と OpenCV（`opencv-python`）だけです。
 
-pip で PyPI から入れます（PyPI からは最初のリリースのあとで入れられます）。
+pip で PyPI から入れます。
 
 ```sh
 pip install saddletag
 saddletag                     # 辞書の概要を表示して、入ったことを確かめる
 ```
 
-開発するとき（と、最初のリリースの前）は、リポジトリを clone して [uv](https://docs.astral.sh/uv/) で同期します。
+開発するときは、リポジトリを clone して [uv](https://docs.astral.sh/uv/) で同期します。
 
 ```sh
 git clone https://github.com/atinfinity/saddletag.git
