@@ -226,7 +226,7 @@ class Detection:
     """`hamming` = bits of the 16 that differ from the dictionary word: <= MAX_CORR, or 3-4 when erased (covered) blocks were filled in.
     A detection read by the straight-blur templates (strong blur, frame check failed, no dictionary word) is also reported
     as `hamming` 0, and so gets the looser `MIN_SCORE[0]`; its ID was chosen by correlation, not by bit distance."""
-    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit")
+    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak")
 
     def pose(self, K, dist, size):
         """Returns rvec, tvec (tag frame: origin at centre, x right, y down, z into the tag)."""
@@ -620,6 +620,7 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None, occluded=
             H = H @ _ROTM
         d = Detection()
         d.id = tid
+        d._weak = bool(weak) and resc is None    # frame check failed (kept only for a strong straight blur)
         d.hamming = 0 if blurdec else int(_POP[word ^ _ROTS[tid][k]])
         d.obj_modules = _SADDLES[tid]
         d.H = H
@@ -700,6 +701,7 @@ ROUNDS = 2
 IC_EPS = 4e-3           # stop the aligner when an update moves the corners by less than about this (px)
 ALIGNER = 'ic'          # 'ic' (own inverse-compositional Gauss-Newton) or 'ecc' (OpenCV)
 QUIET_USED = 1.0        # modules of quiet zone included in the dense fit
+CLIP_MIN_STD = 2.0       # the clipping model needs this much spread (grey levels) in the unsaturated pixels
 SMALL_MPX = 4.0         # below this module size the saddle fit is not trusted blindly
 LINEARIZE = None         # optional 256-entry float32 LUT: encoded pixel value -> linear light (see set_gamma)
 
@@ -853,6 +855,8 @@ class _Model:
         if self.n < 60:
             return
         self.clipped = float(sat[m].mean()) > 0.01                  # over-exposed: model the clipping too
+        if self.clipped and float(real[m & ~sat].std()) < CLIP_MIN_STD:
+            self.clipped = False    # e.g. an exact 0/255 image: the unsaturated pixels are all black, no gain to fit
         self.unsat = (m & ~sat).ravel() if self.clipped else None
         self.real = real
         self.realf = real.ravel()
@@ -1166,8 +1170,11 @@ def _dedupe(dets):
     out = []
     for d in dets:
         c = d.corners.mean(0)
-        if all(np.linalg.norm(c - o.corners.mean(0)) > 4 or o.id != d.id for o in out):
+        same = [i for i, o in enumerate(out) if o.id == d.id and np.linalg.norm(c - o.corners.mean(0)) <= 4]
+        if not same:
             out.append(d)
+        elif getattr(out[same[0]], "_weak", False) and not getattr(d, "_weak", False):
+            out[same[0]] = d    # a detection that passed the frame check beats one that failed it at the same place
     return out
 
 
