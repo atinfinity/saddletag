@@ -17,6 +17,7 @@ CROP_SCALE = 2.2                 # crop side = this x the diagonal of the candid
 CROP_MAX = 512                   # ... at most this many pixels
 CROP_MIN = 32
 HULL_MIN = 0.7                   # a blob must fill this fraction of its convex hull
+MAX_HAMMING = 1                  # a crop detection needing a 2-bit correction is dropped (misreads near the rim)
 # A candidate whose narrow side (minimum-area rectangle) is below M * MIN_MODULE_PX pixels is not looked at again:
 # its modules would be thinner than the detector's smallest module in that direction (seen almost edge-on),
 # and decoding there can return a wrong ID (#60 sieve).
@@ -186,7 +187,7 @@ def _narrow(pts):
 def relook(gray, dets, lens, work_size=640, **kw):
     """Second look through `lens` (see the module docstring). `dets` are the normal detections of `gray`;
     `kw` are passed on to `detect` for the crops. A crop keeps only a detection whose centre lies within half the
-    candidate's diagonal of the candidate's centre. Returns the merged list: a crop detection replaces a normal one
+    candidate's diagonal of the candidate's centre, and only one with `hamming <= MAX_HAMMING`. Returns the merged list: a crop detection replaces a normal one
     of the same ID whose centre lies within a quarter of its diagonal; normal detections without a crop result
     are kept as they are.
 
@@ -212,6 +213,8 @@ def relook(gray, dets, lens, work_size=640, **kw):
             continue
         crop = render_view(gray, lens, v)
         for d in st.detect(crop, work_size=max(crop.shape), **kw):
+            if d.hamming > MAX_HAMMING:
+                continue
             sad = to_image(lens, v, d.saddles)
             cor = to_image(lens, v, d.corners)
             if not (np.isfinite(sad).all() and np.isfinite(cor).all()):

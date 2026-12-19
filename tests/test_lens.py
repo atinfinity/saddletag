@@ -69,6 +69,25 @@ def test_lens_finds_a_tag_the_default_misses():
     assert _rot_err(d, R) < 0.1
 
 
+def test_lens_drops_two_bit_corrections(monkeypatch):
+    """切り出しの検出は訂正 1 ビット以下だけを採る(2 ビット訂正は遠い周辺の読み違いの元)。"""
+    img, tid, _, _ = _edge_tag(10)
+    real = st.detect
+
+    def forced(h):
+        def det(gray, *a, **k):
+            ds = real(gray, *a, **k)
+            for d in ds:
+                d.hamming = h
+            return ds
+        return det
+
+    monkeypatch.setattr(st, "detect", forced(1))
+    assert [d.id for d in sl.relook(img, [], sl.Fisheye(KF))] == [tid]   # 対照: 1 ビットなら採る
+    monkeypatch.setattr(st, "detect", forced(2))
+    assert sl.relook(img, [], sl.Fisheye(KF)) == []
+
+
 def test_lens_rotation_not_worse_than_default():
     img, tid, proj, R = _edge_tag(29)
     d0 = [d for d in st.detect(img) if d.id == tid]
