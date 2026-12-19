@@ -1,4 +1,4 @@
-"""Render the fisheye figure of the README: one synthetic 1280x720 equidistant-fisheye image per row, with
+"""Render the fisheye figure of docs/user/evaluation.md: one synthetic 1280x720 equidistant-fisheye image per row, with
 6 tags (centre / middle / edge), detected with lens=None (left) and lens=st.lens.Fisheye(K) (right).
 
     uv run python scripts/make_fisheye_figure.py [--out docs/saddletag_fisheye.png]

@@ -1,4 +1,4 @@
-"""README「並進誤差」の表（乱数シード 1）を results/results.json と results_robust.json から出す。
+"""docs/user/evaluation.md「並進誤差」の表（乱数シード 1）を results/results.json と results_robust.json から出す。
 
 usage: python benchmarks/make_results_table.py
 直線ブレの行だけは別スクリプト（eval_survey.py robust、乱数シード 21）の results_robust.json の値。

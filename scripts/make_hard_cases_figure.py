@@ -1,4 +1,4 @@
-"""Render the "hard conditions" figure of the README: 6 conditions, 20 seeded synthetic images each.
+"""Render the "hard conditions" figure of docs/user/evaluation.md: 6 conditions, 20 seeded synthetic images each.
 
     uv run python scripts/make_hard_cases_figure.py [--out docs/saddletag_hard_cases.png]
 

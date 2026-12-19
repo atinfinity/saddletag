@@ -1,4 +1,4 @@
-"""Print the README tables (min-max over backgrounds) from results_bg*.json made by bench.py --bg-seeds.
+"""Print the tables of docs/user/evaluation.md (min-max over backgrounds) from results_bg*.json made by bench.py --bg-seeds.
 
 usage: python benchmarks/make_bg_table.py [results_bg_a.json results_bg_b.json ...]
 （引数なしのときは results/results_bg_*.json を全部読む）
@@ -15,7 +15,7 @@ ROWS = [  # (label, sweep, key, value)
 ]
 COLS = [("SaddleTag", "SaddleTag"), ("AprilTag", "AprilTag 3"), ("ArUco", "ArUco")]
 
-def fmt(x):  # 1 未満は小数 2 桁、1 以上は有効数字 2 桁（README の丸め）
+def fmt(x):  # 1 未満は小数 2 桁、1 以上は有効数字 2 桁（docs/user/evaluation.md の丸め）
     if x < 1: return f"{x:.2f}"
     v = float(f"{x:.2g}")
     return f"{v:.1f}" if v < 10 else f"{v:g}"
