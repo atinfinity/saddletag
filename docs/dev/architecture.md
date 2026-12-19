@@ -15,12 +15,11 @@
 
 `__init__.py` の中は、次の順に並んでいます。
 
-1. 定数と辞書（`build_dictionary`、`_build_lut`、`_decode`）
+1. 定数と辞書（`_rot`、`build_dictionary`、`_build_lut`、`_decode`）
 2. 生成（`module_matrix`、`draw`、`svg`、`saddle_points`、`object_points`）
-3. 検出（`Detection`、`_fit_quad`、`_blurdec`、`_rescue_quad`、`detect`、`_second_pass`）
-4. サドル点の精緻化（`_measure`、`_saddle_fit`、`_fit`、`_homography`）
-5. 合わせ込み（`set_gamma`、`_Model`、`_line_blur`、`_ic_align`、`_dense`、`_refine`）
-6. 追跡（`_dedupe`、`_vote_step`、`Tracker`）
+3. 検出（`Detection`、`_fit_quad`、`_shift`、`_contrast_scale`、`_blurdec_tables`、`_blurdec`、`_rescue_quad`、`detect`、`_second_pass`）
+4. 精緻化と合わせ込み（`_subpix`、`set_gamma`、`_geom`、`_measure`、`_template`、`_line_blur`、`_Model`、`_ic_align`、`_dense`、`_homography`、`_fit`、`_saddle_fit`、`_refine`）
+5. 追跡（`_dedupe`、`_vote_step`、`Tracker`）
 
 最後に `importlib.import_module(".lens", __name__)` で `lens` を読み込み、`import saddletag as st` だけで `st.lens.Fisheye` が使えるようにしています（`detect` に `lens` という引数があるため、名前 `lens` を `__init__.py` の中では束縛しません）。`lens.py` は `detect` を呼ぶため、関数の中で `import saddletag as st` しています（循環 import を避ける）。
 
@@ -104,17 +103,19 @@ flowchart TD
 |---|---|
 | 復号 | `id`、`hamming`、`H`（四角形から）、`obj_modules` |
 | サドル点の読み | `saddles`、`H`、`obj_modules`（外れ値を除く） |
-| 合わせ込み | `score`、`blur`、`iso`、`fit`、（採ったとき）`saddles`、`H` |
+| 合わせ込み | `score`、`blur`、`iso`、`fit`（合わせ込みの結果を使わなかったときも残ることがある）、（使ったとき）`saddles`、`H` |
 | 最後 | `corners`（`H` で黒枠の外側の四隅を写す） |
 
 ## 主要な定数
 
-すべてモジュールの大域変数で、書き換えると以後の呼び出しに効きます。`detect` の中で毎回読みます（`_BLURDEC` の型紙だけは初回に作って保存します）。
+すべてモジュールの大域変数です。ほとんどは `detect` の中で毎回読むので、書き換えると以後の呼び出しに効きます（`_BLURDEC` の型紙だけは初回に作って保存します）。
+
+ただし `N`、`M`、`NBITS`、`MIN_DIST`、`MAX_CORR` は、import 時に辞書（`CODES`）、表（`_LUT_ID`、`_LUT_ROT`）、サドル点（`_SADDLES`）、回転（`_ROTS`、`_ALLROT`）を作るのに使い、それらは作り直しません。import の後に書き換えると不整合になるので、変えないでください（`MAX_CORR` は消失つきの復号だけが実行時に読み、消失のない復号は import 時の表を引きます）。
 
 | 定数 | 既定 | 置き場所 | 意味 |
 |---|---|---|---|
-| `N`, `M`, `NBITS` | 4, 10, 16 | `__init__.py` | ブロック数、モジュール数、ビット数（変えると辞書と型紙が変わる） |
-| `MIN_DIST`, `MAX_CORR` | 5, 2 | `__init__.py` | 辞書の最小距離、訂正するビット数 |
+| `N`, `M`, `NBITS` | 4, 10, 16 | `__init__.py` | ブロック数、モジュール数、ビット数（import 時に固定。変えない） |
+| `MIN_DIST`, `MAX_CORR` | 5, 2 | `__init__.py` | 辞書の最小距離、訂正するビット数（import 時に固定。変えない） |
 | `ERASED_BELOW` | 0.1 | `__init__.py` | 読めないブロックとみなす差分の比 |
 | `MIN_SCORE` | (0.77, 0.83) | `__init__.py` | 模様全体の相関の下限（訂正 0 ビット、訂正あり） |
 | `ADAPT_C`, `MIN_CONTRAST` | 7, 12 | `__init__.py` | 適応しきい値のオフセット、白黒の差の下限 |

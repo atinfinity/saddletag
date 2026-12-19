@@ -73,7 +73,7 @@ cv2.imwrite("frame.png", img)
 コマンドラインで検出すると、ID と四隅の画素座標が出ます。
 
 ```sh
-uv run saddletag frame.png
+uv run saddletag frame.png        # pip なら saddletag frame.png
 ```
 
 ```
@@ -149,7 +149,7 @@ dist = np.zeros(5)
 
 cap = cv2.VideoCapture("clip.avi")              # カメラなら cv2.VideoCapture(0)
 trk = st.Tracker(K=K, dist=dist, size=0.10)
-n = 0
+n, last = 0, None
 while True:
     ok, frame = cap.read()
     if not ok:
@@ -157,9 +157,11 @@ while True:
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     for d in trk.update(gray):
         rvec, tvec = trk.pose(d)                # 2 つの解を前後のフレームで選んだ姿勢
+        last = (d.id, tvec)
     n += 1
 print(n, "frames,", trk.full_frames, "full-frame detections")
-print(d.id, tvec.ravel().round(3))
+if last is not None:
+    print(last[0], last[1].ravel().round(3))   # 最後に見えたタグ
 ```
 
 ```

@@ -499,7 +499,8 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None, occluded=
     long or more, smears the frame but keeps the bits). It is accepted only if the best ID beats the
     best other ID by _BLURDEC_MARGIN and the dense fit correlates at least _BLURDEC_MIN_FIT. Such a
     detection can be off by more than 10 degrees in rotation more often than other detections
-    (4 of 65 added detections in the synthetic test, see README). The templates are built on first use.
+    (4 of 65 added detections in the synthetic test, see docs/user/limitations.md). The templates are
+    built on first use.
 
     lens: a `saddletag.lens.Brown(K, dist)` or `saddletag.lens.Fisheye(K)` for a strongly distorting lens
     (wide angle, fisheye). Each detection and up to lens.MAX_CANDIDATES convex, textured blobs then get a

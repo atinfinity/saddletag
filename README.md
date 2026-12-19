@@ -19,8 +19,10 @@
 
 ## インストール
 
+PyPI には未公開なので、リポジトリを clone してから入れます。
+
 ```sh
-uv sync                       # uv を使う場合（リポジトリを clone した後）
+uv sync                       # uv を使う場合
 pip install .                 # pip を使う場合
 ```
 

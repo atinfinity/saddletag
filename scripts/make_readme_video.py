@@ -1,4 +1,4 @@
-"""Render the synthetic video used in the README, track it with `st.Tracker`, and write an animated GIF.
+"""Render the synthetic video used in docs/user/evaluation.md, track it with `st.Tracker`, and write an animated GIF.
 
     uv run python scripts/make_readme_video.py [--out docs/saddletag_tracking.gif] [--check-dir DIR]
 
