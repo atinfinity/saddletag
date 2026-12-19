@@ -129,9 +129,6 @@ def test_single_png(tmp_path):
 
 # ------------------------------------------------------------------ images as they come out of st.draw()
 
-KNOWN = "known weakness, see docs/user/markers.md"
-
-
 def _all_found(make):
     return [i for i in range(32) if [d.id for d in st.detect(make(i))] != [i]] == []
 
@@ -143,10 +140,9 @@ def test_white_padding_is_enough(ppm):
                                                    cv2.BORDER_CONSTANT, value=255))
 
 
-@pytest.mark.xfail(strict=True, reason=KNOWN)
 @pytest.mark.parametrize("ppm", [12, 40])
 def test_bare_draw_quiet_1(ppm):
-    """st.draw() passed as is: the image edge right after the 1-module quiet zone (12 px: 0/32, 40 px: 9/32)."""
+    """st.draw() passed as is, the image edge right after the 1-module quiet zone (#84: was 0/32 and 9/32)."""
     assert _all_found(lambda i: st.draw(i, ppm, 1))
 
 
@@ -154,16 +150,35 @@ def _exact_small(i, ppm):
     return cv2.copyMakeBorder(st.draw(i, ppm, 1), 32, 32, 32, 32, cv2.BORDER_CONSTANT, value=255)
 
 
-@pytest.mark.xfail(strict=True, reason=KNOWN)
 @pytest.mark.parametrize("ppm", [4, 5, 6])
 def test_exact_levels_small(ppm):
-    """Exact 0/255 without any blur at 6 px/module or less: 0/32 (a camera image always has some blur)."""
+    """Exact 0/255 without any blur at 6 px/module or less (#84: was 0/32)."""
     assert _all_found(lambda i: _exact_small(i, ppm))
+
+
+M_PX = 10   # modules across a tag
+
+
+def _corner_error(d, o, ppm):
+    truth = np.array([[o, o], [o + M_PX * ppm, o], [o + M_PX * ppm, o + M_PX * ppm], [o, o + M_PX * ppm]]) - 0.5
+    return min(np.abs(np.roll(d.corners, k, 0) - truth).max() for k in range(4))
+
+
+@pytest.mark.parametrize("ppm", [3, 5, 8, 10, 16, 24, 40])
+@pytest.mark.parametrize("pad", [0, 32])
+def test_exact_images_module_sizes(ppm, pad):
+    """Exact 0/255 images from st.draw(), as is (pad 0) or with white around: every ID, sharp corners, no blur reported."""
+    for i in range(0, 32, 3):
+        img = cv2.copyMakeBorder(st.draw(i, ppm, 1), pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=255)
+        dets = st.detect(img)
+        assert [d.id for d in dets] == [i], (i, ppm, pad)
+        assert _corner_error(dets[0], pad + ppm, ppm) < 0.1, (i, ppm, pad)
+        assert dets[0].blur is None or dets[0].blur[1] == 0.0, (i, ppm, pad)
 
 
 @pytest.mark.parametrize("ppm", [4, 5, 6])
 def test_small_with_blur_or_levels(ppm):
-    """The work-arounds of docs/user/markers.md: a slight blur, or black 30 / white 215 instead of 0 / 255."""
+    """A slight blur, or black 30 / white 215 instead of 0 / 255 (the work-arounds before #84)."""
     assert _all_found(lambda i: cv2.GaussianBlur(_exact_small(i, ppm), (0, 0), 0.7))
     assert _all_found(lambda i: (_exact_small(i, ppm).astype(np.float32) * (185 / 255) + 30).astype(np.uint8))
 
