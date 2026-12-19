@@ -47,12 +47,13 @@ GitHub Actions（`.github/workflows/ci.yml`）で、`main` への push と pull 
 | ジョブ | 環境 | 中身 |
 |---|---|---|
 | `test (ubuntu, py3.12)`、`test (ubuntu, py3.14)` | ubuntu-latest | `scripts/ci.sh test`: `uv sync --locked` と `uv run --locked pytest` |
-| `test (macos, py3.12)` | macos-latest | 同じ。`main` への push のときだけ（private リポジトリでは macOS の実行分数が 10 倍で数えられるため） |
-| `lint-build (ubuntu, py3.12)` | ubuntu-latest | `scripts/ci.sh lint`: `ruff check .`、`src` `tests` `benchmarks` の `compileall`、`uv build` で wheel を作り、その wheel だけを入れた環境で `saddletag` が起動するか確認 |
+| `test (macos, py3.12)` | macos-latest | 同じ。`main` への push のときだけ（private だったころ、macOS の実行分数が 10 倍で数えられたための設定。リポジトリは public になったので、pull request でも回すように変えてよい） |
+| `lint-build (ubuntu, py3.12)` | ubuntu-latest | `scripts/ci.sh lint`: `ruff check .`、`src` `tests` `benchmarks` の `compileall`、`uv build` で sdist と wheel を作り、中身が `src/saddletag`・README・LICENSE などだけか確認し、その wheel だけを入れた環境で `saddletag` が起動するか確認 |
 
 - Python の版は環境変数 `UV_PYTHON` で渡します。
 - 同じ pull request で新しい push があると、古い実行は取り消します（`concurrency`）。
 - サイトは別のワークフロー（`.github/workflows/docs.yml`）で作ります（[サイト](#サイト)）。
+- PR のタイトルの形は `.github/workflows/pr-title.yml`、版の管理と PyPI への公開は `.github/workflows/release-please.yml` が見ます（[リリース](#リリース)）。
 - 使う Action の版は `.github/workflows/actions.lock`（`gh actions-lock` が生成）で commit まで固定しています。Action の版を上げたら `gh actions-lock` で作り直してください。
 
 ### 手元で CI 相当を回す
@@ -142,3 +143,79 @@ uv run --group docs zensical build --strict    # site/ に作る。壊れたリ�
 - 見出しへのリンク（`#見出し`）は GitHub と同じ形のアンカーになるようにしています（`toc.slugify`）。
 - GitHub の注記（`> [!NOTE]` など）と ```` ```mermaid ```` のコードブロックは、サイトでも注記と図になります。数式（`$...$`、`$$...$$`）は MathJax で描きます（`docs/javascripts/mathjax.js`）。
 - `docs/display/index.html` は手を加えずにそのまま配信されます（<https://atinfinity.github.io/saddletag/display/>）。
+
+## リリース
+
+版の管理は [release-please](https://github.com/googleapis/release-please)、PyPI（<https://pypi.org/p/saddletag>）への公開は PyPI の Trusted Publishing（GitHub Actions の OIDC。API トークンは使いません）で行います。どちらも `.github/workflows/release-please.yml` です。
+
+### PR のタイトル
+
+PR のタイトルは [Conventional Commits](https://www.conventionalcommits.org/ja/v1.0.0/) の形にします。squash merge ではタイトルがそのまま `main` のコミットの題になり、release-please はそれを読んで次の版とリリースノートを決めます。`.github/workflows/pr-title.yml` が形を確かめます。
+
+```
+type: 説明                 例: feat: Tracker に reset() を足す
+type(scope): 説明          例: fix(lens): 魚眼の周辺で歪みの戻しが発散する
+type!: 説明                例: feat!: detect の戻り値を変える（互換のない変更）
+```
+
+| type | 使う場面 | 版（1.0.0 まで） | リリースノート |
+|---|---|---|---|
+| `feat` | 機能の追加・変更 | MINOR を上げる | Features |
+| `fix` | 不具合の修正 | PATCH を上げる | Bug Fixes |
+| `perf` | 速度の改善 | PATCH を上げる | Performance Improvements |
+| `docs` | 文書だけ | PATCH を上げる | Documentation |
+| `test`、`refactor`、`build`、`ci`、`chore` | テスト、整理、ビルド、CI、雑務 | 上げない | 載せない |
+
+- 説明は日本語でかまいません。scope は任意です。
+- `!` を付けた変更（互換のない変更）は、1.0.0 までは MINOR を上げます（`bump-minor-pre-major`）。1.0.0 からは MAJOR を上げます。
+- 版を上げない type だけが積まれているあいだは、リリース PR はできません。
+
+### 版の付け方とリリースノート
+
+- 版は `MAJOR.MINOR.PATCH` で、最初は `0.1.0` です。タグは `v0.1.0` の形です。
+- 版の番号は `pyproject.toml` の `version`、`saddletag.__version__`、`uv.lock` の 3 か所にあり、release-please がリリース PR でまとめて書き換えます（`pyproject.toml` と `__init__.py` は python の既定、`uv.lock` は `release-please-config.json` の `extra-files`。最後に出した版は `.release-please-manifest.json`）。手では変えないでください。3 か所が揃っていることは `tests/test_version.py` が確かめます。
+- リリースノートは GitHub Releases と、release-please が書く `CHANGELOG.md` です。
+- 最初のリリースは `0.1.0` です。`.release-please-manifest.json` の版を `0.0.0`（まだリリースがない印）にしてあり、このとき release-please は python の既定の最初の版 `0.1.0` を使います。リリースのあとは release-please がこのファイルを書き換えます。
+- 最初のリリース PR は、過去の履歴を全部さかのぼって読みます（`bootstrap-sha` は使っていません）。そのため、release-please を入れた PR をマージした直後にリリース PR ができ、0.1.0 の `CHANGELOG.md` には、それまでに Conventional Commits の形で書かれていたコミット（昔の `docs:` など）も載ります。形の違う昔のコミットは載りません。
+- PyPI と TestPyPI では、同じ版を出し直せません（消しても同じ版番号は使えません）。間違えたら版を上げて出し直します。
+
+### リリースの流れ
+
+1. `main` に `feat` や `fix` の PR がマージされると、release-please がリリース PR（`chore: release X.Y.Z`）を作ります。そのあとのマージでも、同じリリース PR の版と `CHANGELOG.md` が更新されます。
+2. 出したくなったら、リリース PR の中身（版と `CHANGELOG.md`）を確かめてマージします。
+3. release-please がタグ `vX.Y.Z` と GitHub Release を作り、同じワークフローの続きで sdist と wheel を作って、wheel だけを入れた環境で `saddletag` の起動と `st.draw(0)` の検出を確かめてから、PyPI に公開します（environment `pypi`。承認者を設定していれば、ここで承認します）。
+
+- release-please が `GITHUB_TOKEN` で作るリリース PR では、ほかのワークフロー（CI、Docs、PR title）が自動では動きません。中身は版の番号と `CHANGELOG.md` だけですが、CI を回したいときは PR をいったん閉じて開き直してください。
+- 同じ理由で、release-please が作ったタグでは別のワークフローが起動しません。PyPI への公開を `release-please.yml` の中のジョブにしているのはこのためです。
+
+### TestPyPI で試す
+
+Actions の画面で「Release」を選んで Run workflow を押すか、次で起動します。このときは release-please は動かず、選んだブランチの中身を TestPyPI にだけ出します（environment `testpypi`）。
+
+```sh
+gh workflow run release-please.yml --ref main
+pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ saddletag
+```
+
+- TestPyPI にすでにある版は飛ばします（`skip-existing`）。同じ版のまま中身を変えて試したいときは、`pyproject.toml` の版を `0.1.0.dev1` のように一時的に変えたブランチで起動します（`--ref <ブランチ>`）。
+- TestPyPI には numpy や opencv-python がないことがあるので、上のように `--extra-index-url` で依存を PyPI から取ります。
+
+### 最初に 1 度だけ行う設定
+
+リポジトリの持ち主が行います。
+
+1. PyPI（<https://pypi.org/>）と TestPyPI（<https://test.pypi.org/>）にアカウントを作り、それぞれ 2 要素認証を有効にする（2 つは別のサービスで、アカウントも別です）。
+2. PyPI で、Account settings の Publishing →「Add a new pending publisher」の GitHub の欄に次を入れる（まだ PyPI にないプロジェクトを、最初の公開で作れるようにする設定）。
+    - PyPI Project Name: `saddletag`
+    - Owner: `atinfinity`
+    - Repository name: `saddletag`
+    - Workflow name: `release-please.yml`
+    - Environment name: `pypi`
+3. TestPyPI でも同じものを登録する。Environment name だけ `testpypi` にする。
+4. GitHub のリポジトリの Settings → Environments で `pypi` と `testpypi` を作る。`pypi` には Deployment protection rules の「Required reviewers」に自分を入れておくと、リリース PR をマージしたあと、承認するまで PyPI に出ません。
+5. GitHub のリポジトリの Settings → Actions → General の Workflow permissions で、「Allow GitHub Actions to create and approve pull requests」を有効にする（release-please がリリース PR を作るため）。
+6. Settings → General の Pull Requests で、squash merge の既定のコミットの題を「Pull request title」にしておく（「Default to pull request title」。PR のタイトルがそのまま `main` のコミットの題になるように）。
+
+### PyPI のページ
+
+PyPI のページの説明はリポジトリ直下の `README.md` です。PyPI では相対リンクと相対パスの画像が切れるので、README のリンクと画像はサイトの URL（`https://atinfinity.github.io/saddletag/...`）で書いてください。

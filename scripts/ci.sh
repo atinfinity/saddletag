@@ -18,6 +18,16 @@ run_lint() {
     dist="$(mktemp -d)"
     trap 'rm -rf "$dist"' EXIT
     uv build -o "$dist"
+    # PyPI に出す sdist と wheel に、benchmarks や docs の画像などが紛れ込んでいないか確かめる
+    extra="$(
+      { tar tzf "$dist"/*.tar.gz | sed 's|^[^/]*/||'; unzip -Z1 "$dist"/*.whl; } |
+        grep -Ev '^$|^(src/)?saddletag(/|$)|^src/?$|^saddletag-[^/]*\.dist-info/|^(PKG-INFO|pyproject\.toml|pyproject\.toml\.orig|README\.md|LICENSE)$' || true
+    )"
+    if [ -n "$extra" ]; then
+      echo "unexpected files in sdist/wheel:" >&2
+      echo "$extra" >&2
+      exit 1
+    fi
     uv run --isolated --no-project --with "$(ls "$dist"/*.whl)" saddletag
   )
 }
