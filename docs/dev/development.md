@@ -33,7 +33,7 @@ uv run pytest tests/test_smoke.py          # 1 ファイル
 uv run pytest -k tracker                   # 名前で絞る
 ```
 
-`tests/` には、スモークテスト（`test_smoke.py`）、個々の問題の再発防止（ブレ、遮蔽、低コントラスト、姿勢の 2 解、追跡など）、レンズ（`test_lens.py`、`test_synth_distort.py`）、図と動画のスクリプトのテスト（`test_readme_figure.py`、`test_hard_cases_figure.py`、`test_fisheye_figure.py`、`test_readme_video.py`）があります。`tests/data/` はテスト用の小さな画像です。
+`tests/` には、スモークテスト（`test_smoke.py`）、個々の問題の再発防止（ブレ、遮蔽、低コントラスト、姿勢の 2 解、追跡など）、レンズ（`test_lens.py`、`test_synth_distort.py`）、図と動画のスクリプトのテスト（`test_readme_figure.py`、`test_hard_cases_figure.py`、`test_fisheye_figure.py`、`test_readme_video.py`、`test_marker_figures.py`）、マーカーの生成とコマンドライン（`test_gen.py`）があります。`tests/data/` はテスト用の小さな画像です。
 
 ## リンター
 
@@ -102,19 +102,21 @@ uv run python benchmarks/make_bg_table.py        # 背景を変えた繰り返�
 | `scripts/make_readme_video.py` | `docs/saddletag_tracking.gif` | [評価](../user/evaluation.md#図) の追跡 GIF（`--check-dir DIR` で、書いた GIF から確認用の PNG を取り出す） |
 | `scripts/make_hard_cases_figure.py` | `docs/saddletag_hard_cases.png` | [評価](../user/evaluation.md#難しい条件での検出例) の難しい条件での検出例 |
 | `scripts/make_fisheye_figure.py` | `docs/saddletag_fisheye.png` | [評価](../user/evaluation.md#魚眼カメラでの検出例) の魚眼カメラでの検出例 |
+| `scripts/make_marker_figures.py` | `docs/img/marker_anatomy.png`、`docs/img/marker_sheet.png` | [マーカーの作り方](../user/markers.md) のマーカーの各部分の図と、印刷用シートの見本（出力先は `--out-dir`） |
 
 ```sh
 uv run python scripts/make_readme_figure.py
 uv run python scripts/make_readme_video.py
 uv run python scripts/make_hard_cases_figure.py
 uv run python scripts/make_fisheye_figure.py
+uv run python scripts/make_marker_figures.py
 ```
 
 各スクリプトには対応するテスト（`tests/test_readme_figure.py` など）があり、スクリプトが動くことと、出力の大きさや検出した ID などを確かめます（図の画像そのものは比べません）。検出器を変えて図の数字が変わったら、図を作り直し、本文の数字も合わせます。
 
 ## ドキュメント
 
-- 利用者向けは `docs/user/`、開発者向けは `docs/dev/`、目次は `docs/README.md` です。図と SVG は `docs/` 直下に置きます。
+- 利用者向けは `docs/user/`、開発者向けは `docs/dev/`、目次は `docs/README.md` です。図と SVG は `docs/` 直下に置きます（マーカーの作り方の図は `docs/img/`、タブレット用の表示ページは `docs/display/`）。
 - Markdown の表のセルには `|` を書かないでください（表が崩れます）。書いた後、列数を次で確かめられます。
 
 ```sh

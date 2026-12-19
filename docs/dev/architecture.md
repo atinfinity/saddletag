@@ -4,14 +4,15 @@
 
 ## モジュール構成
 
-検出器の本体は `src/saddletag/` の 4 ファイルで、依存は numpy と OpenCV だけです。
+パッケージは `src/saddletag/` の 5 ファイルで、依存は numpy と OpenCV だけです。
 
 | ファイル | 役割 |
 |---|---|
 | `src/saddletag/__init__.py` | マーカー生成、辞書、検出器、合わせ込み、追跡。公開 API のほとんどがここにある |
 | `src/saddletag/lens.py` | `detect(..., lens=)` 用のレンズモデル（`Brown`、`Fisheye`）と、仮想ピンホールカメラでの読み直し（`relook`） |
 | `src/saddletag/render.py` | 合成画像レンダラ（`from saddletag import render`）。テスト、図、ベンチマークが使う |
-| `src/saddletag/__main__.py` | コマンドライン（`saddletag` / `python -m saddletag`） |
+| `src/saddletag/gen.py` | マーカーのファイルの生成（`saddletag gen`）: ID の指定の解釈、印刷用シートの配置と PDF の書き出し、確認用の画像化。検出は使わない |
+| `src/saddletag/__main__.py` | コマンドライン（`saddletag` / `python -m saddletag`）。最初の引数が `gen` なら `gen.main` に渡す |
 
 `__init__.py` の中は、次の順に並んでいます。
 
@@ -30,10 +31,12 @@
 | `src/saddletag/__init__.py` | マーカー生成、辞書、検出器、追跡 |
 | `src/saddletag/lens.py` | レンズモデルと、歪みを取った切り出しでの読み直し |
 | `src/saddletag/render.py` | 合成画像レンダラ（`from saddletag import render`） |
+| `src/saddletag/gen.py` | マーカーのファイル（SVG、PNG、印刷用シートの PDF）の生成 |
 | `src/saddletag/__main__.py` | コマンドライン（`saddletag` / `python -m saddletag`） |
 | `scripts/make_readme_figure.py` | README の検出結果図を生成 |
 | `scripts/make_hard_cases_figure.py` | 難しい条件での検出例の図を生成（`docs/saddletag_hard_cases.png`） |
 | `scripts/make_fisheye_figure.py` | 魚眼カメラでの検出例の図を生成（`docs/saddletag_fisheye.png`） |
+| `scripts/make_marker_figures.py` | マーカーの各部分の図と印刷用シートの見本を生成（`docs/img/marker_*.png`） |
 | `scripts/make_readme_video.py` | README の追跡 GIF を生成（`docs/saddletag_tracking.gif`） |
 | `scripts/ci.sh`, `scripts/ci_local.sh` | CI の本体と、手元で CI 相当を回すスクリプト |
 | `tests/` | スモークテスト、図・動画スクリプトのテスト |

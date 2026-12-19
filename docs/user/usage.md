@@ -22,6 +22,7 @@ dets = trk.update(gray)
 
 - ID は `0` から `len(st.CODES) - 1`（= 31）までの 32 個です。`st.CODES[i]` が ID `i` の 16 ビットの語です。
 - 印刷時は周囲に 1 モジュール以上の白い余白を残す。
+- 印刷用のシート（PDF）はコマンドラインの `saddletag gen` か `saddletag.gen` で作れます。マーカーの各部分、大きさの選び方、印刷と画面表示の注意は [マーカーの作り方](markers.md) にあります。
 
 | 関数 | 戻り値 |
 |---|---|
@@ -148,6 +149,7 @@ st.Tracker(work_size=640, margin=0.6, redetect_every=30, small_tags=None, occlud
 ```sh
 uv run saddletag frame.png    # 画像中のタグを検出して ID と四隅を表示
 python -m saddletag frame.png # 同じ
+uv run saddletag gen 0-9 --size-mm 80 -o sheet.pdf   # マーカーを作る（印刷用のシート）
 ```
 
-引数なしでは辞書の概要だけを表示します。検出は既定の設定（`detect(img)`）です。
+引数なしでは辞書の概要だけを表示します。検出は既定の設定（`detect(img)`）です。最初の引数が `gen` のときだけマーカーを作ります（オプションは [マーカーの作り方](markers.md#コマンドライン)、`uv run saddletag gen -h`）。
