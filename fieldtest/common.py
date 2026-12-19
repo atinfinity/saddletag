@@ -13,6 +13,8 @@ import numpy as np
 
 import saddletag as st
 
+import calib as calib_io  # fieldtest/calib.py (#89); the tools put this folder on sys.path
+
 # --- the three systems. Same dictionaries as benchmarks/bench.py.
 SYSTEMS = ("saddletag", "apriltag", "aruco")
 NAMES = {"saddletag": "SaddleTag", "saddletag_linear": "SaddleTag (linear)", "apriltag": "AprilTag 36h11",
@@ -39,20 +41,15 @@ def tag_modules(system, tid):
     return (cv2.aruco.generateImageMarker(d, int(tid), 8, borderBits=1) > 127).astype(np.uint8)
 
 
-# --- calibration file (format of #89). TODO: switch to the loader in fieldtest/calib.py once #89 is merged.
-def _load_calib(path):
-    """{"model": "brown" | "fisheye", "K": 3x3, "dist": [...], "size": [w, h], "rms", "n_images"} -> dict with
-    K and dist as float64 arrays."""
-    c = json.loads(Path(path).read_text())
-    if c.get("model") not in ("brown", "fisheye"):
-        raise ValueError(f"{path}: model must be 'brown' or 'fisheye', not {c.get('model')!r}")
-    K = np.asarray(c["K"], np.float64)
-    if K.shape != (3, 3):
-        raise ValueError(f"{path}: K must be 3x3")
-    dist = np.asarray(c.get("dist", []), np.float64).ravel()
-    if c["model"] == "fisheye" and dist.size != 4:
-        raise ValueError(f"{path}: a fisheye model needs 4 distortion coefficients, got {dist.size}")
-    return {**c, "K": K, "dist": dist}
+# --- calibration file (format and loader: fieldtest/calib.py)
+def load_calib(path):
+    """calib.load_calib, with every problem of the file (missing, not JSON, missing key, bad shape) as ValueError."""
+    try:
+        return calib_io.load_calib(path)
+    except OSError as e:
+        raise ValueError(f"cannot read calibration file {path}: {e.strerror or e}") from e
+    except (ValueError, KeyError, TypeError) as e:
+        raise ValueError(f"bad calibration file {path}: {type(e).__name__}: {e}") from e
 
 
 class Undistorter:

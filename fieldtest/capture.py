@@ -14,6 +14,7 @@ video_NNN.jsonl (time and exposure of every recorded frame). score.py reads the 
 """
 import argparse
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -24,22 +25,39 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common  # noqa: E402
 
 
+def _next_index(out, pattern, log=None):
+    """1 + the highest number in the names matching `pattern` (and in the files listed in `log`), or 0."""
+    names = [p.name for p in out.glob(pattern)]
+    if log and (out / log).exists():
+        for line in (out / log).read_text().splitlines():
+            try:
+                names.append(Path(json.loads(line)["file"]).name)
+            except (ValueError, KeyError, TypeError):
+                continue
+    nums = [int(m.group(1)) for m in (re.search(r"(\d+)", n) for n in names) if m]
+    return max(nums) + 1 if nums else 0
+
+
 class Recorder:
     """Saving of stills (frames/ + frames.jsonl) and videos (video_NNN.mp4 + .jsonl) into one folder."""
 
     def __init__(self, out):
+        """An existing folder is continued: numbering starts after its highest frame and video, so an earlier run is
+        never overwritten and frames.jsonl keeps one line per file."""
         self.out = Path(out)
-        self.saved, self.nvideo = 0, 0
+        self.next, self.nvideo = _next_index(self.out, "frames/*.png", "frames.jsonl"), _next_index(self.out, "video_*")
+        self.saved = 0              # frames saved by this run
         self.writer, self.vlog = None, None
 
     def save(self, frame, meta, dets_json):
         (self.out / "frames").mkdir(parents=True, exist_ok=True)
-        name = f"frames/{self.saved:05d}.png"
+        name = f"frames/{self.next:05d}.png"
         cv2.imwrite(str(self.out / name), frame)
         rec = {"file": name, "source": meta["name"], "t": meta["t"], "exposure": meta["exposure"],
                "gain": meta["gain"], "detections": dets_json}
         with open(self.out / "frames.jsonl", "a") as f:
             f.write(json.dumps(rec) + "\n")
+        self.next += 1
         self.saved += 1
 
     def start_video(self, frame, fps):
@@ -168,9 +186,16 @@ def main(argv=None):
         p.error("--headless needs --input (a camera never ends)")
     if a.calib and not a.size_mm:
         p.error("--calib needs --size-mm (the black border of the tags)")
-    gamma = None if a.gamma.lower() == "none" else (a.gamma if a.gamma in ("srgb", "rec709") else float(a.gamma))
+    g = a.gamma.lower()
+    try:
+        gamma = None if g == "none" else (g if g in ("srgb", "rec709") else float(g))
+    except ValueError:
+        p.error(f"--gamma must be srgb, rec709, none or a number, not {a.gamma!r}")
     out = a.out or str(Path(__file__).resolve().parent / "captures" / time.strftime("%Y%m%d-%H%M%S"))
-    calib = common._load_calib(a.calib) if a.calib else None
+    try:
+        calib = common.load_calib(a.calib) if a.calib else None
+    except ValueError as e:
+        p.error(str(e))
     try:
         n, hit, saved = run(source, out, calib, a.size_mm, a.headless, a.save, gamma, not a.no_apriltag,
                             a.width, a.height, a.fps, a.raw)

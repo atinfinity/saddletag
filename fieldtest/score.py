@@ -209,7 +209,7 @@ def markdown(path, kind, res, systems, calib):
 def score(paths, kind="any", layout=None, calib=None, size_mm=None, apriltag=True, every=1, raw=False):
     """Score every input. Returns (markdown, json-able dict)."""
     lay = sheet_mod.load_layout(layout)
-    cal = common._load_calib(calib) if isinstance(calib, (str, Path)) else calib
+    cal = common.load_calib(calib) if isinstance(calib, (str, Path)) else calib
     det = common.Detectors(apriltag=apriltag, gamma="srgb", linear=True)
     md = ["# フィールドテストの集計", ""]
     if det.missing:

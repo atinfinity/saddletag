@@ -34,6 +34,11 @@ def test_layout_too_big_says_what_fits():
         sheet.layout(size_mm=80, per_system=4)
 
 
+def test_more_tags_than_saddletag_ids():
+    with pytest.raises(ValueError, match="only 32 IDs"):
+        sheet.layout(size_mm=5, per_system=33, page_mm=(2000, 300))
+
+
 def test_png_detects_every_tag_where_the_layout_says():
     lay = sheet.layout(size_mm=40, per_system=3)
     k = 4.0

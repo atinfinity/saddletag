@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "fieldtest"))
+import calib  # noqa: E402
 import score  # noqa: E402
 import sheet  # noqa: E402
 
@@ -51,8 +52,7 @@ def _write(folder, imgs):
 
 def _calib(tmp_path):
     p = tmp_path / "calib.json"
-    p.write_text(json.dumps({"model": "brown", "K": K.tolist(), "dist": [0, 0, 0, 0, 0], "size": [W, H],
-                             "rms": 0.1, "n_images": 20}))
+    calib.save_calib(p, "brown", K, [0, 0, 0, 0, 0], (W, H), 0.1, 20)
     return p
 
 
@@ -169,7 +169,7 @@ def test_lens_distortion_is_removed_with_calib(tmp_path):
     imgs = [cv2.remap(_frame(rng), und[..., 0], und[..., 1], cv2.INTER_LINEAR, borderValue=110) for _ in range(2)]
     folder = _write(tmp_path / "d", imgs)
     cal = tmp_path / "c.json"
-    cal.write_text(json.dumps({"model": "brown", "K": K.tolist(), "dist": D.tolist(), "size": [W, H]}))
+    calib.save_calib(cal, "brown", K, D, (W, H), 0.1, 20)
     _, raw = score.score([folder], apriltag=False)
     _, fixed = score.score([folder], calib=cal, apriltag=False)
     a = raw["inputs"][0]["systems"]["saddletag"]["rel_mm_median"]

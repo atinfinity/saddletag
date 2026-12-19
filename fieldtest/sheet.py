@@ -20,6 +20,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import NAMES, SYSTEMS, tag_modules  # noqa: E402
+import saddletag as st  # noqa: E402
 from saddletag import gen  # noqa: E402
 
 LABEL_GAP, LABEL_MM, FOOTER_MM, SCALE_MM = gen.LABEL_GAP, gen.LABEL_MM, gen.FOOTER_MM, gen.SCALE_MM
@@ -38,6 +39,8 @@ def layout(size_mm=40.0, per_system=4, paper="a4", landscape=True, page_mm=None,
         w, h = gen.PAPERS[paper]
         if landscape:
             w, h = h, w
+    if per_system > len(st.CODES):
+        raise ValueError(f"--per-system {per_system}: SaddleTag has only {len(st.CODES)} IDs (0-{len(st.CODES) - 1})")
     if not (size_mm > 0 and per_system >= 1 and quiet >= 1 and gap_mm >= 0 and margin_mm >= 0):
         raise ValueError("size_mm > 0, per_system >= 1, quiet >= 1 (modules), gap_mm and margin_mm >= 0")
     q = quiet * size_mm / 8.0

@@ -56,7 +56,7 @@ uv run --group bench python fieldtest/capture.py --camera 0 --calib calib.json -
 | スペース | 一時停止 |
 | `q` / Esc | 終了 |
 
-保存先は `--out`（既定は `fieldtest/captures/<日時>/`）です。
+保存先は `--out`（既定は `fieldtest/captures/<日時>/`）です。既にあるフォルダを指定すると、前回の続きの番号から保存します（前回のファイルは上書きしません）。
 
 - 静止画: `frames/00000.png` と、1 枚につき 1 行の `frames.jsonl`。各行に時刻 `t`（秒）、露光時間 `exposure` と `gain`（カメラが返す値。取れないときは `null`）、検出結果（方式、ID、四隅、中心、`--calib` があれば姿勢）が入ります。
 - 動画: `video_000.mp4`（mp4 が書けない環境では `.avi`）と、フレームごとの時刻と露光時間を書いた `video_000.jsonl`。

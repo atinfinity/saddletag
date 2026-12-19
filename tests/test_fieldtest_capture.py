@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "fieldtest"))
+import calib  # noqa: E402
 import capture  # noqa: E402
 import score  # noqa: E402
 import sheet  # noqa: E402
@@ -64,8 +65,7 @@ def test_video_headless_with_pose(tmp_path):
         wr.write(f)
     wr.release()
     cal = tmp_path / "calib.json"
-    cal.write_text(json.dumps({"model": "brown", "K": [[800, 0, 480], [0, 800, 340], [0, 0, 1]],
-                               "dist": [0, 0, 0, 0, 0], "size": [960, 680], "rms": 0.2, "n_images": 15}))
+    calib.save_calib(cal, "brown", [[800, 0, 480], [0, 800, 340], [0, 0, 1]], [0, 0, 0, 0, 0], (960, 680), 0.2, 15)
     out = tmp_path / "out"
     assert capture.main(["--input", str(vid), "--out", str(out), "--headless", "--save", "all", "--no-apriltag",
                          "--calib", str(cal), "--size-mm", "40"]) == 0
@@ -97,11 +97,51 @@ def test_load_calib_and_undistort(tmp_path):
     import common
     K = [[500, 0, 320], [0, 500, 240], [0, 0, 1]]
     p = tmp_path / "c.json"
-    p.write_text(json.dumps({"model": "fisheye", "K": K, "dist": [0.1, 0.01, 0, 0], "size": [640, 480]}))
-    c = common._load_calib(p)
+    calib.save_calib(p, "fisheye", K, [0.1, 0.01, 0, 0], (640, 480), 0.3, 12)
+    c = common.load_calib(p)
     pts = np.array([[320.0, 240.0], [600.0, 400.0]])
     u = common.undistort(pts, c)
     assert np.allclose(u[0], pts[0]) and np.linalg.norm(u[1] - pts[0]) > np.linalg.norm(pts[1] - pts[0])
-    p.write_text(json.dumps({"model": "fisheye", "K": K, "dist": [0.1], "size": [640, 480]}))
-    with pytest.raises(ValueError):
-        common._load_calib(p)
+    for bad in ({"model": "fisheye", "K": K, "dist": [0.1], "size": [640, 480], "rms": 0.3, "n_images": 12},
+                {"model": "brown", "K": K, "dist": [0] * 5, "size": [640, 480]},          # no rms / n_images
+                "not json"):
+        p.write_text(bad if isinstance(bad, str) else json.dumps(bad))
+        with pytest.raises(ValueError, match="calibration file"):
+            common.load_calib(p)
+    with pytest.raises(ValueError, match="cannot read"):
+        common.load_calib(tmp_path / "missing.json")
+
+
+def test_cli_errors_without_traceback(tmp_path, capsys):
+    bad = tmp_path / "bad.json"
+    bad.write_text("{}")
+    for args in (["--calib", str(bad), "--size-mm", "40"], ["--gamma", "sRGBx"]):
+        with pytest.raises(SystemExit) as e:
+            capture.main(["--input", str(tmp_path), "--headless", *args])
+        assert e.value.code == 2
+    err = capsys.readouterr().err
+    assert "bad calibration file" in err and "--gamma must be" in err
+    assert score.main([str(tmp_path), "--calib", str(bad)]) == 1
+
+
+def test_rerun_into_same_folder_keeps_earlier_frames(tmp_path):
+    src = tmp_path / "in"
+    src.mkdir()
+    imgs = _frames(3)
+    for i, f in enumerate(imgs[:2]):
+        cv2.imwrite(str(src / f"{i}.png"), f)
+    out = tmp_path / "out"
+    args = ["--input", str(src), "--out", str(out), "--headless", "--save", "all", "--no-apriltag"]
+    assert capture.main(args) == 0
+    first = (out / "frames" / "00000.png").read_bytes()
+    cv2.imwrite(str(src / "2.png"), imgs[2])
+    assert capture.main(args) == 0                             # 3 more frames, numbered after the first 2
+    assert (out / "frames" / "00000.png").read_bytes() == first
+    lines = [json.loads(s) for s in (out / "frames.jsonl").read_text().splitlines()]
+    assert [r["file"] for r in lines] == [f"frames/{i:05d}.png" for i in range(5)]
+    assert sorted(p.name for p in (out / "frames").iterdir()) == [f"{i:05d}.png" for i in range(5)]
+    rec = capture.Recorder(out)
+    rec.start_video(imgs[0], 10.0)
+    rec.stop_video()
+    rec = capture.Recorder(out)
+    assert rec.next == 5 and rec.nvideo == 1                    # the next video does not overwrite video_000
