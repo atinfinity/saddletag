@@ -100,4 +100,6 @@ for d in st.detect(gray):
 
 ## ライセンス
 
-[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)（[LICENSE](https://github.com/atinfinity/saddletag/blob/main/LICENSE)）
+Copyright 2026 atinfinity
+
+[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)（[LICENSE](https://github.com/atinfinity/saddletag/blob/main/LICENSE)、[NOTICE](https://github.com/atinfinity/saddletag/blob/main/NOTICE)）

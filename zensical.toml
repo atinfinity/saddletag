@@ -11,7 +11,7 @@ repo_url = "https://github.com/atinfinity/saddletag"
 repo_name = "atinfinity/saddletag"
 edit_uri = "edit/main/docs/"
 docs_dir = "docs"
-copyright = "Apache License 2.0"
+copyright = "Copyright &copy; 2026 atinfinity &middot; Apache License 2.0"
 
 # 数式（algorithm.md の $...$ と $$...$$）を MathJax で描く（https://zensical.org/docs/authoring/math/）
 extra_javascript = [

@@ -21,7 +21,7 @@ run_lint() {
     # PyPI に出す sdist と wheel に、benchmarks や docs の画像などが紛れ込んでいないか確かめる
     extra="$(
       { tar tzf "$dist"/*.tar.gz | sed 's|^[^/]*/||'; unzip -Z1 "$dist"/*.whl; } |
-        grep -Ev '^$|^(src/)?saddletag(/|$)|^src/?$|^saddletag-[^/]*\.dist-info/|^(PKG-INFO|pyproject\.toml|pyproject\.toml\.orig|README\.md|LICENSE)$' || true
+        grep -Ev '^$|^(src/)?saddletag(/|$)|^src/?$|^saddletag-[^/]*\.dist-info/|^(PKG-INFO|pyproject\.toml|pyproject\.toml\.orig|README\.md|LICENSE|NOTICE)$' || true
     )"
     if [ -n "$extra" ]; then
       echo "unexpected files in sdist/wheel:" >&2
