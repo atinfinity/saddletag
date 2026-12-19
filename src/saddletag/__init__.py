@@ -589,6 +589,10 @@ _TPPM, _TQ = 16, 2      # template resolution (px per module) and quiet zone use
 _TEMPLATES = {}
 DEC_SIGMA = 2.0         # decimate so that the blur becomes about this many px before ECC
 ROUNDS = 2
+KERNEL_BELOW = 0.95     # a line-blur fit worse than this (dwell, curved shake): estimate the blur kernel instead (#61)
+KERNEL_ROUNDS = 8       # ... alternating kernel estimate / alignment this many times (0 = off)
+KERNEL_ACCEPT = 0.945   # ... and keep the result only if the kernel model fits at least this well: a lens
+                        # distortion is not one kernel and stays below it (fisheye <= 0.941, shake >= 0.951)
 IC_EPS = 4e-3           # stop the aligner when an update moves the corners by less than about this (px)
 ALIGNER = 'ic'          # 'ic' (own inverse-compositional Gauss-Newton) or 'ecc' (OpenCV)
 QUIET_USED = 1.0        # modules of quiet zone included in the dense fit
@@ -831,7 +835,35 @@ class _Model:
 
     def align(self, sigma):
         """Align the blurred model to the image (photometrically normalised). Returns the refined H."""
-        tm = self._model(sigma)
+        return self._align_to(self._model(sigma))
+
+    def kernel(self, radius, lam=0.005, thr=0.05, feather=2.0):
+        """Blur kernel (convolution, (2r+1)^2, centre = no shift, sum 1) that maps the sharp pattern under the
+        current H onto the image: Wiener estimate inside the feathered mask, negative and small (< thr * max)
+        values set to 0. Works for any shape of blur (dwell, curves), since the whole pattern is known. Or None."""
+        msk = cv2.GaussianBlur(self.mask.astype(np.float32) / 255.0, (0, 0), feather)
+        x, y = self.sharpf, self.real
+        xm = (x * msk).sum() / msk.sum()
+        ym = (y * msk).sum() / msk.sum()
+        X = np.fft.rfft2((x - xm) * msk)
+        Y = np.fft.rfft2((y - ym) * msk)
+        P = (X * np.conj(X)).real
+        if not P.mean() > 0:                 # flat pattern under the mask: nothing to estimate from
+            return None
+        k = np.fft.fftshift(np.fft.irfft2(np.conj(X) * Y / (P + lam * P.mean()), s=x.shape))
+        cy, cx = x.shape[0] // 2, x.shape[1] // 2
+        r = int(min(radius, cy - 1, cx - 1))
+        k = np.maximum(k[cy - r:cy + r + 1, cx - r:cx + r + 1].astype(np.float32), 0)
+        k[k < thr * k.max()] = 0
+        if not k.sum() > 0:                  # also catches NaN
+            return None
+        return k / k.sum()
+
+    def align_kernel(self, kern):
+        """Like align(), with the sharp pattern convolved by `kern` (from kernel()) as the model."""
+        return self._align_to(cv2.filter2D(self.sharpf, -1, cv2.flip(kern, -1), borderType=cv2.BORDER_REPLICATE))
+
+    def _align_to(self, tm):
         if ALIGNER == "ecc":
             W = np.eye(3, dtype=np.float32)
             try:
@@ -958,7 +990,57 @@ def _dense(gray, d, H, mpx):
         return None                         # the image well enough, so keep the saddle solution
     d.blur = (sigma, L, theta)
     d.fit = fit
+    if KERNEL_ROUNDS > 0 and L > 0.5 and fit < KERNEL_BELOW:
+        H1 = _kernel_align(gray, d, H1, mpx, sigma, L)
     return H1
+
+
+def _kernel_align(gray, d, H, mpx, sigma, L):
+    """The line model does not explain the blur (fit < KERNEL_BELOW, e.g. a hand that rests and then moves,
+    or a curved path): its symmetric shape biases H, and a small tilt error flips the pose (#61). Alternate
+    kernel estimate (from the decoded pattern) and alignment, then move H to the kernel's centroid, so the
+    position is the mean position during the exposure. Keep it only if the kernel model fits
+    (KERNEL_ACCEPT), else return H unchanged, as also when a step fails. Detection, score and fit are
+    not changed."""
+    sd = min(1.0, DEC_SIGMA / max(sigma, 1e-3))
+    H0 = H
+    for _ in range(KERNEL_ROUNDS):
+        m = _Model(gray, d.id, H, mpx, sd)
+        if not m.ok:
+            return H0
+        k = m.kernel(int(np.ceil((L * 0.75 + 3 * sigma + 2) * m.scale)))
+        if k is None:
+            return H0
+        H2 = m.align_kernel(k)
+        if H2 is None:
+            return H0
+        H = H2
+    m = _Model(gray, d.id, H, mpx, sd)
+    if not m.ok:
+        return H0
+    k = m.kernel(int(np.ceil((L * 0.75 + 3 * sigma + 2) * m.scale)))
+    if k is None:
+        return H0
+    r = k.shape[0] // 2
+    yy, xx = np.mgrid[-r:r + 1, -r:r + 1]
+    T = np.array([[1, 0, (k * xx).sum()], [0, 1, (k * yy).sum()], [0, 0, 1.0]])
+    H = np.linalg.inv(m.G) @ T @ m.G @ m.H
+    return H if _kernel_fit(gray, d, H, mpx, sd, sigma, L) >= KERNEL_ACCEPT else H0
+
+
+def _kernel_fit(gray, d, H, mpx, sd, sigma, L):
+    """How well the pattern blurred by its own estimated kernel matches the image at H (same measure as
+    the line model's fit). Uniform shake is one kernel and fits; lens distortion is not and does not.
+    Returns -1 if it cannot be measured."""
+    m = _Model(gray, d.id, H, mpx, sd)
+    if not m.ok:
+        return -1.0
+    k = m.kernel(int(np.ceil((L * 0.75 + 3 * sigma + 2) * m.scale)))
+    if k is None:
+        return -1.0
+    v = cv2.filter2D(m.sharpf, -1, cv2.flip(k, -1), borderType=cv2.BORDER_REPLICATE)
+    _, sdv = cv2.meanStdDev(v, mask=m.mask)
+    return float((v.ravel() @ m.r0) / (m.rn * float(sdv[0, 0]) * np.sqrt(m.n) + 1e-6))
 
 
 def _homography(obj, pts):
