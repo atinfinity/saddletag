@@ -33,7 +33,7 @@ pip install saddletag
 
 ### 対応プラットフォーム
 
-Python 3.12 以上が要ります。SaddleTag 本体は Python だけで書かれているので CPU や OS を問いません。実際に入るかどうかは、依存の numpy と `opencv-python` の wheel があるかで決まります。
+Python 3.12 以上が要ります。CI では 3.12 と 3.14 で確かめています（3.13 は未確認）。SaddleTag 本体は Python だけで書かれているので CPU や OS を問いません。実際に入るかどうかは、依存の numpy と `opencv-python` の wheel があるかで決まります。
 
 | OS | arm64 | x86_64 | 確認状況 |
 |---|---|---|---|
