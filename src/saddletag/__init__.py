@@ -925,16 +925,25 @@ def _dedupe(dets):
     return out
 
 
+_REACQUIRE_MAX_GAP = 32     # redetect_every=0: longest gap between searches for a lost tag
+
+
 class Tracker:
     """Video mode: once a tag is found, only a region around its last position is searched, so the
-    per-frame cost no longer depends on the image resolution. Falls back to a full-frame detection
-    when a tag is lost, when nothing is tracked, and every `redetect_every` frames (new tags)."""
+    per-frame cost no longer depends on the image resolution. A full-frame detection runs when a
+    tracked tag is lost, when nothing is tracked, and every `redetect_every` frames (this is what
+    picks up new tags). With `redetect_every=0` there is no periodic detection: new tags are not
+    searched for on purpose (one that happens to be in view during a search for a lost tag is
+    picked up too, but that is not guaranteed). A tag that was tracked and lost is looked for
+    again with full-frame detections 1, 2, 4, ... frames apart (at most 32 apart, for as long as
+    it stays lost), so it is picked up again after at most min(frames it was gone, 32) - 1 frames."""
 
     def __init__(self, work_size=640, margin=0.6, redetect_every=30, small_tags=None):
         self.work_size, self.margin, self.redetect_every = work_size, margin, redetect_every
         self.small_tags = small_tags          # used for full-frame detections only
         self.tracks, self.vel, self.n = [], {}, 0
         self.full_frames = 0
+        self._lost, self._gap, self._next = set(), 1, 0   # redetect_every=0: lost ids, backoff
 
     def _roi(self, gray, prev):
         c = prev.corners + self.vel.get(prev.id, 0.0)             # constant-velocity prediction
@@ -954,7 +963,8 @@ class Tracker:
 
     def update(self, gray):
         self.n += 1
-        out, full = [], (not self.tracks) or (self.redetect_every and self.n % self.redetect_every == 0)
+        search = bool(not self.redetect_every and self._lost and self.n >= self._next)
+        out, full = [], (not self.tracks) or bool(self.redetect_every and self.n % self.redetect_every == 0) or search
         if not full:
             for p in self.tracks:
                 d = self._roi(gray, p)
@@ -965,6 +975,15 @@ class Tracker:
         if full:
             self.full_frames += 1
             out = detect(gray, self.work_size, small_tags=self.small_tags)
+            if not self.redetect_every:
+                seen = {d.id for d in out}
+                gone = {p.id for p in self.tracks} - seen
+                self._lost = (self._lost - seen) | gone
+                if gone:
+                    self._gap = 1
+                elif search:
+                    self._gap = min(2 * self._gap, _REACQUIRE_MAX_GAP)
+                self._next = self.n + self._gap
         prev = {p.id: p for p in self.tracks}
         self.vel = {d.id: d.corners.mean(0) - prev[d.id].corners.mean(0) for d in out if d.id in prev}
         self.tracks = out
