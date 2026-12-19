@@ -11,8 +11,7 @@ cv2.setNumThreads(1)
 W, H, F = 1280, 720, 920.0
 K = np.array([[F, 0, W / 2 - 0.5], [0, F, H / 2 - 0.5], [0, 0, 1]])
 SIZE = 0.10
-_pos = [a for a in sys.argv[1:] if a.isdigit()]
-N = int(_pos[0]) if _pos else 60
+N = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 60   # only the first argument (a seed value is never taken for N)
 
 def _opt(name):
     for i, a in enumerate(sys.argv):
