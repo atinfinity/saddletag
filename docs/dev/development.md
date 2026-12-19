@@ -140,5 +140,5 @@ uv run --group docs zensical build --strict    # site/ に作る。壊れたリ�
 - ナビゲーションは `zensical.toml` の `nav` に手で書いています。文書を足したら `nav` にも足してください。
 - `docs/` の外（`src/`、`scripts/`、リポジトリ直下の README など）へのリンクは、サイトでは切れます。`https://github.com/atinfinity/saddletag/blob/main/...` の形で書いてください（GitHub 上でもサイトでも動きます）。
 - 見出しへのリンク（`#見出し`）は GitHub と同じ形のアンカーになるようにしています（`toc.slugify`）。
-- GitHub の注記（`> [!NOTE]` など）と ```` ```mermaid ```` のコードブロックは、サイトでも注記と図になります。
+- GitHub の注記（`> [!NOTE]` など）と ```` ```mermaid ```` のコードブロックは、サイトでも注記と図になります。数式（`$...$`、`$$...$$`）は MathJax で描きます（`docs/javascripts/mathjax.js`）。
 - `docs/display/index.html` は手を加えずにそのまま配信されます（<https://atinfinity.github.io/saddletag/display/>）。

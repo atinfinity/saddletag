@@ -13,6 +13,12 @@ edit_uri = "edit/main/docs/"
 docs_dir = "docs"
 copyright = "Apache License 2.0"
 
+# 数式（algorithm.md の $...$ と $$...$$）を MathJax で描く（https://zensical.org/docs/authoring/math/）
+extra_javascript = [
+  "javascripts/mathjax.js",
+  "https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js",
+]
+
 # トップは docs/README.md（Zensical は README.md を index.md と同じに扱う）。
 # GitHub で docs/ を開いたときの目次と同じ文書を、サイトのトップにする。
 nav = [
