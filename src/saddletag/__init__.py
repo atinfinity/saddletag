@@ -1066,6 +1066,32 @@ def _dedupe(dets):
 _REACQUIRE_MAX_GAP = 32     # redetect_every=0: longest gap between searches for a lost tag
 
 
+_VOTE_WINDOW = 5
+
+
+def _rot_angle(r1, r2):
+    R = cv2.Rodrigues(np.asarray(r1, float))[0] @ cv2.Rodrigues(np.asarray(r2, float))[0].T
+    return float(np.degrees(np.arccos(np.clip((np.trace(R) - 1) / 2, -1, 1))))
+
+
+def _vote_step(prev, hist, rvecs, rms):
+    """One frame of the two-branch vote (#65). `prev`: [rA, rB] of the previous frame (or None), `hist`: per
+    frame, log(rms of branch A / rms of branch B) for the last frames. `rvecs`, `rms`: the two solutions of
+    this frame. Each solution is tied to the branch it is nearer in rotation (the pairing with the smaller
+    sum wins); the branch with the smaller sum of log(rms) over the last 5 frames is chosen, a tie gives the
+    first solution. Returns (index of the chosen solution, new prev, new hist)."""
+    ia = 0
+    if prev is not None:
+        keep = _rot_angle(rvecs[0], prev[0]) + _rot_angle(rvecs[1], prev[1])
+        swap = _rot_angle(rvecs[0], prev[1]) + _rot_angle(rvecs[1], prev[0])
+        ia = 0 if keep <= swap else 1
+    d = float(np.log(max(rms[ia], 1e-6) / max(rms[1 - ia], 1e-6)))     # < 0: branch A fits better
+    hist = (list(hist) + [d])[-_VOTE_WINDOW:]
+    tot = sum(hist)
+    k = ia if tot < 0 else (1 - ia if tot > 0 else 0)
+    return k, [rvecs[ia], rvecs[1 - ia]], hist
+
+
 class Tracker:
     """Video mode: once a tag is found, only a region around its last position is searched, so the
     per-frame cost no longer depends on the image resolution. A full-frame detection runs when a
@@ -1078,10 +1104,20 @@ class Tracker:
     With `occluded=True`, a tracked tag that is not found in its region is looked for once more in
     the same crop with `detect(..., occluded=True)` before falling back to a full-frame detection
     (if the rescue succeeds, a finger over the frame no longer costs the track; if it fails, the tag is
-    lost as before and a full-frame detection follows; full-frame detections never use `occluded`)."""
+    lost as before and a full-frame detection follows; full-frame detections never use `occluded`).
 
-    def __init__(self, work_size=640, margin=0.6, redetect_every=30, small_tags=None, occluded=False):
+    With `K` and `size` (and optionally `dist`) the tracker also remembers, per ID, the two IPPE
+    solutions of the last frames, and `pose(d)` returns the one a vote over the last 5 frames
+    prefers (#65). The first frame of an ID gives the same pose as `d.pose(K, dist, size)`; an ID
+    that is missing from one `update()` loses its memory. `update()` returns the same detections
+    with or without `K`. The vote is right more often than IPPE's first solution on synthetic
+    video, not always: it can replace a correct first solution with a wrong one."""
+
+    def __init__(self, work_size=640, margin=0.6, redetect_every=30, small_tags=None, occluded=False,
+                 K=None, dist=None, size=None):
         self.occluded = occluded
+        self.K, self.dist, self.size = K, dist, size
+        self._mem, self._pose = {}, {}        # id -> (prev solutions, vote history); id -> (rvec, tvec)
         self.work_size, self.margin, self.redetect_every = work_size, margin, redetect_every
         self.small_tags = small_tags          # used for full-frame detections only
         self.tracks, self.vel, self.n = [], {}, 0
@@ -1133,5 +1169,32 @@ class Tracker:
         prev = {p.id: p for p in self.tracks}
         self.vel = {d.id: d.corners.mean(0) - prev[d.id].corners.mean(0) for d in out if d.id in prev}
         self.tracks = out
+        if self.K is not None and self.size is not None:
+            self._update_poses(out)
         return out
+
+    def _update_poses(self, out):
+        self._pose = {}
+        for d in out:
+            sols = d.poses(self.K, self.dist, self.size)
+            if len(sols) < 2:
+                self._mem.pop(d.id, None)
+                self._pose[d.id] = (sols[0][0], sols[0][1])
+                continue
+            prev, hist = self._mem.get(d.id, (None, []))
+            k, prev, hist = _vote_step(prev, hist, [s[0] for s in sols], [s[2] for s in sols])
+            self._mem[d.id] = (prev, hist)
+            self._pose[d.id] = (sols[k][0], sols[k][1])
+        for i in set(self._mem) - {d.id for d in out}:
+            del self._mem[i]
+
+    def pose(self, d):
+        """(rvec, tvec) of `d`, a detection returned by the last `update()`: the solution the vote over
+        the last 5 frames prefers. The first frame of an ID gives the same pose as `d.pose(K, dist, size)`.
+        Raises ValueError without `K` and `size`, or when `d` is not from the last `update()`."""
+        if self.K is None or self.size is None:
+            raise ValueError("Tracker.pose needs K and size")
+        if not any(d is p for p in self.tracks) or d.id not in self._pose:
+            raise ValueError("d is not a detection returned by the last update()")
+        return self._pose[d.id]
 
