@@ -1079,7 +1079,8 @@ def _vote_step(prev, hist, rvecs, rms):
     frame, log(rms of branch A / rms of branch B) for the last frames. `rvecs`, `rms`: the two solutions of
     this frame. Each solution is tied to the branch it is nearer in rotation (the pairing with the smaller
     sum wins); the branch with the smaller sum of log(rms) over the last 5 frames is chosen, a tie gives the
-    first solution. Returns (index of the chosen solution, new prev, new hist)."""
+    first solution. Without a previous frame (`prev` is None) the first solution is returned (its log ratio
+    is still put in `hist`). Returns (index of the chosen solution, new prev, new hist)."""
     ia = 0
     if prev is not None:
         keep = _rot_angle(rvecs[0], prev[0]) + _rot_angle(rvecs[1], prev[1])
@@ -1088,7 +1089,10 @@ def _vote_step(prev, hist, rvecs, rms):
     d = float(np.log(max(rms[ia], 1e-6) / max(rms[1 - ia], 1e-6)))     # < 0: branch A fits better
     hist = (list(hist) + [d])[-_VOTE_WINDOW:]
     tot = sum(hist)
-    k = ia if tot < 0 else (1 - ia if tot > 0 else 0)
+    if prev is None:
+        k = 0
+    else:
+        k = ia if tot < 0 else (1 - ia if tot > 0 else 0)
     return k, [rvecs[ia], rvecs[1 - ia]], hist
 
 
@@ -1108,8 +1112,8 @@ class Tracker:
 
     With `K` and `size` (and optionally `dist`) the tracker also remembers, per ID, the two IPPE
     solutions of the last frames, and `pose(d)` returns the one a vote over the last 5 frames
-    prefers (#65). The first frame of an ID gives the same pose as `d.pose(K, dist, size)`; an ID
-    that is missing from one `update()` loses its memory. `update()` returns the same detections
+    prefers (#65). The first frame of an ID (and any frame where the same ID is seen twice) gives
+    the first IPPE solution, the same pose as `d.pose(K, dist, size)`; an ID that is missing from one `update()` loses its memory. `update()` returns the same detections
     with or without `K`. The vote is right more often than IPPE's first solution on synthetic
     video, not always: it can replace a correct first solution with a wrong one."""
 
@@ -1117,7 +1121,7 @@ class Tracker:
                  K=None, dist=None, size=None):
         self.occluded = occluded
         self.K, self.dist, self.size = K, dist, size
-        self._mem, self._pose = {}, {}        # id -> (prev solutions, vote history); id -> (rvec, tvec)
+        self._mem, self._pose = {}, {}        # id -> (prev solutions, vote history); id(detection) -> (rvec, tvec)
         self.work_size, self.margin, self.redetect_every = work_size, margin, redetect_every
         self.small_tags = small_tags          # used for full-frame detections only
         self.tracks, self.vel, self.n = [], {}, 0
@@ -1175,26 +1179,30 @@ class Tracker:
 
     def _update_poses(self, out):
         self._pose = {}
+        count = {}
+        for d in out:
+            count[d.id] = count.get(d.id, 0) + 1
         for d in out:
             sols = d.poses(self.K, self.dist, self.size)
-            if len(sols) < 2:
+            if len(sols) < 2 or count[d.id] > 1:     # one solution, or the same ID twice in this frame: no memory
                 self._mem.pop(d.id, None)
-                self._pose[d.id] = (sols[0][0], sols[0][1])
+                self._pose[id(d)] = (sols[0][0], sols[0][1])
                 continue
             prev, hist = self._mem.get(d.id, (None, []))
             k, prev, hist = _vote_step(prev, hist, [s[0] for s in sols], [s[2] for s in sols])
             self._mem[d.id] = (prev, hist)
-            self._pose[d.id] = (sols[k][0], sols[k][1])
+            self._pose[id(d)] = (sols[k][0], sols[k][1])
         for i in set(self._mem) - {d.id for d in out}:
             del self._mem[i]
 
     def pose(self, d):
         """(rvec, tvec) of `d`, a detection returned by the last `update()`: the solution the vote over
-        the last 5 frames prefers. The first frame of an ID gives the same pose as `d.pose(K, dist, size)`.
+        the last 5 frames prefers. The first frame of an ID (no memory) gives the first IPPE solution, the same
+        pose as `d.pose(K, dist, size)`; so does an ID that appears twice in one frame, and its memory is dropped.
         Raises ValueError without `K` and `size`, or when `d` is not from the last `update()`."""
         if self.K is None or self.size is None:
             raise ValueError("Tracker.pose needs K and size")
-        if not any(d is p for p in self.tracks) or d.id not in self._pose:
+        if not any(d is p for p in self.tracks) or id(d) not in self._pose:
             raise ValueError("d is not a detection returned by the last update()")
-        return self._pose[d.id]
+        return self._pose[id(d)]
 

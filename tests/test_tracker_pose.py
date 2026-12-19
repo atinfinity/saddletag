@@ -88,7 +88,7 @@ def test_single_odd_frame_does_not_switch_branch():
     frames = [(True, 1.0, 2.0), (True, 1.0, 2.0), (True, 2.0, 1.0), (False, 1.0, 2.0), (True, 1.0, 2.0)]
     assert _run(frames) == ["A"] * 5
     # a per-frame choice by rms alone would have taken B in the 3rd frame
-    assert _run([(True, 2.0, 1.0)]) == ["B"]
+    assert _run([(True, 2.0, 1.0), (True, 2.0, 1.0)]) == ["A", "B"]
 
 
 def test_vote_switches_after_a_lasting_change_and_ties_take_the_first():
@@ -102,3 +102,48 @@ def test_vote_window_is_five_frames():
     frames = [(True, 1.0, 3.0)] * 3 + [(True, 3.0, 1.0)] * 4
     assert _run(frames)[4] == "A"        # last 5 frames: 3 for A, 2 for B
     assert _run(frames)[5] == "B"        # last 5: 2 for A, 3 for B (a window of 6 would tie, and take the first: A)
+
+
+def test_first_frame_is_the_first_solution_even_if_the_second_fits_better():
+    assert _run([(True, 2.0, 1.0)]) == ["A"]
+    assert _run([(False, 2.0, 1.0)]) == ["B"]       # B is index 0 here
+    k, prev, hist = _vote_step(None, [], [RA, RB], [2.0, 1.0])
+    assert k == 0 and len(hist) == 1 and hist[0] > 0     # it is still put in the history
+
+
+def test_single_solution_returns_it_and_drops_the_memory(monkeypatch):
+    img, _ = _image()
+    trk = st.Tracker(K=K, size=SIZE)
+    d, = trk.update(img)
+    trk.update(img)
+    assert d.id in trk._mem
+    two = st.Detection.poses
+
+    def one(self, *a):
+        return two(self, *a)[:1]
+    monkeypatch.setattr(st.Detection, "poses", one)
+    d, = trk.update(img)
+    assert trk._mem == {}
+    r, t = trk.pose(d)
+    r0, t0 = d.pose(K, None, SIZE)
+    assert np.array_equal(r, r0) and np.array_equal(t, t0)
+
+
+def test_two_tags_with_the_same_id_each_get_their_own_pose():
+    rng = np.random.default_rng(0)
+    cv2.setRNGSeed(0)
+    img = np.full((H, W), 120, np.uint8)
+    for ox in (-0.12, 0.12):
+        R, t = rd.pose_from(0.6, 20, 30, 10, offset=(ox, 0.0))
+        img = rd.render(st.module_matrix(5), SIZE, K, R, t, img, rng, noise=1.0)[0]
+    trk = st.Tracker(K=K, size=SIZE)
+    ds = trk.update(img)
+    assert [d.id for d in ds] == [5, 5]                       # both tags are kept
+    for frame in range(2):
+        for d in ds:
+            r, t = trk.pose(d)
+            r0, t0 = d.pose(K, None, SIZE)
+            assert np.array_equal(r, r0) and np.array_equal(t, t0)
+        assert trk._mem == {}                                 # no memory for an ID seen twice
+        ds = trk.update(img)
+    assert abs(trk.pose(ds[0])[1][0, 0] - trk.pose(ds[1])[1][0, 0]) > 0.1   # the two are different poses
