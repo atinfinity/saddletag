@@ -119,6 +119,8 @@ def keep(title, ii):
     text = title + " " + meta(em.get("Categories"))
     if EXCLUDE.search(text) or EXCLUDE_CS.search(text):
         return None
+    # Known gap: for some originals smaller than THUMB_W the reported thumb size is not the size of the
+    # file served, so a few files under MIN_SHORT got through (10 of the 613 used in #47). Kept as used.
     w, h = ii.get("thumbwidth") or ii["width"], ii.get("thumbheight") or ii["height"]
     if min(w, h) < MIN_SHORT:
         return None

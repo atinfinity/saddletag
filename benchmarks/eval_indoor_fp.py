@@ -4,7 +4,7 @@ The images are CC0 photographs from Wikimedia Commons, fetched by fetch_commons_
 repository). Every detection is a false positive. The views follow the natural-image test of
 eval_survey.py (`neg`): random rotation, scale and shift into 640x480, and the same view dimmed
 (x0.06, noise 2). Each photograph gives
-  full      : the whole photograph as fetched (1280 px wide), and full_dim
+  full      : the whole photograph as fetched (1280 px wide, or smaller if the original is), and full_dim
   warp0..3  : 4 random views, the scale chosen as in eval_survey.py for a 512 px image, and warpK_dim
 so N photographs give N + N whole and 4N + 4N warped views (613 photographs: 6130 views).
 
