@@ -27,6 +27,15 @@ LABEL_GAP = 1.0           # mm between the quiet zone and the label
 LABEL_MM = 2.5            # label font size [mm] (about 7 pt)
 FOOTER_MM = 12.0          # band at the bottom of the page for the note and the 50 mm scale bar
 SCALE_MM = 50.0           # length of the scale bar on each page
+CUT_W = 0.2               # width of a cutting line [mm]; it runs along the middle of the gap between cells
+
+# Helvetica advance widths (1/1000 em) of the characters used in labels; others count as 0.6 em
+_HELV = {" ": 278, "I": 278, "D": 722, "m": 833, ".": 278, **{str(k): 556 for k in range(10)}}
+
+
+def text_width(text, size):
+    """Approximate width [mm] of `text` in Helvetica at font size `size` [mm]."""
+    return sum(_HELV.get(ch, 600) for ch in text) * size / 1000.0
 
 
 def parse_ids(text):
@@ -103,9 +112,16 @@ def sheet_layout(ids, size_mm, quiet=1, paper="a4", landscape=False, margin=MARG
     s.cols = int(math.floor((aw + gap) / (s.cell_w + gap) + 1e-9))
     s.rows = int(math.floor((ah + gap) / (s.cell_h + gap) + 1e-9))
     if s.cols < 1 or s.rows < 1:
+        k = (M + 2 * s.quiet) / M                  # cell edge per mm of black border
+        biggest = math.floor(min(aw, ah - LABEL_GAP - LABEL_MM) / k * 10) / 10
+        hint = [f"--size-mm {biggest:g} or less" if biggest > 0 else "a smaller --margin-mm"]
+        if margin > 0 and s.cell_w <= w and s.cell_h <= h - FOOTER_MM:
+            hint.append(f"a smaller --margin-mm (now {margin:g})")
+        if s.cell_w <= h - 2 * margin and s.cell_h <= w - 2 * margin - FOOTER_MM:
+            hint.append("--landscape" if not landscape else "portrait (drop --landscape)")
         raise ValueError(f"a {size_mm:g} mm tag with its quiet zone and label ({s.cell_w:.1f} x {s.cell_h:.1f} mm) "
                          f"does not fit in the printable area {aw:.1f} x {ah:.1f} mm of {paper}"
-                         f"{' landscape' if landscape else ''}: use a smaller --size-mm, --margin-mm or --landscape")
+                         f"{' landscape' if landscape else ''}: try {' or '.join(hint)}")
     used_w = s.cols * s.cell_w + (s.cols - 1) * gap
     s.x0 = margin + (aw - used_w) / 2          # centred horizontally, top-aligned
     s.y0 = margin
@@ -137,12 +153,23 @@ def _runs(m):
     return out
 
 
+def label(s, tid):
+    """Label under a tag: 'ID 3   80 mm', shortened to 'ID 3' or '3' when it would run into the next column."""
+    room = s.cell_w - s.quiet * s.module          # the label starts at the black border, ends inside its cell
+    for t in (f"ID {tid}   {s.size_mm:g} mm", f"ID {tid}", f"{tid}"):
+        if text_width(t, LABEL_MM) <= room:
+            return t
+    return f"{tid}"
+
+
 def sheet_ops(s, cut_lines=False):
     """Drawing operations per page, in mm:
     ("fill", [(x, y, w, h), ...], gray)            one filled path (gray 0 = black, 1 = white)
     ("text", x, y_baseline, size, str, gray)
     ("line", x0, y0, x1, y1, width, gray, dash)    dash = 0 for a solid line
     """
+    if cut_lines and s.gap < CUT_W:
+        raise ValueError(f"cutting lines need a gap of at least {CUT_W:g} mm, or they would cover the quiet zone")
     u = s.module
     q = s.quiet * u
     out = []
@@ -152,7 +179,7 @@ def sheet_ops(s, cut_lines=False):
             rects = [(x + c * u, y + r * u, n * u, u) for r, c, n in _runs(module_matrix(tid))]
             ops.append(("fill", rects, 0.0))
             ops.append(("text", x, y + s.size_mm + q + LABEL_GAP + LABEL_MM * 0.75, LABEL_MM,
-                        f"ID {tid}   {s.size_mm:g} mm", 0.35))
+                        label(s, tid), 0.35))
             if cut_lines:
                 d = s.gap / 2
                 a, b = x - q - d, y - q - d
@@ -162,7 +189,7 @@ def sheet_ops(s, cut_lines=False):
                     seg = tuple(round(v, 6) for v in seg)
                     if seg not in cuts:
                         cuts.append(seg)
-        ops += [("line", *seg, 0.2, 0.55, 1.5) for seg in cuts]
+        ops += [("line", *seg, CUT_W, 0.55, 1.5) for seg in cuts]
         fy = s.page_h - s.margin - FOOTER_MM
         note = (f"SaddleTag   black border {s.size_mm:g} mm, quiet zone {s.quiet} module ({q:g} mm)   "
                 f"print at 100% (no scaling), then measure the black border   page {i + 1}/{len(s.pages)}")
@@ -303,9 +330,14 @@ def main(argv=None):
         if v is not None and not (v >= 0 and math.isfinite(v)):
             p.error(f"--{name.replace('_', '-')} must be >= 0")
 
+    if a.cut_lines and a.gap_mm is not None and a.gap_mm < CUT_W:
+        p.error(f"--cut-lines needs --gap-mm of at least {CUT_W:g} (the line runs in the gap, not in the quiet zone)")
+
     out = a.out
     ext = Path(out).suffix.lower()
     is_dir = out.endswith(("/", os.sep)) or Path(out).is_dir() or ext == ""
+    if is_dir and Path(out).exists() and not Path(out).is_dir():
+        p.error(f"{out} exists and is not a directory")
     kind = "dir" if is_dir else {".pdf": "pdf", ".svg": "svg", ".png": "png"}.get(ext)
     if kind is None:
         p.error(f"unknown output type {ext!r}: use .pdf, .svg, .png or a directory")
@@ -332,8 +364,11 @@ def main(argv=None):
                              MARGIN_MM if a.margin_mm is None else a.margin_mm, GAP_MM if a.gap_mm is None else a.gap_mm)
         except ValueError as e:
             p.error(str(e))
-        Path(out).parent.mkdir(parents=True, exist_ok=True)
-        Path(out).write_bytes(sheet_pdf(s, a.cut_lines))
+        try:
+            Path(out).parent.mkdir(parents=True, exist_ok=True)
+            Path(out).write_bytes(sheet_pdf(s, a.cut_lines))
+        except OSError as e:
+            p.error(f"cannot write {out}: {e.strerror or e}")
         print(f"wrote {out}: {len(ids)} tags on {len(s.pages)} page(s), {a.paper or 'a4'}"
               f"{' landscape' if a.landscape else ''}, {s.cols}x{s.rows} per page, black border {size:g} mm, "
               f"quiet zone {a.quiet} module ({a.quiet * size / M:g} mm)")
@@ -342,20 +377,25 @@ def main(argv=None):
     def write(tid, path):
         if png:
             if not cv2.imwrite(str(path), draw(tid, ppm, a.quiet)):
-                raise OSError(f"cannot write {path}")
+                raise OSError(f"OpenCV could not write {path}")
         else:
             Path(path).write_text(svg(tid, size, a.quiet))
 
+    try:
+        if kind == "dir":
+            d = Path(out)
+            d.mkdir(parents=True, exist_ok=True)
+            for tid in ids:
+                write(tid, d / (f"saddletag_id{tid:02d}.png" if png else f"saddletag_id{tid:02d}_{size:g}mm.svg"))
+        else:
+            Path(out).parent.mkdir(parents=True, exist_ok=True)
+            write(ids[0], out)
+    except OSError as e:
+        p.error(f"cannot write {out}: {e.strerror or e}")
     if kind == "dir":
-        d = Path(out)
-        d.mkdir(parents=True, exist_ok=True)
-        for tid in ids:
-            write(tid, d / (f"saddletag_id{tid:02d}.png" if png else f"saddletag_id{tid:02d}_{size:g}mm.svg"))
         what = f"{(M + 2 * a.quiet) * ppm} px PNG" if png else f"SVG, black border {size:g} mm"
-        print(f"wrote {len(ids)} file(s) to {d}/ ({what})")
+        print(f"wrote {len(ids)} file(s) to {out.rstrip('/' + os.sep)}/ ({what})")
     else:
-        Path(out).parent.mkdir(parents=True, exist_ok=True)
-        write(ids[0], out)
         what = f"{(M + 2 * a.quiet) * ppm} px" if png else f"black border {size:g} mm"
         print(f"wrote {out} (id {ids[0]}, {what}, quiet zone {a.quiet} module)")
     return 0

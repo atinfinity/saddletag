@@ -54,6 +54,10 @@ const TAGS=["0000000000010100101000101101000100110100001100101000101010100101010
 const M=10, $=i=>document.getElementById(i);
 const st={id:0,mm:80,fit:false,pxmm:96/25.4,rlen:100};
 try{Object.assign(st,JSON.parse(localStorage.getItem('saddletag-display')||'{}'))}catch(e){}
+{const d={id:0,mm:80,fit:false,pxmm:96/25.4,rlen:100},ok=(v,lo,hi)=>typeof v==='number'&&isFinite(v)&&v>=lo&&v<=hi;
+ if(!(Number.isInteger(st.id)&&st.id>=0&&st.id<TAGS.length))st.id=d.id;
+ if(!ok(st.mm,10,400))st.mm=d.mm;if(!ok(st.pxmm,0.5,50))st.pxmm=d.pxmm;if(![50,100,150,200].includes(st.rlen))st.rlen=d.rlen;
+ st.fit=st.fit===true}
 const save=()=>{try{localStorage.setItem('saddletag-display',JSON.stringify(st))}catch(e){}};
 $('tid').innerHTML=TAGS.map((_,i)=>`<option value="${i}">${i}</option>`).join('');
 const cv=$('cv'), cx=cv.getContext('2d');

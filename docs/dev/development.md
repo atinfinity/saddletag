@@ -33,7 +33,7 @@ uv run pytest tests/test_smoke.py          # 1 ファイル
 uv run pytest -k tracker                   # 名前で絞る
 ```
 
-`tests/` には、スモークテスト（`test_smoke.py`）、個々の問題の再発防止（ブレ、遮蔽、低コントラスト、姿勢の 2 解、追跡など）、レンズ（`test_lens.py`、`test_synth_distort.py`）、図と動画のスクリプトのテスト（`test_readme_figure.py`、`test_hard_cases_figure.py`、`test_fisheye_figure.py`、`test_readme_video.py`、`test_marker_figures.py`）、マーカーの生成とコマンドライン（`test_gen.py`）があります。`tests/data/` はテスト用の小さな画像です。
+`tests/` には、スモークテスト（`test_smoke.py`）、個々の問題の再発防止（ブレ、遮蔽、低コントラスト、姿勢の 2 解、追跡など）、レンズ（`test_lens.py`、`test_synth_distort.py`）、図と動画のスクリプトのテスト（`test_readme_figure.py`、`test_hard_cases_figure.py`、`test_fisheye_figure.py`、`test_readme_video.py`、`test_marker_figures.py`）、マーカーの生成とコマンドライン（`test_gen.py`。既知の弱点を `xfail(strict=True)` で残したテストを含む。直ったら失敗するので、そのときは印を外す）があります。`tests/data/` はテスト用の小さな画像です。
 
 ## リンター
 

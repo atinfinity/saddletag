@@ -127,6 +127,47 @@ def test_single_png(tmp_path):
     assert _ids(img) == [9]
 
 
+# ------------------------------------------------------------------ images as they come out of st.draw()
+
+KNOWN = "known weakness, see docs/user/markers.md"
+
+
+def _all_found(make):
+    return [i for i in range(32) if [d.id for d in st.detect(make(i))] != [i]] == []
+
+
+@pytest.mark.parametrize("ppm", [12, 40])
+def test_white_padding_is_enough(ppm):
+    """White around the tag (as on paper or a screen) is enough once the image edge is far from the tag."""
+    assert _all_found(lambda i: cv2.copyMakeBorder(st.draw(i, ppm, 1), 32, 32, 32, 32,
+                                                   cv2.BORDER_CONSTANT, value=255))
+
+
+@pytest.mark.xfail(strict=True, reason=KNOWN)
+@pytest.mark.parametrize("ppm", [12, 40])
+def test_bare_draw_quiet_1(ppm):
+    """st.draw() passed as is: the image edge right after the 1-module quiet zone (12 px: 0/32, 40 px: 9/32)."""
+    assert _all_found(lambda i: st.draw(i, ppm, 1))
+
+
+def _exact_small(i, ppm):
+    return cv2.copyMakeBorder(st.draw(i, ppm, 1), 32, 32, 32, 32, cv2.BORDER_CONSTANT, value=255)
+
+
+@pytest.mark.xfail(strict=True, reason=KNOWN)
+@pytest.mark.parametrize("ppm", [4, 5, 6])
+def test_exact_levels_small(ppm):
+    """Exact 0/255 without any blur at 6 px/module or less: 0/32 (a camera image always has some blur)."""
+    assert _all_found(lambda i: _exact_small(i, ppm))
+
+
+@pytest.mark.parametrize("ppm", [4, 5, 6])
+def test_small_with_blur_or_levels(ppm):
+    """The work-arounds of docs/user/markers.md: a slight blur, or black 30 / white 215 instead of 0 / 255."""
+    assert _all_found(lambda i: cv2.GaussianBlur(_exact_small(i, ppm), (0, 0), 0.7))
+    assert _all_found(lambda i: (_exact_small(i, ppm).astype(np.float32) * (185 / 255) + 30).astype(np.uint8))
+
+
 # ------------------------------------------------------------------ sheets
 
 @pytest.mark.parametrize("paper, landscape, w, h", [("a4", False, 210.0, 297.0), ("a4", True, 297.0, 210.0),
@@ -137,6 +178,7 @@ def test_sheet_pdf_dimensions(tmp_path, paper, landscape, w, h):
     assert main(args) == 0
     data = out.read_bytes()
     assert data.startswith(b"%PDF-1.4") and data.rstrip().endswith(b"%%EOF")
+    _check_xref(data)
     pages = _pdf_pages(data)
     s = gen.sheet_layout(list(range(10)), 80, 1, paper, landscape)
     assert len(pages) == len(s.pages) and sum(len(p) for p in s.pages) == 10
@@ -161,6 +203,46 @@ def test_sheet_pdf_dimensions(tmp_path, paper, landscape, w, h):
             seen.append(tid)
         assert any("black border 80 mm" in t[3] for t in texts)
     assert seen == list(range(10))
+
+
+def _check_xref(data):
+    """startxref points at the xref table, every entry at its "k 0 obj", and /Length matches each stream."""
+    xref = int(re.search(rb"startxref\n(\d+)\n%%EOF", data).group(1))
+    assert data[xref:xref + 5] == b"xref\n"
+    n = int(re.match(rb"xref\n0 (\d+)\n", data[xref:]).group(1))
+    entries = re.findall(rb"(\d{10}) (\d{5}) ([nf]) ?\n", data[xref:])[:n]
+    assert len(entries) == n and entries[0][2] == b"f"
+    for k, (off, _, kind) in enumerate(entries[1:], 1):
+        assert kind == b"n" and data[int(off):].startswith(b"%d 0 obj" % k)
+    assert re.search(rb"/Size %d\b" % n, data[xref:])
+    streams = re.findall(rb"/Length (\d+) >>\nstream\n(.*?)\nendstream", data, re.S)
+    assert streams and all(int(length) == len(body) for length, body in streams)
+
+
+def test_sheet_labels_fit():
+    """Labels never run into the next column: shortened for small tags."""
+    for size in (8, 10, 12, 15, 20, 50):
+        s = gen.sheet_layout(list(range(20, 32)), size, gap=0)
+        for tid, _, _ in s.pages[0]:
+            assert gen.text_width(gen.label(s, tid), gen.LABEL_MM) <= s.cell_w - s.module + 1e-9
+    assert gen.label(gen.sheet_layout([31], 10), 31) == "ID 31"
+    assert gen.label(gen.sheet_layout([31], 80), 31) == "ID 31   80 mm"
+
+
+def test_cut_lines_stay_out_of_the_quiet_zone():
+    s = gen.sheet_layout([0, 1], 50, gap=0)
+    with pytest.raises(ValueError, match="gap"):
+        gen.sheet_ops(s, cut_lines=True)
+    s = gen.sheet_layout([0, 1], 50, gap=gen.CUT_W)
+    q = s.module
+    lines = [o for o in gen.sheet_ops(s, cut_lines=True)[0] if o[0] == "line" and o[7]]
+    for tid, x, y in s.pages[0]:
+        x0, y0, x1, y1 = x - q, y - q, x + s.size_mm + q, y + s.size_mm + q      # quiet zone, outer edge
+        for _, a, b, c, d, w, _, _ in lines:
+            if a == c:      # vertical: its half width must stay outside [x0, x1] where it overlaps in y
+                assert a + w / 2 <= x0 + 1e-9 or a - w / 2 >= x1 - 1e-9 or max(b, d) <= y0 or min(b, d) >= y1
+            else:
+                assert b + w / 2 <= y0 + 1e-9 or b - w / 2 >= y1 - 1e-9 or max(a, c) <= x0 or min(a, c) >= x1
 
 
 def test_sheet_pagination():
@@ -212,6 +294,7 @@ def test_render_sheet_decodes():
     ["1", "--px-per-module", "10", "-o", "x.svg"], ["1", "--paper", "a4", "-o", "x.svg"],
     ["1", "--cut-lines", "-o", "d/"], ["1", "--paper", "a3", "-o", "x.pdf"], ["1", "-o", "x.jpg"],
     ["1", "--margin-mm", "-1", "-o", "x.pdf"], ["1"],
+    ["0-3", "--cut-lines", "--gap-mm", "0.1", "-o", "x.pdf"],
 ])
 def test_cli_rejects(tmp_path, monkeypatch, args):
     monkeypatch.chdir(tmp_path)
@@ -219,6 +302,18 @@ def test_cli_rejects(tmp_path, monkeypatch, args):
         main(["gen"] + args)
     assert e.value.code == 2
     assert not any(tmp_path.iterdir())                       # nothing written
+
+
+def test_cli_output_errors(tmp_path, capsys):
+    """An existing file used as a directory, or a place that cannot be written: a message, exit code 2."""
+    f = tmp_path / "notadir"
+    f.write_text("x")
+    for out in (str(f), str(f) + "/", str(f / "x.pdf"), str(f / "x.svg")):
+        with pytest.raises(SystemExit) as e:
+            main(["gen", "1", "-o", out])
+        assert e.value.code == 2
+    assert f.read_text() == "x"
+    assert "Traceback" not in capsys.readouterr().err
 
 
 def test_detect_cli_unchanged(tmp_path, capsys):
