@@ -12,7 +12,7 @@ SaddleTag の設計は次の 5 点です（`README.md`、`src/saddletag/__init__
 1. 10×10 モジュールの正方形。外周 1 モジュールが黒枠。
 2. 内側の 4×4 ブロックはそれぞれ 2×2 の小さなチェッカーで、**その極性（どちらの対角が白か）が 1 ビット**。どのビットの中心もサドル点（X コーナー）になる。
 3. 復号は対角の差分 `(TL+BR) - (TR+BL)` で行い、しきい値が要らない。辞書は 32 ID、回転を含む最小ハミング距離 5。
-4. 各ビットの中心（サドル点）をサブピクセル精緻化し、特徴点にする。
+4. サドル点をサブピクセル精緻化し、姿勢推定の特徴点にする。サドル点は各ビットの中心の 16 点に、隣り合うブロックの境目にできる点を加えた 24〜36 点（ID による。`_SADDLES`）。姿勢推定（`pose()`）はこのサドル点だけを使い、外枠の 4 隅は使わない。
 5. 模様全体を画像に合わせ込む（ぼけ・小さいタグ向け）。
 
 「確認」欄は、何を読んだかを表します。
@@ -21,6 +21,9 @@ SaddleTag の設計は次の 5 点です（`README.md`、`src/saddletag/__init__
 - **一部**: 序論・関連研究・手法の節など、一部だけ読んだ。
 - **要旨**: 要旨、書誌データベース、検索結果の抜粋だけ。設計の細部は未確認。
 - **孫引き**: 他の文献の説明を通してだけ知っている。
+- **未確認**: 書誌（題・著者・会場）以外は読めていない。
+
+要約ツール経由で読んだものは、全文を通していても「一部」としています。
 
 ## 一覧
 
@@ -28,9 +31,9 @@ SaddleTag の設計は次の 5 点です（`README.md`、`src/saddletag/__init__
 
 | 手法 | 種類 | ビットの表し方 | 特徴点 | ID・符号 | 誤り訂正 | 確認 |
 |---|---|---|---|---|---|---|
-| SaddleTag | 孤立タグ | 2×2 チェッカーの極性 | 各ビットのサドル点 16 個と外枠の 4 隅 | 32 ID | あり（最小距離 5） | — |
-| Mantis Vision の特許 | 符号化構造光 | 極大・極小の点のまわりの 4 個の「サドル」点の白黒 | 極大・極小の点 | 32 種類の文字を De Bruijn 系列で並べた位置の符号 | 記述を見つけていない | 本文（図は未確認） |
-| Xu ほか | 符号化構造光 | チェッカーの角の向き（4 通り） | チェッカーの角 | GF(4) の擬似乱数系列による位置の符号 | 記述を見つけていない | 要旨と特許の本文 |
+| SaddleTag | 孤立タグ | 2×2 チェッカーの極性 | サドル点 24〜36 点（各ビットの中心の 16 点を含む） | 32 ID | あり（最小距離 5） | — |
+| Mantis Vision の特許 | 符号化構造光 | 極大・極小の点のまわりの 4 個の「サドル」点の白黒 | 極大・極小の点 | 32 種類の文字を De Bruijn 系列で並べた位置の符号 | 記述を見つけていない | 本文 |
+| Xu ほか | 符号化構造光 | チェッカーの角の向き（4 通り） | チェッカーの角 | GF(4) の擬似乱数系列による位置の符号 | 記述を見つけていない | 要旨 |
 
 ### サドル点を特徴点に使うが、ビットは別の要素にあるもの
 
@@ -62,6 +65,8 @@ SaddleTag の設計は次の 5 点です（`README.md`、`src/saddletag/__init__
 | Pi-Tag | 辺上のドットの間隔（複比） | ドットの中心 | 要旨 |
 | CCTag | 同心の輪 | 円の中心 | 要旨 |
 | X-Tag | 中央領域のまわりの黒い円 | 円 | 要旨 |
+| CyberCode | 未確認 | 未確認 | 未確認 |
+| Fourier tag | 未確認 | 未確認 | 孫引き |
 
 ## 最も近い先例
 
@@ -69,7 +74,7 @@ SaddleTag の設計は次の 5 点です（`README.md`、`src/saddletag/__init__
 
 #### Mantis Vision の特許（US 8090194 B2、優先日 2006-11-21）
 
-- 出典: "3D geometric modeling and motion capture using both single and dual imaging." 発明者 Eyal Gordon, Gur Arie Bittan。https://patents.google.com/patent/US8090194B2/en 。確認: 本文（明細書の文章。図は見ていない）。
+- 出典: "3D geometric modeling and motion capture using both single and dual imaging." 発明者 Eyal Gordon, Gur Arie Bittan。https://patents.google.com/patent/US8090194B2/en 。確認: 本文（明細書の文章。図と請求項は見ていない）。
 - 投影パターンの各「特徴」は、中心の点（極大＝白か極小＝黒）と、まわりの 4 個の「サドル」点（それぞれ白か黒）の計 5 点からなり、32 種類の文字になる。明細書では、サドル点は「最大でも最小でもない明るさで、白は最大に近く、黒は最小に近い」と説明されている。
 - 特徴の位置は極大・極小の点（キャリア）で決め、「残るのはサドル点を識別して特徴の種類を決めること」とある。
 - 文字は De Bruijn 系列から作った 2 値の行列を菱形のタイルに写し、平滑化と 2 値化で白黒の模様にする。
@@ -83,7 +88,7 @@ SaddleTag の設計は次の 5 点です（`README.md`、`src/saddletag/__init__
 
 #### Xu, Xi, Zhang, Shi（ICRA 2010）
 
-- 出典: "Real-time 3D shape measurement system based on single structure light pattern." ICRA 2010, pp. 121–126, doi:10.1109/ROBOT.2010.5509168。同じ著者らの雑誌版は Optics & Laser Technology 43(1), 2011, doi:10.1016/j.optlastec.2010.04.008。書誌は Crossref で確認した。確認: **要旨**（IEEE の要旨の文言を検索結果の抜粋で読んだ。本文は取得できなかった）。
+- 出典: "Real-time 3D shape measurement system based on single structure light pattern." ICRA 2010, pp. 121–126, doi:10.1109/ROBOT.2010.5509168。同じ著者らの雑誌版は Optics & Laser Technology 43(1), 2011, doi:10.1016/j.optlastec.2010.04.008。書誌は Crossref で確認した。確認: 要旨（IEEE の要旨の文言を検索結果の抜粋で読んだ。本文は取得できなかった）。
 - 要旨によれば、チェッカーの角を基本要素にし（位置が精度よく求まるため）、角の向きで基本要素を符号化する。
 - 同じ発明者の特許 WO 2012/125706 A2（Michigan State University、優先日 2011-03-15、https://patents.google.com/patent/WO2012125706A2/en ）では、記号の主軸とエピポーラ線の角度（4 通り）を GF(4) の符号とし、長さ 63 の擬似乱数系列で並べる。記号の位置は、高コントラストのチェッカーの角を Harris 法で局所的に求めて決める。確認: 本文（明細書の文章。角度の数値は抽出テキストで崩れていた）。
 - **似ている点**: チェッカーの角を特徴点にし、その角に符号を載せる。
@@ -110,7 +115,7 @@ SaddleTag の設計は次の 5 点です（`README.md`、`src/saddletag/__init__
 
 #### PuzzleBoard（Stelldinger, Schönherr, Biermann, GCPR 2024）
 
-- 出典: arXiv:2409.20127 https://arxiv.org/abs/2409.20127 （arXiv の注記に GCPR 2024 とある）。確認: 一部（HTML 版を要約ツール経由で読んだ。細部の数値は原文での再確認が望ましい）。
+- 出典: arXiv:2409.20127 https://arxiv.org/abs/2409.20127 （arXiv の注記に GCPR 2024 とある）。確認: 一部（HTML 版を要約ツール経由で読んだ。細部の数値は原文での再確認が必要）。
 - 普通のチェッカーボードの**辺の中央**に小さい円を置き、円の有無でビットを表す。3×3 の部分から 18 ビットで位置が決まる。ビットは辺の中点と両端の角の濃淡を比べて読む。要旨には誤り訂正を含むとある。
 - 角は Hessian ベースのサドルフィルタで検出し、グレー値の重心でサブピクセル化する。
 - 低解像度に強い（辺 5 px で誤りなく復号）。ChArUco で 7×7 の ArUco マーカーを確実に復号するには、通常はチェッカーの辺が 25 px 以上要ると述べている。
@@ -162,15 +167,16 @@ SaddleTag の設計は次の 5 点です（`README.md`、`src/saddletag/__init__
 - **LFTag**（Wang, arXiv:2006.00842）。確認: 要旨。黒い領域の小さな位置のずれでデータを表す。
 - **AstraTag**（Thakur, Vrba, Saska, arXiv:2606.27566, 2026）。確認: 一部（HTML 版）。Spidron 模様の 48 個の三角セルの白黒がビット。姿勢は外枠の 4 隅。GRS 符号を名乗るが、論文の時点ではハミング距離での照合。
 - **ChromaTag**（DeGol, Bretl, Hoiem, ICCV 2017）。確認: 一部。補色の対で候補を早く落とす。ビットは AprilTag 型。
-- **RUNE-Tag**（Bergamasco ほか, CVPR 2011 / TPAMI 2016）、**Pi-Tag**（Bergamasco, Albarelli, Torsello, MVA 2013, doi:10.1007/s00138-012-0469-6）、**CCTag**（Calvet ほか, CVPR 2016, doi:10.1109/CVPR.2016.67）、**X-Tag**（Birdal, Dobryden, Ilic, 3DV 2016）。確認: 一部または要旨。いずれも円・ドットが基本要素で、交点は使わない。
+- **RUNE-Tag**（Bergamasco ほか, CVPR 2011 / TPAMI 2016）、**Pi-Tag**（Bergamasco, Albarelli, Torsello, MVA 2013, doi:10.1007/s00138-012-0469-6）、**CCTag**（Calvet ほか, CVPR 2016, doi:10.1109/CVPR.2016.67）、**X-Tag**（Birdal, Dobryden, Ilic, 3DV 2016）。確認: RUNE-Tag は一部、Pi-Tag・CCTag・X-Tag は要旨。いずれも円・ドットが基本要素で、交点は使わない。
 - **自己識別パターン**: Fiala & Shu（Machine Vision and Applications 19, 2008, doi:10.1007/s00138-007-0093-z）は ARTag を並べた板で、校正点は各マーカーの角。Yu & Peng (2006) はチェッカーに二重三角形を足す。どちらも CALTag 論文の説明による孫引き。
+- **CyberCode**（Rekimoto, Ayatsuka, DARE 2000, doi:10.1145/354666.354667。書誌は Crossref で確認）と **Fourier tag**（TopoTag の関連研究で名前だけ見た。書誌は未確認）。初期の視覚タグとして挙がっていたため一覧に入れたが、どちらも設計を読めておらず、ビットの表し方や特徴点は未確認。確認: CyberCode は未確認、Fourier tag は孫引き。
 
 ### チェッカーボードの角検出（ID を持たないもの）
 
 - Geiger ほか, ICRA 2012（libcbdetect）。確認: 本文（角検出と精緻化の節）。2 本のエッジの向きを持つ角のプロトタイプで角を検出し、勾配に直交する条件でサブピクセル化する。SaddleTag のサドル点の精緻化に近い発想だが、符号化とは無関係。
 - Duda & Frese, BMVC 2018。確認: 要旨。局所 Radon 変換で角を検出する。
 - Bennett & Lasenby, "ChESS", CVIU 118 (2014), arXiv:1301.5491。確認: 要旨。
-- OCamCalib（Scaramuzza ほか, IROS 2006）。確認: 未確認に近い。
+- OCamCalib（Scaramuzza ほか, IROS 2006）。確認: 未確認。
 
 ### 特許（サドル点や交点に触れるもの）
 
@@ -180,11 +186,11 @@ SaddleTag の設計は次の 5 点です（`README.md`、`src/saddletag/__init__
 - Intuitive Surgical, WO 2010/078009 A1（優先日 2008-12-31）。手術器具のマーカー。ID は点の有無（6 ビットの ID と 7 ビットの検査）。角を位置決めに使い、「角はサドル点を含みうる」とある。確認: 一部。
 - Waymo, US 10432912 B2（優先日 2017-09-29）。校正ターゲット。ID は環状のバーコード。マーカーの中心の十字は暗 2・明 2 の領域の交わり。確認: 一部。
 - Cognex, US 9946947 B2（優先日 2012-10-31）。画像からサドル点状の構造を探して 2D コード（主に DotCode）の格子を求める。データは格子点の濃淡を読むもので、サドル点の極性からは読まない。確認: 一部。
-- NVIDIA, US 11113819 と US 12322114（1 回目の調査で検索に出たもの）。確認: 要旨。
+- NVIDIA, US 11113819 B2 と US 12322114 B2（題名 "Graphical fiducial marker identification ..."）。画像から角の候補点を検出し、AprilTag・ARTag などのマーカーを識別する方法。Google Patents の本文テキスト（明細書と請求項）に "saddle" と "checker" の語は出てこない（語の検索だけで、通読はしていない）。サドル点に触れていないと見られるが、図は見ていない。確認: 一部。
 
 ## FMAC 論文が比較しているもの
 
-- Guillaume J. Laurent, Patrick Sandoz, "FMAC: a Fair Fiducial Marker Accuracy Comparison Software", arXiv:2601.07723 [cs.CV], 2026。https://arxiv.org/abs/2601.07723 。確認: 本文（HTML 版を要約ツール経由で）。
+- Guillaume J. Laurent, Patrick Sandoz, "FMAC: a Fair Fiducial Marker Accuracy Comparison Software", arXiv:2601.07723 [cs.CV], 2026。https://arxiv.org/abs/2601.07723 。確認: 一部（HTML 版を要約ツール経由で読んだ）。
 - 比較対象は ArUco（OpenCV 4.13.0）、AprilTag（3.4.5）、STag、TopoTag の 4 つ。ChArUco や CALTag など、チェッカーボード・サドル点系のマーカーは比較に入っていない。
 - SaddleTag の比較対象（ArUco、AprilTag 3）は、このうち 2 つにあたる。STag と TopoTag は SaddleTag の評価に入っていない。
 - `benchmarks/eval_survey.py fmac` の「FMAC 方式」の評価は、この論文の再現ではない。カメラパラメータと 6 自由度の走査だけを踏襲し、レイトレーシング・ピンぼけ・回折は再現していない。
@@ -194,7 +200,7 @@ SaddleTag の設計は次の 5 点です（`README.md`、`src/saddletag/__init__
 いずれも本文は読めていません。書誌と要旨は Semantic Scholar と Crossref で確認しました。
 
 - Jurado-Rodríguez, Muñoz-Salinas, Garrido-Jurado, Medina-Carnicer, "Planar fiducial markers: a comparative study", Virtual Reality 27(3), 1733–1749 (2023), doi:10.1007/s10055-023-00772-5。確認: 要旨。主要なマーカーを、感度・特異度・精度・計算量・遮蔽で比べ、用途ごとの推奨を示すとのこと。コルドバ大学のリポジトリに公開版があるが、取得できなかった。
-- Kalaitzakis ほか, "Fiducial Markers for Pose Estimation", J. Intell. Robot. Syst. 101 (2021), doi:10.1007/s10846-020-01307-9。確認: 書誌のみ（要旨は書誌データベースで非公開）。1 回目の検索結果の抜粋では、ARTag、AprilTag、ArUco、STag の 4 つを比べている。
+- Kalaitzakis ほか, "Fiducial Markers for Pose Estimation", J. Intell. Robot. Syst. 101 (2021), doi:10.1007/s10846-020-01307-9。確認: 未確認（書誌のみ。要旨は書誌データベースで非公開）。1 回目の検索結果の抜粋では、ARTag、AprilTag、ArUco、STag の 4 つを比べている。
 - Ribeiro Neto, Meiguins, Araújo, dos Santos, "Artificial Markers: A Comprehensive Systematic Review and Design Framework", ACM Computing Surveys 58(9) (2026), doi:10.1145/3793661。確認: 要旨。88 本の論文をスノーボール法で集め、形態とアルゴリズムの分類と設計指針を示す。分類のどこに SaddleTag 型が入るかは未確認。
 
 ## まとめ
@@ -227,7 +233,7 @@ SaddleTag の設計は次の 5 点です（`README.md`、`src/saddletag/__init__
 
 - サーベイ 3 件（Jurado-Rodríguez ほか 2023、Kalaitzakis ほか 2021、Ribeiro Neto ほか 2026）の本文。要旨と書誌しか読めていない。
 - Mantis Vision の特許（US 8090194 B2）の図と請求項。サドルの「白・黒」が SaddleTag の極性（どちらの対角が白か）と同じものか。同じファミリーとみられる特許（US 8538166、9367952、10140753、10902668）の内容。
-- 本文を読めていない一次資料: Xu ほか（ICRA 2010、OL&T 2011）、Uniform Marker Fields（ISMAR 2012）、Five Shades of Grey（CVPR 2013）、X-Tag、Fiala & Shu、Yu & Peng、Duda & Frese、ChESS、OCamCalib、AprilTag（初版・2）、CyberCode、Fourier tag。
+- 本文を読めていない一次資料: Xu ほか（ICRA 2010、OL&T 2011）、Uniform Marker Fields（ISMAR 2012）、Five Shades of Grey（CVPR 2013）、X-Tag、Fiala & Shu、Yu & Peng、Duda & Frese、ChESS、OCamCalib、AprilTag（初版・2）、CyberCode、Fourier tag（書誌も未確認）。
 - PuzzleBoard と FMAC の数値（要約ツール経由で読んだため、原文での再確認が必要）。
 - Deltille / DelTag と Fractal Markers の ID 数と誤り訂正。
 - TopoTag のコードの配布条件。
