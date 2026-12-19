@@ -19,15 +19,17 @@ import synth_common as C
 RESULTS = Path(__file__).resolve().parent / "results"
 LENGTHS = (8, 12, 16, 24)
 DIST = 0.75
+ALL = [(k, L) for k in sh.KINDS for L in LENGTHS]
 
 
-def run(n, seeds, out_path):
+def run(n, seeds, out_path, kinds=sh.KINDS, lengths=LENGTHS):
     cv2.setNumThreads(1)
-    conds = [(k, L) for k in sh.KINDS for L in LENGTHS]
+    conds = [(k, L) for k in kinds for L in lengths]
     frames = {c: [] for c in conds}
     for seed in seeds:
         bg = rd.background(B.W, B.H, np.random.default_rng(seed))
-        for ci, (kind, L) in enumerate(conds):
+        for kind, L in conds:
+            ci = ALL.index((kind, L))      # 絞り込んでも乱数が全条件実行時と同じになるように
             C.wait_for_file_gone()
             cv2.setRNGSeed(1000 * seed + ci)
             for i in range(n):
@@ -70,9 +72,12 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=60)
     ap.add_argument("--seeds", default="1,2,3,4")
+    ap.add_argument("--kinds", default=",".join(sh.KINDS), help="軌跡の種類(カンマ区切り)")
+    ap.add_argument("--lengths", default=",".join(map(str, LENGTHS)), help="経路長 px(カンマ区切り)")
     ap.add_argument("--out", default=str(RESULTS / "results_shake.json"))
     a = ap.parse_args()
-    run(a.n, [int(s) for s in a.seeds.split(",")], a.out)
+    run(a.n, [int(s) for s in a.seeds.split(",")], a.out,
+        a.kinds.split(","), [int(x) for x in a.lengths.split(",")])
     sys.stdout.flush()
     import os
     os._exit(0)      # pupil_apriltags aborts in its destructor at interpreter exit; results are already saved

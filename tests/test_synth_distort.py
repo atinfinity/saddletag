@@ -49,6 +49,25 @@ def test_fisheye_roundtrip():
         assert dist is None and pts.shape == uv.shape
 
 
+def test_fisheye_is_equidistant_and_undistort_is_pinhole():
+    """絶対値の確認: r_d = f·θ(既知の θ)、pose_inputs の点は K·(x/z) のピンホール投影。"""
+    f = 400.0
+    cx, cy = 639.5, 359.5
+    m = sd.Fisheye(np.array([[f, 0, cx], [0, f, cy], [0, 0, 1]]))
+    for th_deg in (10, 30, 60, 80):
+        th = np.deg2rad(th_deg)
+        for az in (0.0, 1.0, 2.5):
+            P = np.array([[np.sin(th) * np.cos(az), np.sin(th) * np.sin(az), np.cos(th)]]) * 2.0
+            uv = m.project(P)[0]
+            assert abs(np.hypot(*(uv - [cx, cy])) - f * th) < 1e-9          # r_d = f·θ
+            assert abs(np.arctan2(uv[1] - cy, uv[0] - cx) - az) < 1e-9        # 方位は保たれる
+            pts, _ = m.pose_inputs(uv[None])
+            pin = np.array([f * P[0, 0] / P[0, 2] + cx, f * P[0, 1] / P[0, 2] + cy])
+            assert np.abs(pts[0] - pin).max() < 1e-3                          # K·(x/z)
+    # θ=85° 以上は背景(NaN)
+    assert np.isnan(m.project(np.array([[np.sin(np.deg2rad(86)), 0.0, np.cos(np.deg2rad(86))]]))).all()
+
+
 def test_truth_points_land_on_rendered_corners():
     """歪みつきの真値の点が、描かれたタグの隅(黒枠の外周)に 0.5 px 以内で乗る。"""
     bg = np.full((H, W), 120, np.uint8)

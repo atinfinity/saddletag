@@ -63,3 +63,18 @@ def test_line_matches_old_kernel():
         psf, _ = sh.make_psf("line", motion, rng, angle=a)
         new = sh.apply_psf(img, psf)
         assert np.abs(new.astype(int) - old.astype(int)).mean() <= 1.0
+
+
+def test_ramp_density_is_1_to_4():
+    """ramp は端から端へ滞在密度が 1:4 に線形変化する(速度は 4:1)。"""
+    pts, _ = sh.trajectory("ramp", 24.0, np.random.default_rng(7), angle=0.0)
+    x = pts[:, 0] - pts[0, 0]
+    assert abs(abs(x[-1]) - 24.0) < 0.1
+    x = np.abs(x)
+    # 密度 ∝ 1 + 3 s/L なので、両端 10% の区間の点数比は (1+3*0.95)/(1+3*0.05)=3.35
+    first = np.sum(x < 2.4)
+    last = np.sum(x > 21.6)
+    assert 3.2 < last / first < 3.5
+    # 端の速度比 4:1(点列は時間一様なので、隣の点の間隔の比)
+    d = np.diff(x)
+    assert 3.8 < d[0] / d[-1] < 4.2
