@@ -8,7 +8,7 @@ SaddleTag のドキュメントの目次です。概要は [リポジトリの R
 |---|---|
 | [はじめに](user/getting-started.md) | インストール、タグの印刷、1 枚の画像での検出、姿勢推定、動画での追跡 |
 | [マーカーの作り方](user/markers.md) | マーカーの各部分、作り方（コマンドラインの `saddletag gen`、Python）、大きさの選び方、印刷と画面表示の注意、タブレット用の表示ページ |
-| [使い方](user/usage.md) | API（`detect` の引数、戻り値、`Tracker`、レンズモデル、調整用の定数）、コマンドライン |
+| [使い方](user/usage.md) | 入力の前提（歪みの補正）、API（`detect` の引数、戻り値、`Tracker`、レンズモデル、調整用の定数）、コマンドライン |
 | [評価](user/evaluation.md) | 合成画像での評価（AprilTag 3、ArUco との比較）、難しい条件と魚眼カメラでの検出例、自然画像での誤検出 |
 | [既知の弱点](user/limitations.md) | 苦手な条件と、その測定 |
 
@@ -23,7 +23,7 @@ SaddleTag のドキュメントの目次です。概要は [リポジトリの R
 
 ## 図と印刷用ファイル
 
-`docs/` 直下に置いています。
+次の表のファイルは `docs/` 直下に、文書の説明図は `docs/img/` に置いています。
 
 | ファイル | 内容 |
 |---|---|
@@ -33,3 +33,4 @@ SaddleTag のドキュメントの目次です。概要は [リポジトリの R
 | [saddletag_fisheye.png](saddletag_fisheye.png) | 魚眼カメラでの検出例（評価） |
 | [saddletag_samples.png](saddletag_samples.png) | マーカーの例（アルゴリズム） |
 | [saddletag_id0_100mm.svg](saddletag_id0_100mm.svg) | 印刷用 SVG（ID 0、黒枠の外側 100 mm） |
+| [img/](img/) | 文書の説明図 12 枚（アルゴリズム、使い方、はじめに、既知の弱点）。すべて合成画像で、`scripts/make_doc_figures.py` で作り直せる |

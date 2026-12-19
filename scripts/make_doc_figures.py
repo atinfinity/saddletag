@@ -1,0 +1,1007 @@
+"""Render the explanatory figures of docs/dev/algorithm.md, docs/user/usage.md, docs/user/getting-started.md and
+docs/user/limitations.md into docs/img/.
+
+    uv run python scripts/make_doc_figures.py [--out docs/img] [--only algo_marker_structure decode ...] [--n 20]
+
+Figures of intermediate or final results call the detector itself (saddletag.detect, _measure, _Model,
+_blurdec_tables, lens.view / render_view / to_image, the same formulas as Tracker._roi); structure figures are drawn
+with OpenCV from module_matrix / saddle_points. All images are synthetic (saddletag.render and
+benchmarks/synth_distort.py); nothing here has been checked with a real camera.
+Examples of failures are not picked: every condition uses a fixed base seed and N consecutive sub-seeds, the FIRST
+image is drawn, and the count over all N images is written on the tile.
+Colours follow the other figures: green = tag frame, magenta = saddle points, red / green / blue = x / y / z.
+"""
+import argparse
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(ROOT / "benchmarks"))
+import make_fisheye_figure as fish  # noqa: E402
+import make_hard_cases_figure as hard  # noqa: E402
+import make_readme_figure as base  # noqa: E402
+
+import saddletag as st  # noqa: E402
+from saddletag import lens as sl  # noqa: E402
+from saddletag import render as rd  # noqa: E402
+
+W, H, F, K, SIZE = base.W, base.H, base.F, base.K, base.SIZE
+SH = base.SH
+GREEN, MAGENTA, WHITE, BLACK = base.GREEN, base.MAGENTA, base.WHITE, base.BLACK
+RED, GREEN_AX, BLUE = base.RED, base.GREEN_AX, base.BLUE
+CYAN, YELLOW, ORANGE, GRAY = (255, 200, 0), (0, 220, 255), (0, 140, 255), (150, 150, 150)
+DARK = (40, 40, 40)
+FONT = cv2.FONT_HERSHEY_SIMPLEX
+QUANT = base.QUANT
+N = 20                 # images per condition in the statistics of the failure figure
+
+
+# ------------------------------------------------------------------ drawing helpers
+def _p(p):
+    return base._pt(p)
+
+
+def put(img, s, org, scale=0.5, col=DARK, th=1, center=False):
+    """Plain text (for white diagram backgrounds). `center` centres it horizontally on org."""
+    (tw, tht), _ = cv2.getTextSize(s, FONT, scale, th)
+    x, y = org
+    if center:
+        x -= tw // 2
+    cv2.putText(img, s, (int(x), int(y)), FONT, scale, col, th, cv2.LINE_AA)
+    return tw, tht
+
+
+def outlined(img, s, org, scale=0.5, col=WHITE):
+    for c, t in ((BLACK, 4), (col, 1 if scale < 0.6 else 2)):
+        cv2.putText(img, s, (int(org[0]), int(org[1])), FONT, scale, c, t, cv2.LINE_AA)
+
+
+def titled(img, title, h=34, scale=0.6):
+    band = np.full((h, img.shape[1], 3), 255, np.uint8)
+    put(band, title, (8, h - 11), scale)
+    return np.vstack([band, img])
+
+
+def caption(img, lines, scale=0.5, h=24):
+    """White band(s) under a panel with one line of text each (keeps text off busy image content)."""
+    if isinstance(lines, str):
+        lines = [lines]
+    band = np.full((h * len(lines) + 6, img.shape[1], 3), 255, np.uint8)
+    for i, s in enumerate(lines):
+        put(band, s, (8, h * (i + 1) - 4), scale)
+    return np.vstack([img, band])
+
+
+def hcat(panels, gap=10):
+    h = max(p.shape[0] for p in panels)
+    out = []
+    for i, p in enumerate(panels):
+        if p.shape[0] < h:
+            p = np.vstack([p, np.full((h - p.shape[0], p.shape[1], 3), 255, np.uint8)])
+        out.append(p)
+        if i < len(panels) - 1:
+            out.append(np.full((h, gap, 3), 255, np.uint8))
+    return np.hstack(out)
+
+
+def vcat(panels, gap=10):
+    w = max(p.shape[1] for p in panels)
+    out = []
+    for i, p in enumerate(panels):
+        if p.shape[1] < w:
+            p = np.hstack([p, np.full((p.shape[0], w - p.shape[1], 3), 255, np.uint8)])
+        out.append(p)
+        if i < len(panels) - 1:
+            out.append(np.full((gap, w, 3), 255, np.uint8))
+    return np.vstack(out)
+
+
+def bgr(gray, quant=QUANT):
+    """Gray image for display: coarsened so that sensor noise does not bloat the PNG."""
+    return cv2.cvtColor((gray // quant * quant + quant // 2).astype(np.uint8), cv2.COLOR_GRAY2BGR)
+
+
+def zoom(gray, x0, y0, w, h, mag, quant=QUANT):
+    """Crop [x0, x0+w) x [y0, y0+h) and enlarge by `mag`; returns (patch, map) with map(p) = canvas position of image px p."""
+    patch = cv2.resize(gray[y0:y0 + h, x0:x0 + w], None, fx=mag, fy=mag, interpolation=cv2.INTER_NEAREST if mag >= 6 else cv2.INTER_CUBIC)
+    patch = bgr(patch, quant)
+    sh = (mag - 1) / (2 * mag) if mag < 6 else -0.5 + 0.5 / mag   # pixel centre convention of each interpolation
+    return patch, (lambda p: (np.asarray(p, float) - (x0 - sh, y0 - sh)) * mag)
+
+
+def poly(img, pts, col, th=2, closed=True):
+    cv2.polylines(img, [np.array([_p(q) for q in pts])], closed, col, th, cv2.LINE_AA, SH)
+
+
+def dot(img, p, r, col, fill=True):
+    cv2.circle(img, _p(p), int(r * (1 << SH)), col, -1 if fill else 2, cv2.LINE_AA, SH)
+
+
+def cross(img, p, r, col, th=2):
+    p = np.asarray(p, float)
+    cv2.line(img, _p(p - (r, 0)), _p(p + (r, 0)), col, th, cv2.LINE_AA, SH)
+    cv2.line(img, _p(p - (0, r)), _p(p + (0, r)), col, th, cv2.LINE_AA, SH)
+
+
+def arrow(img, a, b, col, th=2, head=10.0):
+    base._arrow(img, np.asarray(a, float), np.asarray(b, float), col, th=th, edge=1, head=head)
+
+
+def dashed(img, pts, col, closed=True):
+    pts = np.asarray(pts, float)
+    fish.dashed(img, pts if closed else pts, col)
+
+
+def save(img, path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(path), img, [cv2.IMWRITE_PNG_COMPRESSION, 9])
+    return path
+
+
+def corners_of(Hm):
+    return cv2.perspectiveTransform(np.float64([[[0, 0], [st.M, 0], [st.M, st.M], [0, st.M]]]), Hm)[0]
+
+
+def grid_lines(img, Hm, mp, col, th=1, lo=0, hi=None):
+    """Module grid lines lo..hi of homography Hm (modules -> image px), drawn through canvas map mp."""
+    hi = st.M if hi is None else hi
+    for k in range(lo, hi + 1):
+        for a, b in (((k, lo), (k, hi)), ((lo, k), (hi, k))):
+            s = np.linspace(0, 1, 12)[:, None]
+            q = cv2.perspectiveTransform((np.array(a) + s * (np.array(b) - np.array(a))).reshape(-1, 1, 2).astype(np.float64), Hm)
+            poly(img, mp(q.reshape(-1, 2)), col, th, closed=False)
+
+
+def scene_one(tid, dist, tilt, azim, roll, seed, blur=0.7, noise=2.0, off=(0.0, 0.0), occ=None, size=(W, H)):
+    rng = np.random.default_rng(seed)
+    cv2.setRNGSeed(seed)
+    w, h = size
+    Kc = np.array([[F, 0, w / 2 - .5], [0, F, h / 2 - .5], [0, 0, 1]])
+    bg = rd.background(w, h, rng, clutter=True)
+    R, t = rd.pose_from(dist, tilt, azim, roll, offset=off)
+    img, Hc = rd.render(st.module_matrix(tid), SIZE, Kc, R, t, bg, rng, blur=blur, noise=noise, occ=occ)
+    return img, Hc, Kc
+
+
+def _one(dets, tid):
+    ds = [d for d in dets if d.id == tid]
+    if len(ds) != 1:
+        raise SystemExit(f"expected one detection of ID {tid}, got {[d.id for d in dets]}")
+    return ds[0]
+
+
+# ------------------------------------------------------------------ 1. marker layout (algorithm.md 1)
+def fig_marker_layout():
+    tid, P, q = 0, 44, 1
+    mm = st.module_matrix(tid)
+    S = (st.M + 2 * q) * P
+    off = q * P
+
+    def canvas():
+        c = np.full((S, S, 3), 255, np.uint8)
+        for y in range(st.M):
+            for x in range(st.M):
+                if mm[y, x] == 0:
+                    cv2.rectangle(c, (off + x * P, off + y * P), (off + (x + 1) * P - 1, off + (y + 1) * P - 1), (70, 70, 70), -1)
+        for k in range(st.M + 2 * q + 1):       # thin module grid incl. quiet zone
+            cv2.line(c, (k * P, 0), (k * P, S), (205, 205, 205), 1)
+            cv2.line(c, (0, k * P), (S, k * P), (205, 205, 205), 1)
+        return c
+
+    m2c = lambda x, y: (int(round(off + x * P)), int(round(off + y * P)))  # noqa: E731  module coords -> canvas px
+    # (a) structure
+    a = canvas()
+    cv2.rectangle(a, (1, 1), (S - 2, S - 2), (230, 160, 60), 3)                      # quiet zone (outer edge)
+    cv2.rectangle(a, m2c(0, 0), m2c(st.M, st.M), GREEN, 3)                         # outer edge of the black border
+    cv2.rectangle(a, m2c(1, 1), m2c(st.M - 1, st.M - 1), GREEN, 2)
+    bits = st._to_bits(int(st.CODES[tid]))
+    for i in range(st.N):
+        for j in range(st.N):
+            x0, y0 = m2c(1 + 2 * j, 1 + 2 * i)
+            cv2.rectangle(a, (x0, y0), (x0 + 2 * P, y0 + 2 * P), ORANGE, 2)
+            k = st.N * i + j
+            p = int(bits[i, j])
+            outlined(a, f"k={k}", (x0 + 5, y0 + 17), 0.45, YELLOW)
+            outlined(a, f"p={p}", (x0 + 5, y0 + 2 * P - 8), 0.45, WHITE)
+    a = titled(a, "(a) border (green), 4x4 blocks (orange), quiet zone (blue)")
+    # (b) saddle points
+    b = canvas()
+    sp = st.saddle_points(tid)
+    for x, y in sp:
+        cx, cy = m2c(x, y)
+        centre = (x - 2) % 2 == 0 and (y - 2) % 2 == 0
+        if centre:
+            cv2.circle(b, (cx, cy), 9, MAGENTA, -1, cv2.LINE_AA)
+        else:
+            cv2.circle(b, (cx, cy), 8, MAGENTA, 3, cv2.LINE_AA)
+    o = np.array(m2c(0, 0), float)
+    arrow(b, o, o + (2.4 * P, 0), RED, 3)
+    arrow(b, o, o + (0, 2.4 * P), GREEN_AX, 3)
+    outlined(b, "x", o + (2.4 * P + 4, 16), 0.6, RED)
+    outlined(b, "y", o + (6, 2.4 * P + 18), 0.6, GREEN_AX)
+    outlined(b, "(0,0)", o + (-40, -8), 0.45)
+    outlined(b, "(10,10)", np.array(m2c(st.M, st.M)) + (-30, 22), 0.45)
+    b = titled(b, f"(b) saddle points of ID {tid}: {len(sp)} (filled: block centres)")
+    # (c) one block and the effect of a 90 degree turn
+    c = np.full((S + 34, S, 3), 255, np.uint8)
+    Q = 70
+
+    def block(img, x, y, p, label):
+        cols = [[p, 1 - p], [1 - p, p]]
+        for r in range(2):
+            for s in range(2):
+                v = 255 if cols[r][s] else 70
+                cv2.rectangle(img, (x + s * Q, y + r * Q), (x + (s + 1) * Q - 1, y + (r + 1) * Q - 1), (v, v, v), -1)
+        cv2.rectangle(img, (x, y), (x + 2 * Q, y + 2 * Q), ORANGE, 2)
+        cv2.circle(img, (x + Q, y + Q), 9, MAGENTA, -1, cv2.LINE_AA)
+        for (r, s), n in zip(((0, 0), (0, 1), (1, 0), (1, 1)), ("TL", "TR", "BL", "BR")):
+            outlined(img, n, (x + s * Q + 6, y + r * Q + 20), 0.45, YELLOW)
+        put(img, label, (x + Q, y + 2 * Q + 24), 0.55, center=True)
+
+    block(c, 40, 40, 1, "bit p = 1")
+    block(c, 300, 40, 0, "bit p = 0")
+    put(c, "TL = BR = p, TR = BL = 1 - p (1 = white)", (20, 255), 0.5)
+    put(c, "v = ((TL + BR) - (TR + BL)) / 2 ;  bit = v > 0", (20, 280), 0.5)
+    block(c, 40, 320, 1, "p = 1")
+    arrow(c, (205, 390), (275, 390), DARK, 2)
+    put(c, "rot 90", (240, 375), 0.45, center=True)
+    block(c, 300, 320, 0, "reads p = 0")
+    put(c, "a 90 deg turn flips every block: R(B) = 1 - rot90(B, -1)", (20, S - 8), 0.5)
+    c = titled(c[:S], "(c) one 2x2 block (bit) and a 90 deg turn")
+    return hcat([a, b, c]), {"saddles": len(sp)}
+
+
+# ------------------------------------------------------------------ 2. candidates (algorithm.md 2)
+def fig_candidates():
+    gray = base.scene()
+    h, w = gray.shape
+    f = max(0.5, max(h, w) / 640.0)
+    small = cv2.resize(gray, (int(round(w / f)), int(round(h / f))), interpolation=cv2.INTER_AREA)
+    fx = w / small.shape[1]
+    blk = max(15, (min(small.shape) // 12) | 1)
+    # same steps as the bright-image path of detect (the low-contrast branch, kc < 1, is not drawn)
+    binary = cv2.adaptiveThreshold(small, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, blk, st.ADAPT_C)
+    binary = cv2.bitwise_and(binary, cv2.threshold(cv2.blur(binary, (3, 3)), 255 * 2.5 / 9, 255, cv2.THRESH_BINARY)[1])
+    cs, _ = cv2.findContours(binary, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+    long_ = [c for c in cs if len(c) >= 4 * st.M * st.MIN_MODULE_PX]
+    quads = []
+    for c in long_:
+        ap = cv2.approxPolyDP(c, 0.03 * len(c), True)
+        if len(ap) != 4 or not cv2.isContourConvex(ap):
+            continue
+        area = cv2.contourArea(ap, True)
+        if abs(area) < 0.5 * (st.M * st.MIN_MODULE_PX) ** 2:
+            continue
+        ap, cc = ap.reshape(4, 2), c.reshape(-1, 2)
+        if area < 0:
+            ap, cc = ap[::-1], cc[::-1]
+        q = st._fit_quad(cc, ap)
+        if q is not None:
+            quads.append(q)
+    dets = st.detect(gray)
+    p1 = titled(bgr(small), f"(1) work image {small.shape[1]}x{small.shape[0]} (f = {f:g})")
+    p2 = titled(cv2.cvtColor(255 - binary, cv2.COLOR_GRAY2BGR), "(2) adaptive threshold (dark = 1)")
+    p3 = bgr(small)
+    p3 = (p3 * 0.45 + 140).astype(np.uint8)
+    cv2.drawContours(p3, cs, -1, (170, 170, 170), 1)
+    cv2.drawContours(p3, long_, -1, (60, 60, 60), 1)
+    for q in quads:
+        poly(p3, q, YELLOW, 2)
+    p3 = titled(p3, f"(3) {len(cs)} contours, {len(long_)} long enough, {len(quads)} quads (yellow)")
+    p4 = bgr(gray)
+    for d in dets:
+        base._draw(p4, d, 1, 0, 0)
+    p4 = cv2.resize(p4, (small.shape[1], small.shape[0]), interpolation=cv2.INTER_AREA)
+    p4 = titled(p4, f"(4) decoded and refined: {len(dets)} tags (full resolution)")
+    fig = vcat([hcat([p1, p2]), hcat([p3, p4])])
+    fig = cv2.resize(fig, None, fx=0.8, fy=0.8, interpolation=cv2.INTER_AREA) // 16 * 16 + 8
+    return fig, {"contours": len(cs), "long": len(long_), "quads": len(quads),
+                                                    "tags": len(dets), "fx": fx}
+
+
+# ------------------------------------------------------------------ 3. differential decoding (algorithm.md 3)
+DECODE_OCC = (0.30, 0.30, 0.70, 0.50, 125)       # gray rectangle over the inside of the tag (tag units)
+
+
+def fig_decode():
+    tid = 9
+    img, Hc, _ = scene_one(tid, 0.45, 25, 60, 15, 3, occ=DECODE_OCC)
+    d = _one(st.detect(img), tid)
+    Hq = cv2.getPerspectiveTransform(st._SRC_SQ, d.corners.astype(np.float32))      # modules -> px, tag orientation
+    Q, MQ = st._Q, st._MQ
+    patch = cv2.warpPerspective(img, Hq @ st._CAN, (MQ * Q, MQ * Q), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                                borderMode=cv2.BORDER_REPLICATE)
+    modq = patch.reshape(MQ, Q, MQ, Q)[:, 1:3, :, 1:3].astype(np.float32).mean((1, 3))
+    mod = modq[1:-1, 1:-1]
+    inner = mod[1:-1, 1:-1].reshape(st.N, 2, st.N, 2)
+    D = inner[:, 0, :, 0] + inner[:, 1, :, 1]
+    A = inner[:, 0, :, 1] + inner[:, 1, :, 0]
+    v = (D - A) * 0.5
+    white, black = np.maximum(D, A).mean() * 0.5, np.minimum(D, A).mean() * 0.5
+    erased = np.abs(v) < st.ERASED_BELOW * (white - black)
+    word = st._to_word(v > 0)
+    got, k = st._decode(word, erased)
+    truth = st._to_bits(int(st.CODES[tid]))
+    # (a) image
+    c = d.corners
+    lo, hi = np.floor(c.min(0)).astype(int) - 25, np.ceil(c.max(0)).astype(int) + 25
+    side = int(max(hi - lo))
+    mag = 420 / side
+    a, mp = zoom(img, lo[0], lo[1], side, side, mag)
+    poly(a, mp(c), GREEN, 2)
+    a = titled(a, "(a) image (grey box over the tag)")
+    # (b) sampled modules
+    P = 35
+    b = np.full((MQ * P, MQ * P, 3), 255, np.uint8)
+    for y in range(MQ):
+        for x in range(MQ):
+            g = int(modq[y, x])
+            cv2.rectangle(b, (x * P, y * P), ((x + 1) * P - 1, (y + 1) * P - 1), (g, g, g), -1)
+    for kk in range(MQ + 1):
+        cv2.line(b, (kk * P, 0), (kk * P, MQ * P), (120, 120, 120), 1)
+        cv2.line(b, (0, kk * P), (MQ * P, kk * P), (120, 120, 120), 1)
+    cv2.rectangle(b, (P, P), ((MQ - 1) * P, (MQ - 1) * P), GREEN, 2)
+    for i in range(st.N):
+        for j in range(st.N):
+            x0, y0 = (2 + 2 * j) * P, (2 + 2 * i) * P
+            cv2.rectangle(b, (x0, y0), (x0 + 2 * P, y0 + 2 * P), ORANGE, 2)
+    b = titled(b, "(b) 12x12 module means (centre 2x2 px)")
+    # (c) block values
+    Pb = 105
+    cc_ = np.full((st.N * Pb, st.N * Pb, 3), 255, np.uint8)
+    rng_ = float(white - black)
+    for i in range(st.N):
+        for j in range(st.N):
+            x0, y0 = j * Pb, i * Pb
+            t = float(np.clip(v[i, j] / rng_, -1, 1))
+            if erased[i, j]:
+                col = (200, 200, 200)
+            elif t > 0:
+                col = (int(255 - 120 * t), int(255 - 40 * t), 255)               # warm: bit 1
+            else:
+                col = (255, int(255 + 60 * t), int(255 + 160 * t))               # cool: bit 0
+            cv2.rectangle(cc_, (x0, y0), (x0 + Pb - 1, y0 + Pb - 1), col, -1)
+            cv2.rectangle(cc_, (x0, y0), (x0 + Pb - 1, y0 + Pb - 1), ORANGE, 2)
+            put(cc_, "?" if erased[i, j] else str(int(v[i, j] > 0)), (x0 + Pb // 2, y0 + 52), 1.2, DARK, 2, center=True)
+            put(cc_, f"v={int(round(float(v[i, j]))):+d}", (x0 + Pb // 2, y0 + 80), 0.5, DARK, 1, center=True)
+            if truth is not None and not erased[i, j] and int(v[i, j] > 0) != int(truth[i, j]):
+                cv2.rectangle(cc_, (x0 + 3, y0 + 3), (x0 + Pb - 4, y0 + Pb - 4), RED, 3)
+            put(cc_, f"k={st.N * i + j}", (x0 + 6, y0 + 18), 0.42, (90, 90, 90))
+    cc_ = titled(cc_, "(c) per block v = (D - A) / 2: bit = v > 0, ? = erased")
+    e, t_ = int(erased.sum()), None
+    if got >= 0:
+        er = st._to_word(erased)
+        t_ = int(st._POP[(word ^ st._ROTS[got][k]) & (~er & 0xFFFF)])
+    fig = hcat([a, b, cc_])
+    foot = np.full((60, fig.shape[1], 3), 255, np.uint8)
+    put(foot, f"erased e = {e} (|v| < {st.ERASED_BELOW:g} x (white - black) = {st.ERASED_BELOW * rng_:.1f}),  "
+              f"readable but wrong t = {t_},  2t + e = {2 * t_ + e if t_ is not None else '-'} < 5  ->  ID {got}  "
+              f"(true ID {tid})", (10, 38), 0.6)
+    return vcat([fig, foot]), {"id": got, "erased": e, "wrong": t_, "true": tid}
+
+
+# ------------------------------------------------------------------ 4. saddle window (algorithm.md 4)
+def fig_saddle_window():
+    tid = 3
+    img, Hc, _ = scene_one(tid, 0.55, 35, 20, 10, 5, blur=1.0)
+    d0 = _one(st.detect(img, refine=False), tid)          # H from the quad only (no refinement)
+    d1 = _one(st.detect(img), tid)
+    obj = d0.obj_modules.reshape(-1, 1, 2)
+    _, mpx, _ = st._geom(d0.H)
+    pred = cv2.perspectiveTransform(obj, d0.H).reshape(-1, 2)
+    pts, keep = st._measure(img, d0.H, obj)
+    pts = pts.reshape(-1, 2)
+    win = int(np.clip(st.WIN_FRAC * mpx, 2, 10))
+    truth = cv2.perspectiveTransform(obj, Hc).reshape(-1, 2)
+    c = d1.corners
+    lo, hi = np.floor(c.min(0)).astype(int) - 12, np.ceil(c.max(0)).astype(int) + 12
+    side = int(max(hi - lo))
+    mag = 600 / side
+    a, mp = zoom(img, lo[0], lo[1], side, side, mag)
+    poly(a, mp(d0.corners), GREEN, 2)
+    for p, q, ok in zip(pred, pts, keep):
+        r = win * mag
+        cv2.rectangle(a, _p(mp(p) - r), _p(mp(p) + r), YELLOW, 1, cv2.LINE_AA, SH)
+        cross(a, mp(p), 6, CYAN, 2)
+        if ok:
+            dot(a, mp(q), 4, MAGENTA)
+    # pick the saddle whose prediction is farthest from the truth for the close-up
+    j = int(np.argmax(np.linalg.norm(pred - truth, axis=1)))
+    r = win * mag
+    cv2.rectangle(a, _p(mp(pred[j]) - r - 4), _p(mp(pred[j]) + r + 4), ORANGE, 3, cv2.LINE_AA, SH)
+    a = titled(a, f"(a) ID {tid}: module {mpx:.1f} px, window half width {win} px ({st.WIN_FRAC} module)")
+    # (b) close-up of one window
+    cx, cy = np.round(pred[j]).astype(int)
+    hw = win + 3
+    mag2 = 300 / (2 * hw + 1)
+    b, mp2 = zoom(img, cx - hw, cy - hw, 2 * hw + 1, 2 * hw + 1, mag2, quant=4)
+    r2 = win * mag2
+    cv2.rectangle(b, _p(mp2(pred[j]) - r2), _p(mp2(pred[j]) + r2), YELLOW, 2, cv2.LINE_AA, SH)
+    cross(b, mp2(pred[j]), 14, CYAN, 3)
+    if keep[j]:
+        dot(b, mp2(pts[j]), 8, MAGENTA)
+    dot(b, mp2(truth[j]), 4, WHITE)
+    dot(b, mp2(truth[j]), 2.5, BLACK)
+    e0, e1 = np.linalg.norm(pred[j] - truth[j]), np.linalg.norm(pts[j] - truth[j])
+    b = titled(b, f"(b) close-up: {e0:.2f} px -> {e1:.2f} px", scale=0.55)
+    leg = np.full((150, b.shape[1], 3), 255, np.uint8)
+    cross(leg, (20, 20), 9, CYAN, 3)
+    put(leg, "predicted by the quad H", (40, 26), 0.5)
+    cv2.rectangle(leg, (11, 42), (29, 60), YELLOW, 2)
+    put(leg, "search window", (40, 57), 0.5)
+    dot(leg, (20, 82), 7, MAGENTA)
+    put(leg, "cornerSubPix result", (40, 88), 0.5)
+    dot(leg, (20, 114), 4, WHITE)
+    dot(leg, (20, 114), 2.5, BLACK)
+    put(leg, "true position (synthetic)", (40, 120), 0.5)
+    err0 = np.linalg.norm(pred - truth, axis=1)
+    err1 = np.linalg.norm(pts[keep] - truth[keep], axis=1)
+    errd = np.linalg.norm(d1.saddles - cv2.perspectiveTransform(d1.obj_modules.reshape(-1, 1, 2), Hc).reshape(-1, 2), axis=1)
+    return hcat([a, vcat([b, leg])]), {"pred_med": float(np.median(err0)), "meas_med": float(np.median(err1)),
+                                       "final_med": float(np.median(errd)), "kept": int(keep.sum()), "n": len(keep)}
+
+
+# ------------------------------------------------------------------ 5. dense fit (algorithm.md 5)
+def fig_dense_fit():
+    tid = 21
+    img, Hc, _ = scene_one(tid, 1.5, 30, 100, -15, 7, blur=2.0)
+    d = _one(st.detect(img), tid)
+    if d.fit is None:
+        raise SystemExit("dense fit was not used")
+    d0 = _one(st.detect(img, refine=False), tid)
+    obj = d0.obj_modules.reshape(-1, 1, 2)
+    Hs, _, _ = st._saddle_fit(img, obj, d0.H)                     # where the dense fit starts
+    _, mpx, _ = st._geom(Hs)
+    m = st._Model(img, tid, d.H, mpx)
+    sigma, L, th = d.blur
+    tmpl, TS = st._template(tid, 16)
+
+    def model_with(Hm):
+        m.sharpf = cv2.warpPerspective(tmpl, m.G @ Hm @ TS, (m.real.shape[1], m.real.shape[0]), flags=cv2.INTER_LINEAR,
+                                       borderValue=255).astype(np.float32)
+        m._gcache = None
+        m.L, m.theta = L, th
+        v = m._model(sigma)
+        msk = m.mask.astype(bool)
+        x, y = v[msk], m.real[msk]
+        a_, b_ = np.polyfit(x, y, 1)
+        fitv = a_ * v + b_
+        res = m.real - fitv
+        return m.sharpf.copy(), fitv, res, float(np.sqrt((res[msk] ** 2).mean())), m.score(sigma)
+
+    S0, M0, R0, rms0, sc0 = model_with(Hs)
+    S1, M1, R1, rms1, sc1 = model_with(d.H)
+    msk = m.mask.astype(bool)
+    mag = 300 / max(m.real.shape)
+
+    def show(x, title, res=False):
+        if res:
+            g = np.clip(128 + 3.0 * x, 0, 255)
+            g = np.where(msk, g, 235)
+        else:
+            g = np.clip(x, 0, 255)
+        p = cv2.resize(g.astype(np.uint8), None, fx=mag, fy=mag, interpolation=cv2.INTER_NEAREST)
+        p = cv2.cvtColor(p, cv2.COLOR_GRAY2BGR)
+        return titled(p, title, scale=0.5)
+
+    im = show(m.real, f"(a) image, module {mpx:.1f} px")
+    pa = show(S1, "(b) sharp model S under H")
+    pb = show(M1, f"(c) S blurred (sigma {sigma:.2f} px)")
+    pc = show(R0, f"(d) residual, saddle H: rms {rms0:.1f}", True)
+    pd = show(R1, f"(e) residual, fitted H: rms {rms1:.1f}", True)
+    fig = hcat([im, pa, pb, pc, pd], gap=8)
+    foot = np.full((40, fig.shape[1], 3), 255, np.uint8)
+    put(foot, f"blur estimated from the image: sigma {sigma:.2f} px, line {L:.2f} px.  correlation (score) "
+              f"{sc0:.3f} -> {sc1:.3f}.  Residual shown x3 around grey (mask: tag + 1 module).", (8, 26), 0.5)
+    return vcat([fig, foot], gap=0), {"sigma": sigma, "rms0": rms0, "rms1": rms1, "sc0": sc0, "sc1": sc1, "fit": d.fit}
+
+
+# ------------------------------------------------------------------ 6. blur templates (algorithm.md 3)
+def fig_blurdec():
+    tb = st._blurdec_tables()
+    rng = np.random.default_rng([hard.SEED, 99])
+    cv2.setRNGSeed(99)
+    bg = rd.background(W, H, rng, clutter=True)
+    img, tid, Hc = hard.make_image(bg, rng, dict(motion=24.0))
+    Q, MQ = st._Q, st._MQ
+    rot = 0
+    patch = cv2.warpPerspective(img, Hc @ st._CAN, (MQ * Q, MQ * Q), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                                borderMode=cv2.BORDER_REPLICATE)
+    modq = patch.reshape(MQ, Q, MQ, Q)[:, 1:3, :, 1:3].astype(np.float32).mean((1, 3))
+    o = modq[2:-2, 2:-2].ravel().astype(np.float32)
+    o = o - o.mean()
+    o /= np.linalg.norm(o) + 1e-9
+    C = tb["T"] @ o                                    # (36 kernels, 128 words)
+    best_w = C.max(0)
+    per_id = np.array([best_w[tb["ids"] == i].max() for i in range(len(st.CODES))])
+    got, krot = st._blurdec(modq)
+    j = int(best_w.argmax())
+    kern = int(C[:, j].argmax())
+    a_i, l_i = divmod(kern, len(st._BLURDEC_LENGTHS))
+    other = int(np.argsort(per_id)[-2]) if int(per_id.argmax()) == tb["ids"][j] else int(per_id.argmax())
+    jo = int(np.flatnonzero(tb["ids"] == other)[best_w[tb["ids"] == other].argmax()])
+    ko = int(C[:, jo].argmax())
+    # (a) image
+    c = corners_of(Hc)
+    lo, hi = np.floor(c.min(0)).astype(int) - 30, np.ceil(c.max(0)).astype(int) + 30
+    side = int(max(hi - lo))
+    a, mp = zoom(img, lo[0], lo[1], side, side, 300 / side)
+    dashed(a, mp(c), GREEN)
+    a = titled(a, f"(a) motion blur 24 px, ID {tid}", scale=0.5)
+
+    def show8(x, title):
+        x = x.reshape(8, 8)
+        x = (x - x.min()) / (np.ptp(x) + 1e-9) * 255
+        p = cv2.resize(x.astype(np.uint8), (240, 240), interpolation=cv2.INTER_NEAREST)
+        p = cv2.cvtColor(p, cv2.COLOR_GRAY2BGR)
+        for k in range(0, 9, 2):
+            cv2.line(p, (k * 30, 0), (k * 30, 240), ORANGE, 1)
+            cv2.line(p, (0, k * 30), (240, k * 30), ORANGE, 1)
+        return titled(p, title, scale=0.48)
+
+    b = show8(o, "(b) observed inner 8x8")
+    ang = 180 * a_i / st._BLURDEC_ANGLES
+    t1 = show8(tb["T"][kern, j], f"(c) ID {tb['ids'][j]}: {ang:.0f} deg, {st._BLURDEC_LENGTHS[l_i]} mod")
+    ao, lo_ = divmod(ko, len(st._BLURDEC_LENGTHS))
+    t2 = show8(tb["T"][ko, jo], f"(d) ID {other}: {180 * ao / st._BLURDEC_ANGLES:.0f} deg, {st._BLURDEC_LENGTHS[lo_]} mod")
+    # (e) bar chart of the best correlation per ID
+    bw, bh = 520, 240
+    e = np.full((bh, bw, 3), 255, np.uint8)
+    x0, y0, y1 = 40, 20, bh - 40
+    lo_v = min(0.0, float(per_id.min()))
+    yv = lambda v: int(y1 - (v - lo_v) / (1.0 - lo_v) * (y1 - y0))  # noqa: E731
+    for i, v in enumerate(per_id):
+        x = x0 + i * 14
+        col = GREEN if i == tid else ((120, 120, 120) if i != other else ORANGE)
+        cv2.rectangle(e, (x, yv(v)), (x + 10, yv(lo_v)), col, -1)
+    for v in (0.0, 0.5, 1.0):
+        if v >= lo_v:
+            cv2.line(e, (x0 - 4, yv(v)), (x0 + 32 * 14, yv(v)), (210, 210, 210), 1)
+            put(e, f"{v:.1f}", (4, yv(v) + 5), 0.4)
+    put(e, "ID 0 ... 31", (x0 + 150, bh - 18), 0.45)
+    m_ = float(per_id.max() - np.sort(per_id)[-2])
+    e = titled(e, f"(e) best correlation per ID: margin {m_:.2f} (needs {st._BLURDEC_MARGIN})", scale=0.48)
+    fig = hcat([a, b, t1, t2, e], gap=8)
+    return fig, {"tid": tid, "got": got, "margin": m_, "best": int(per_id.argmax()), "rot": rot}
+
+
+# ------------------------------------------------------------------ 7. lens= virtual pinhole (algorithm.md 8)
+def fig_lens_view():
+    model = fish.fisheye_model(150)
+    lens = sl.Fisheye(model.K)
+    img, tags = fish.make_scene(model, 0)
+    idx = 4                                            # the tag at the right edge (1180, 300)
+    tid, proj = tags[idx]
+    true_c = proj(np.array([[st.M / 2, st.M / 2]]))[0]
+    blobs = sl._blobs(img, 640)
+    bl = min(blobs, key=lambda b: np.linalg.norm(b[1] - true_c))
+    ctr, diag = bl[1], bl[2]
+    v = sl.view(lens, ctr, diag)
+    crop = sl.render_view(img, lens, v)
+    dets = [d for d in st.detect(crop) if d.id == tid]
+    Sv = v[2]
+    # crop footprint in the original image
+    s = np.linspace(0, Sv - 1, 30)
+    edge = np.r_[np.c_[s, 0 * s], np.c_[0 * s + Sv - 1, s], np.c_[s[::-1], 0 * s + Sv - 1], np.c_[0 * s, s[::-1]]]
+    foot = sl.to_image(lens, v, edge)
+    sc = 0.5
+    a = bgr(cv2.resize(img, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA), 16)
+    poly(a, foot * sc, CYAN, 2)
+    dot(a, ctr * sc, 4, CYAN)
+    a = titled(a, "(a) fisheye 150 deg (synthetic): blob centre (dot), area of the view (cyan)", scale=0.5)
+    # (u) the whole image undistorted to ONE pinhole camera with the focal length of the fisheye centre
+    fo = lens.f
+    hx = np.tan(np.deg2rad(70)) * fo
+    hy = abs(lens.unproject(np.array([[W / 2 - 0.5, -0.5]]))[0, 1]) * fo        # top edge of the fisheye frame
+    Wu, Hu = int(2 * hx), int(2 * hy)
+    gu, gv = np.meshgrid(np.arange(Wu, dtype=np.float64), np.arange(Hu, dtype=np.float64))
+    rays = np.c_[(gu.ravel() - (Wu - 1) / 2) / fo, (gv.ravel() - (Hu - 1) / 2) / fo, np.ones(gu.size)]
+    m = lens.project(rays).reshape(Hu, Wu, 2).astype(np.float32)
+    und = cv2.remap(img, m[..., 0], m[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=255)
+    su = a.shape[1] * 1.0 / Wu
+    u = bgr(cv2.resize(und, None, fx=su, fy=su, interpolation=cv2.INTER_AREA), 16)
+    to_u = lambda p: ((lens.unproject(p) * fo) + ((Wu - 1) / 2, (Hu - 1) / 2)) * su  # noqa: E731
+    poly(u, to_u(fish.outline(proj, 40)), GREEN, 2)
+    x0u, y0u = ((Wu - W) / 2) * su, ((Hu - H) / 2) * su
+    dashed(u, np.array([[x0u, y0u], [x0u + W * su, y0u], [x0u + W * su, y0u + H * su], [x0u, y0u + H * su]]), ORANGE)
+    u = titled(u, f"(b) whole image undistorted to one pinhole (same f, +-70 deg): {Wu}x{Hu} px", scale=0.5)
+    u = caption(u, [f"orange: a {W}x{H} output of the same f keeps only the centre;",
+                    "the edge tag (green) is stretched, or cut off when the output is smaller"])
+    magc = 300 / Sv
+    b = bgr(cv2.resize(crop, (300, 300), interpolation=cv2.INTER_CUBIC), 16)
+    sh = (magc - 1) / (2 * magc)
+    for d in dets:
+        base._draw(b, d, magc, -sh, -sh, label=False)
+    b = titled(b, f"(c) lens=: view {Sv}x{Sv} px, f {v[1]:.0f} px", scale=0.5)
+    # (c) points mapped back, close-up in the original
+    back = [sl.to_image(lens, v, d.saddles) for d in dets]
+    tc = fish.outline(proj, 40)
+    lo, hi = np.floor(tc.min(0)).astype(int) - 10, np.ceil(tc.max(0)).astype(int) + 10
+    side = int(max(hi - lo))
+    lo = np.minimum(np.maximum(lo, 0), np.array([W, H]) - side)
+    c, mp = zoom(img, int(lo[0]), int(lo[1]), side, side, 300 / side, quant=16)
+    poly(c, mp(tc), GREEN, 2)
+    for q in back:
+        for p in q:
+            dot(c, mp(p), 3, MAGENTA)
+    c = titled(c, f"(d) to_image: ID {tid} back in the image", scale=0.5)
+    errs = [float(np.linalg.norm(proj(d.obj_modules) - q, axis=1).mean()) for d, q in zip(dets, back)]
+    note = np.full((b.shape[0], 520, 3), 255, np.uint8)
+    for i, line in enumerate(["lens= (c, d): instead of one big undistorted image,",
+                              "each candidate gets its own small pinhole view",
+                              "aimed at it, so the tag is nearly undistorted",
+                              "and not stretched. detect() runs on the view and",
+                              "to_image() maps the points back to the fisheye",
+                              "pixels.", "",
+                              "A pinhole image cannot hold 180 deg, and its edges",
+                              "grow as tan(angle): at 63 deg (this tag) one degree",
+                              f"is {1 / np.cos(np.deg2rad(63)) ** 2:.1f}x as wide as at the centre."]):
+        put(note, line, (14, 50 + 26 * i), 0.5)
+    fig = vcat([hcat([a, u], gap=8), hcat([b, c, note], gap=8)])
+    return fig, {"tid": tid, "found": len(dets), "err": errs, "S": Sv}
+
+
+# ------------------------------------------------------------------ 8. Detection fields (usage.md)
+def fig_detection_fields():
+    tid = 5
+    img, Hc, Kc = scene_one(tid, 0.45, 35, 210, 25, 11)
+    d = _one(st.detect(img), tid)
+    c = d.corners
+    lo, hi = np.floor(c.min(0)).astype(int) - 60, np.ceil(c.max(0)).astype(int) + 60
+    side = int(max(hi - lo))
+    mag = 640 / side
+    a, mp = zoom(img, lo[0], lo[1], side, side, mag, quant=16)
+    grid_lines(a, d.H, mp, (120, 230, 120), 1)
+    poly(a, mp(c), GREEN, 3)
+    for i, p in enumerate(c):
+        dot(a, mp(p), 7, YELLOW)
+        q = mp(p) + (mp(p) - mp(c.mean(0))) * 0.14
+        outlined(a, f"corners[{i}]", q - (45, -6), 0.6, YELLOW)
+    for p in d.saddles:
+        dot(a, mp(p), 4, MAGENTA)
+    # one saddle point and its module coordinates
+    ks = int(np.argmin(np.abs(d.obj_modules - (2, 2)).sum(1)))
+    cv2.circle(a, _p(mp(d.saddles[ks])), 14 << SH, CYAN, 3, cv2.LINE_AA, SH)
+    om = d.obj_modules[ks]
+    o = d.H @ np.array([0, 0, 1.0])
+    o = o[:2] / o[2]
+    px = d.H @ np.array([2.0, 0, 1.0])
+    py = d.H @ np.array([0, 2.0, 1.0])
+    arrow(a, mp(o), mp(px[:2] / px[2]), RED, 3)
+    arrow(a, mp(o), mp(py[:2] / py[2]), GREEN_AX, 3)
+    a = titled(a, "ID 5: corners (yellow), saddles (magenta), module grid through H (light green)")
+    panel = np.full((a.shape[0], 380, 3), 255, np.uint8)
+    lines = [f"id          {d.id}", f"hamming     {d.hamming}", f"score       {d.score:.3f}",
+             f"blur        ({d.blur[0]:.2f}, {d.blur[1]:.2f}, {d.blur[2]:.2f})",
+             f"iso         {'None' if d.iso is None else f'{d.iso:.3f}'}",
+             f"fit         {'None' if d.fit is None else f'{d.fit:.3f}'}",
+             "corners     4 x 2", f"saddles     {len(d.saddles)} x 2", f"obj_modules {len(d.obj_modules)} x 2",
+             "H           3 x 3", "", "corners: outer edge of the", "black border, in the tag's", "own order (TL, TR, BR, BL",
+             "of the tag, not of the image)", "", f"cyan ring: saddles[{ks}]", f"  <-> obj_modules[{ks}] = ({om[0]:g}, {om[1]:g})",
+             "", "red / green arrows:", "module x / y from corners[0]"]
+    for i, s in enumerate(lines):
+        put(panel, s, (14, 70 + 28 * i), 0.55)
+    return hcat([a, panel]), {"n_saddles": len(d.saddles), "score": d.score}
+
+
+# ------------------------------------------------------------------ 9. coordinate systems (usage.md, getting-started.md)
+def _project_iso(P, o, s):
+    """Simple oblique drawing of a 3-D point (x right, y down, z away) on a 2-D canvas."""
+    P = np.asarray(P, float)
+    return o + s * np.array([P[0] + 0.45 * P[2], P[1] - 0.30 * P[2]])
+
+
+def fig_coords():
+    # (a) tag frame on the tag image
+    P, q, pad = 40, 1, 36
+    t = cv2.cvtColor(st.draw(0, P, q), cv2.COLOR_GRAY2BGR)
+    t = (t * 0.55 + 110).astype(np.uint8)
+    t = cv2.copyMakeBorder(t, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=WHITE)
+    off = q * P + pad
+    o = np.array([off, off], float)
+    arrow(t, o, o + (2.5 * P, 0), RED, 3)
+    arrow(t, o, o + (0, 2.5 * P), GREEN_AX, 3)
+    put(t, "module x", o + (2.5 * P + 8, -30), 0.55, RED, 2)
+    put(t, "module y", o + (-70, 2.5 * P + 30), 0.55, GREEN_AX, 2)
+    put(t, "(0, 0)", o + (-66, -30), 0.5)
+    cc = o + st.M * P / 2
+    arrow(t, cc, cc + (2.5 * P, 0), RED, 4)
+    arrow(t, cc, cc + (0, 2.5 * P), GREEN_AX, 4)
+    cv2.circle(t, _p(cc), 14 << SH, BLUE, 3, cv2.LINE_AA, SH)
+    cv2.line(t, _p(cc - 9), _p(cc + 9), BLUE, 3, cv2.LINE_AA, SH)
+    cv2.line(t, _p(cc + (-9, 9)), _p(cc + (9, -9)), BLUE, 3, cv2.LINE_AA, SH)
+    outlined(t, "x", cc + (2.5 * P + 6, 6), 0.7, RED)
+    outlined(t, "y", cc + (-6, 2.5 * P + 26), 0.7, GREEN_AX)
+    outlined(t, "z (into the tag)", cc + (16, -18), 0.6, (255, 160, 80))
+    put(t, "(10, 10)", o + st.M * P + (10, 50), 0.5)
+    a = titled(t, "(a) tag: modules (top left) and pose frame (centre)", scale=0.55)
+    # (b) camera frame and tvec (oblique sketch)
+    S = a.shape[0] - 34
+    b = np.full((S, 520, 3), 255, np.uint8)
+    oc = np.array([60.0, 330.0])
+    sc = 170.0
+    pr = lambda P: _project_iso(P, oc, sc)  # noqa: E731
+    cam = np.array([[-.18, -.12, .25], [.18, -.12, .25], [.18, .12, .25], [-.18, .12, .25]])
+    for p in cam:
+        cv2.line(b, _p(pr((0, 0, 0))), _p(pr(p)), (150, 150, 150), 1, cv2.LINE_AA, SH)
+    poly(b, np.array([pr(p) for p in cam]), (150, 150, 150), 1)
+    arrow(b, pr((0, 0, 0)), pr((.6, 0, 0)), RED, 3)
+    arrow(b, pr((0, 0, 0)), pr((0, .6, 0)), GREEN_AX, 3)
+    arrow(b, pr((0, 0, 0)), pr((0, 0, .8)), BLUE, 3)
+    put(b, "x", pr((.64, 0.04, 0)), 0.6, RED, 2)
+    put(b, "y", pr((0.04, .66, 0)), 0.6, GREEN_AX, 2)
+    put(b, "z (optical axis)", pr((-0.1, 0, .85)) + (-20, -14), 0.55, BLUE, 2)
+    put(b, "camera", pr((0.08, .3, 0)), 0.55)
+    tc = np.array([1.3, -0.15, 1.2])
+    R = cv2.Rodrigues(np.array([0.0, -0.6, 0.0]))[0]
+    half = 0.22
+    sq = np.array([tc + R @ np.array([x, y, 0]) for x, y in ((-half, -half), (half, -half), (half, half), (-half, half))])
+    poly(b, np.array([pr(p) for p in sq]), GREEN, 3)
+    arrow(b, pr((0, 0, 0)), pr(tc), ORANGE, 2)
+    put(b, "tvec", (pr(tc * 0.5) + (0, 26)), 0.6, ORANGE, 2)
+    arrow(b, pr(tc), pr(tc + R @ np.array([.3, 0, 0])), RED, 3, head=8)
+    arrow(b, pr(tc), pr(tc + R @ np.array([0, .3, 0])), GREEN_AX, 3, head=8)
+    arrow(b, pr(tc), pr(tc + R @ np.array([0, 0, .3])), BLUE, 3, head=8)
+    put(b, "tag (rvec: its axes", pr(sq[0]) + (-50, -40), 0.5)
+    put(b, "seen from the camera)", pr(sq[0]) + (-50, -18), 0.5)
+    b = titled(b, "(b) camera frame: rvec, tvec give the tag frame", scale=0.55)
+    # (c) synthetic image with the pose
+    img, Hc, Kc = scene_one(5, 0.75, 30, 45, 10, 1)
+    d = _one(st.detect(img), 5)
+    c = d.corners
+    lo = np.floor(c.mean(0)).astype(int) - 150
+    side = 300
+    full = bgr(img, 16)
+    base._draw(full, d, 1, 0, 0, label=False)
+    base.draw_pose(full, d, Kc, SIZE)
+    p = full[lo[1]:lo[1] + side, lo[0]:lo[0] + side]
+    p = cv2.resize(p, (S, S), interpolation=cv2.INTER_CUBIC)
+    grey = (p.max(2).astype(int) - p.min(2)) < 8                 # re-quantize the image, keep the coloured marks
+    p[grey] = p[grey] // 16 * 16 + 8
+    p = titled(p, "(c) d.pose(): x, y and -z (toward the camera)", scale=0.55)
+    return hcat([a, b, p]), {}
+
+
+# ------------------------------------------------------------------ 10. getting started (getting-started.md)
+def fig_getting_started():
+    # step 2: tag0.png
+    t = cv2.cvtColor(st.draw(0), cv2.COLOR_GRAY2BGR)
+    t = cv2.resize(t, (300, 300), interpolation=cv2.INTER_AREA)
+    cv2.rectangle(t, (0, 0), (299, 299), (180, 180, 180), 1)
+    a = titled(t, "2. tag0.png (480 x 480 px)", scale=0.55)
+    # steps 3-4: frame.png exactly as in the document
+    Kc = np.array([[F, 0, W / 2 - 0.5], [0, F, H / 2 - 0.5], [0, 0, 1]])
+    rng = np.random.default_rng(1)
+    bg = rd.background(W, H, rng)
+    R, tv = rd.pose_from(0.75, 30, 45, 10)
+    img, _ = rd.render(st.module_matrix(5), 0.10, Kc, R, tv, bg, rng)
+    dets = st.detect(img)
+    d = _one(dets, 5)
+    full = bgr(img)
+    base._draw(full, d, 1, 0, 0)
+    rvec, tvec = base.draw_pose(full, d, Kc, SIZE)
+    cx, cy = np.round(d.corners.mean(0)).astype(int)
+    x0, y0 = cx - 200, cy - 150
+    b = cv2.resize(full[y0:y0 + 300, x0:x0 + 400], (400, 300), interpolation=cv2.INTER_AREA)
+    b = caption(titled(b, "3-4. frame.png: ID, corners, saddles, pose", scale=0.55),
+                f"tvec = ({tvec[0, 0]:.3f}, {tvec[1, 0]:.3f}, {tvec[2, 0]:.3f}) m", 0.55)
+    # step 5: clip.avi as in the document (frames kept in memory, no MJPG compression)
+    rng = np.random.default_rng(2)
+    bg = rd.background(W, H, rng)
+    trk = st.Tracker(K=Kc, dist=np.zeros(5), size=0.10)
+    path, fulls, last = [], [], None
+    for i in range(30):
+        R, tv = rd.pose_from(0.75, 20 + i, 45, 10, offset=(-0.2 + 0.01 * i, 0.0))
+        frame, _ = rd.render(st.module_matrix(5), 0.10, Kc, R, tv, bg, rng)
+        before = trk.full_frames
+        ds = trk.update(frame)
+        for dd in ds:
+            path.append(dd.corners.mean(0))
+            fulls.append(trk.full_frames > before)
+            last = (frame, dd)
+    frame, dd = last
+    full = bgr(frame)
+    for p0, p1 in zip(path[:-1], path[1:]):
+        cv2.line(full, _p(p0), _p(p1), CYAN, 2, cv2.LINE_AA, SH)
+    for p in path:
+        dot(full, p, 3, CYAN)
+    base._draw(full, dd, 1, 0, 0)
+    base.draw_pose(full, dd, Kc, SIZE)
+    for p, fl in zip(path, fulls):                                  # on top, so the last one is not under the tag
+        if fl:
+            dot(full, p, 6, ORANGE)
+    xs = np.array(path)
+    cx = int(np.clip((xs[:, 0].min() + xs[:, 0].max()) / 2, 300, W - 300))
+    cy = int(np.clip(xs[:, 1].mean(), 150, H - 150))
+    c = cv2.resize(full[cy - 150:cy + 150, cx - 300:cx + 300], (600, 300), interpolation=cv2.INTER_AREA)
+    c = caption(titled(c, "5. clip.avi: Tracker, path of the tag centre over 30 frames", scale=0.55),
+                f"{len(path)} frames with a detection, full-frame detections {trk.full_frames} (orange dots)", 0.55)
+    return hcat([a, b, c]), {"tvec": tvec.ravel().tolist(), "frames": len(path), "full": trk.full_frames}
+
+
+# ------------------------------------------------------------------ 11. Tracker ROI (algorithm.md 11)
+def fig_tracker_roi():
+    Kc = K
+    rng = np.random.default_rng(4)
+    cv2.setRNGSeed(4)
+    bg = rd.background(W, H, rng)
+    trk = st.Tracker()
+    frames = []
+    for i in range(3):
+        R, tv = rd.pose_from(0.8, 25 + 3 * i, 45, 10 + 4 * i, offset=(-0.12 + 0.05 * i, 0.02 * i))
+        fr, _ = rd.render(st.module_matrix(12), SIZE, Kc, R, tv, bg, rng)
+        frames.append(fr)
+    outs = [trk.update(fr) for fr in frames[:2]]
+    prev = _one(outs[1], 12)
+    vel = trk.vel.get(12, 0.0)
+    pred = prev.corners + vel                                     # same formula as Tracker._roi
+    lo, hi = pred.min(0), pred.max(0)
+    side = float((hi - lo).max())
+    pad = trk.margin * side + 8
+    box = (max(int(lo[0] - pad), 0), max(int(lo[1] - pad), 0), min(int(hi[0] + pad) + 1, W), min(int(hi[1] + pad) + 1, H))
+    before = trk.full_frames
+    now = _one(trk.update(frames[2]), 12)
+    full = bgr(frames[2])
+    dashed(full, outs[0][0].corners, GRAY)
+    dashed(full, prev.corners, (200, 200, 200))
+    poly(full, pred, YELLOW, 2)
+    cv2.rectangle(full, box[:2], (box[2] - 1, box[3] - 1), CYAN, 2)
+    base._draw(full, now, 1, 0, 0, label=False)
+    arrow(full, prev.corners.mean(0), pred.mean(0), ORANGE, 2, head=8)
+    allc = np.vstack([outs[0][0].corners, box[:2], box[2:]])
+    x0, y0 = np.maximum(allc.min(0).astype(int) - 30, 0)
+    x1, y1 = np.minimum(allc.max(0).astype(int) + 30, (W, H))
+    a = full[y0:y1, x0:x1]
+    a = cv2.resize(a, None, fx=400 / a.shape[0], fy=400 / a.shape[0], interpolation=cv2.INTER_AREA)
+    a = titled(a, f"(a) frame n: search area = prediction + {trk.margin} x side + 8 px", scale=0.5)
+    a = caption(a, ["dashed: tag in frames n-2, n-1;  yellow: prediction", "cyan: search area;  green: found in frame n"])
+    # (b) the crop as detect sees it
+    crop = frames[2][box[1]:box[3], box[0]:box[2]]
+    f = max(side / 64.0, 0.5)
+    ws = max(crop.shape) / f
+    work = cv2.resize(crop, (int(round(crop.shape[1] / f)), int(round(crop.shape[0] / f))), interpolation=cv2.INTER_AREA)
+    b = cv2.resize(bgr(work), None, fx=300 / max(work.shape), fy=300 / max(work.shape), interpolation=cv2.INTER_NEAREST)
+    b = titled(b, f"(b) crop {crop.shape[1]}x{crop.shape[0]} -> {work.shape[1]}x{work.shape[0]}", scale=0.5)
+    b = caption(b, ["the crop is shrunk so that the", "tag side is about 64 px"])
+    return hcat([a, b]), {"full_before": before, "full_after": trk.full_frames, "ws": ws}
+
+
+# ------------------------------------------------------------------ 12. failures (limitations.md)
+def edge_occluder(rng, frac):
+    """As benchmarks/bench_occlusion.py occluder(mode="edge"): centred on the middle part of one outer edge."""
+    asp = rng.uniform(0.5, 2.0)
+    w, h = np.sqrt(frac * asp), np.sqrt(frac / asp)
+    x, y = rng.uniform(0.2, 0.8) - w / 2, -h / 2
+    r = [x, y, x + w, y + h]
+    for _ in range(int(rng.integers(0, 4))):
+        r = [1 - r[3], r[0], 1 - r[1], r[2]]
+    return (*r, int(rng.integers(60, 200)))
+
+
+FAIL_SEED = 50
+TILE = 260
+
+
+def _fail_tile(img, outline_px, det, ok, name, count, n, extra=""):
+    c = outline_px
+    side = int(round(max(max(np.ptp(c[:, 0]), np.ptp(c[:, 1])) * 1.7, 64)))
+    cx, cy = c.mean(0)
+    hh, ww = img.shape
+    x0 = int(min(max(round(cx) - side // 2, 0), ww - side))
+    y0 = int(min(max(round(cy) - side // 2, 0), hh - side))
+    p, mp = zoom(img, x0, y0, side, side, TILE / side)
+    if ok:
+        poly(p, mp(det.corners), GREEN, 2)
+        for q in det.saddles:
+            dot(p, mp(q), 2, MAGENTA)
+    else:
+        dashed(p, mp(c), RED)
+    p = titled(p, name, h=28, scale=0.55)
+    band = np.full((52, TILE, 3), 255, np.uint8)
+    put(band, "first image: " + ("found" if ok else "missed"), (6, 20), 0.5, (0, 150, 0) if ok else (0, 0, 220), 1)
+    put(band, f"found in {count}/{n}{extra}", (6, 44), 0.5)
+    return np.vstack([p, band])
+
+
+def fig_failures(n=N):
+    tiles, stats = [], {}
+    # occlusion of one edge, 20 %: same images with default and occluded=True
+    rng = np.random.default_rng([FAIL_SEED, 0])
+    cv2.setRNGSeed(FAIL_SEED)
+    bg = rd.background(W, H, rng, clutter=True)
+    cnt = {"default": 0, "occluded": 0}
+    first = None
+    for j in range(n):
+        R, t = rd.pose_from(0.75, rng.uniform(0, 50), rng.uniform(0, 360), rng.uniform(0, 360),
+                            (rng.uniform(-.18, .18), rng.uniform(-.09, .09)))
+        occ = edge_occluder(rng, 0.20)
+        tid = int(rng.integers(0, len(st.CODES)))
+        img, Hc = rd.render(st.module_matrix(tid), SIZE, K, R, t, bg, rng, occ=occ)
+        res = {}
+        for key, kw in (("default", {}), ("occluded", {"occluded": True})):
+            ds = st.detect(img, **kw)
+            mine = [d for d in ds if d.id == tid]
+            ok = bool(mine) and np.linalg.norm(mine[0].corners - corners_of(Hc), axis=1).mean() < hard.TOL
+            cnt[key] += ok
+            res[key] = (ok, mine[0] if mine else None)
+        if j == 0:
+            first = (img, Hc, res)
+    img, Hc, res = first
+    for key, name in (("default", "edge 20% hidden"), ("occluded", "same, occluded=True")):
+        tiles.append(_fail_tile(img, corners_of(Hc), res[key][1], res[key][0], name, cnt[key], n))
+        stats[name] = (cnt[key], n, res[key][0])
+    # strong motion blur, small tag in clutter: same generator as make_hard_cases_figure
+    for i, (name, p) in enumerate((("motion blur 24 px", dict(motion=24.0)), ("2.5 m (tag ~37 px)", dict(dist=2.5)))):
+        rng = np.random.default_rng([FAIL_SEED, 1 + i])
+        cv2.setRNGSeed(FAIL_SEED + 1 + i)
+        bg = rd.background(W, H, rng, clutter=True)
+        count, first = 0, None
+        for j in range(n):
+            img, tid, Hc = hard.make_image(bg, rng, p)
+            ok, det = hard.judge(img, tid, Hc)
+            count += ok
+            if j == 0:
+                first = (img, Hc, det, ok)
+        img, Hc, det, ok = first
+        tiles.append(_fail_tile(img, corners_of(Hc), det, ok, name, count, n))
+        stats[name] = (count, n, ok)
+    # fisheye 150 deg, edge tags, default lens=None: the scenes of make_fisheye_figure (seed 0 drawn)
+    model = fish.fisheye_model(150)
+    count, total, first = 0, 0, None
+    for s in range(n):
+        img, tags = fish.make_scene(model, s)
+        dets = st.detect(img, work_size=640)
+        res, _, _ = fish.judge(dets, tags)
+        for (uv, band), (tid, proj), d in zip(fish.CENTRES, tags, res):
+            if band != "edge":
+                continue
+            total += 1
+            count += d is not None
+            if first is None:
+                first = (img, fish.outline(proj), d)
+    img, out, d = first
+    tiles.append(_fail_tile(img, out, d, d is not None, "fisheye 150, edge, lens=None", count, total, " edge tags"))
+    stats["fisheye 150 edge"] = (count, total, d is not None)
+    return hcat(tiles, gap=6), stats
+
+
+FIGURES = {
+    "algo_marker_structure": fig_marker_layout,
+    "candidates": fig_candidates,
+    "decode": fig_decode,
+    "blurdec": fig_blurdec,
+    "saddle_window": fig_saddle_window,
+    "dense_fit": fig_dense_fit,
+    "lens_view": fig_lens_view,
+    "tracker_roi": fig_tracker_roi,
+    "detection_fields": fig_detection_fields,
+    "coords": fig_coords,
+    "getting_started": fig_getting_started,
+    "failures": fig_failures,
+}
+
+
+def main(out_dir="docs/img", only=None, n=N):
+    out_dir = Path(out_dir)
+    stats = {}
+    for name, fn in FIGURES.items():
+        if only and name not in only:
+            continue
+        img, s = fn(n) if name == "failures" else fn()
+        path = save(img, out_dir / f"{name}.png")
+        stats[name] = (path, img.shape, s)
+    return stats
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", dest="out_dir", default="docs/img")
+    ap.add_argument("--only", nargs="*", default=None, choices=list(FIGURES))
+    ap.add_argument("--n", type=int, default=N, help="images per condition in the failure figure")
+    a = ap.parse_args()
+    for name, (p, shape, s) in main(a.out_dir, a.only, a.n).items():
+        print(f"{name}: {shape[1]}x{shape[0]}  {p.stat().st_size / 1024:.0f} KB  {s}")

@@ -9,7 +9,7 @@ cv2.imwrite("tag0.png", st.draw(0))                 # マーカー画像
 open("tag0.svg", "w").write(st.svg(0, size_mm=100)) # 印刷用 SVG
 
 K = np.array([[920.0, 0, 639.5], [0, 920.0, 359.5], [0, 0, 1]])
-dist = np.zeros(5)
+dist = np.zeros(5)                                  # 歪みを補正した画像なので 0
 gray = cv2.imread("frame.png", cv2.IMREAD_GRAYSCALE)
 for d in st.detect(gray):
     rvec, tvec = d.pose(K, dist, size=0.10)         # size = 黒枠外側の一辺 [m]
@@ -17,6 +17,61 @@ for d in st.detect(gray):
 trk = st.Tracker()                                  # 動画：前フレームの周辺だけを探す
 dets = trk.update(gray)
 ```
+
+## 入力は歪みを補正した画像
+
+`detect` は、レンズの歪みを補正した画像（直線がまっすぐに写る画像）を前提にしています。タグ 1 枚の中を 1 つのホモグラフィで表すので、歪みが残っていると、サドル点と姿勢の精度が下がり、画像の端では見落としが増えます。歪みの小さいカメラ以外では、次の順に処理します。
+
+1. 校正: チェッカーボードを 10〜20 枚撮り、`cv2.calibrateCamera`（魚眼は `cv2.fisheye.calibrate`）で `K` と歪み係数を求める。1 回だけ。
+2. 補正: 各フレームを `cv2.remap` で補正する（対応表は 1 回だけ作る）。
+3. 検出: 補正した画像で `st.detect`。
+4. 姿勢: 補正後のカメラ行列 `K_new` と `dist = 0` で `d.pose`。
+
+```python
+import cv2, numpy as np, saddletag as st
+
+# 1. 校正（imgs: チェッカーボードのグレースケール画像のリスト、内側の交点 8×8、1 マス 26.7 mm）
+pattern, square = (8, 8), 0.0267
+obj = np.zeros((pattern[0] * pattern[1], 3), np.float32)
+obj[:, :2] = np.mgrid[0:pattern[0], 0:pattern[1]].T.reshape(-1, 2) * square
+objs, pts = [], []
+for g in imgs:
+    ok, c = cv2.findChessboardCorners(g, pattern)
+    if ok:
+        c = cv2.cornerSubPix(g, c, (5, 5), (-1, -1), (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_COUNT, 30, 1e-3))
+        objs.append(obj)
+        pts.append(c)
+h, w = imgs[0].shape
+rms, K, dist, _, _ = cv2.calibrateCamera(objs, pts, (w, h), None, None)
+
+# 2. 補正の対応表（alpha=0: 黒い縁が出ないように切り詰める）
+K_new, _ = cv2.getOptimalNewCameraMatrix(K, dist, (w, h), 0)
+maps = cv2.initUndistortRectifyMap(K, dist, None, K_new, (w, h), cv2.CV_16SC2)
+
+# 3, 4. フレームごと
+gray = cv2.remap(frame_gray, *maps, cv2.INTER_LINEAR)   # 1 枚だけなら cv2.undistort(frame_gray, K, dist, None, K_new)
+for d in st.detect(gray):
+    rvec, tvec = d.pose(K_new, np.zeros(5), size=0.10)
+```
+
+魚眼レンズでは、校正と補正を `cv2.fisheye` の関数に替えます。チェッカーボードの点（`objs`、`pts`）と画像の大きさ（`w`、`h`）は上の 1. と同じものを使い、`cv2.calibrateCamera` は呼びません。
+
+```python
+objs4 = [o.reshape(-1, 1, 3).astype(np.float64) for o in objs]
+pts4 = [c.reshape(-1, 1, 2).astype(np.float64) for c in pts]
+rms, K, D, _, _ = cv2.fisheye.calibrate(objs4, pts4, (w, h), np.zeros((3, 3)), np.zeros((4, 1)),
+                                        flags=cv2.fisheye.CALIB_RECOMPUTE_EXTRINSIC | cv2.fisheye.CALIB_FIX_SKEW)
+K_new = cv2.fisheye.estimateNewCameraMatrixForUndistortRectify(K, D, (w, h), np.eye(3), balance=0.0)
+maps = cv2.fisheye.initUndistortRectifyMap(K, D, np.eye(3), K_new, (w, h), cv2.CV_16SC2)
+gray = cv2.remap(frame_gray, *maps, cv2.INTER_LINEAR)
+# 1 枚だけなら gray = cv2.fisheye.undistortImage(frame_gray, K, D, Knew=K_new)（Knew を省くと使えない画像になる）
+for d in st.detect(gray):
+    rvec, tvec = d.pose(K_new, np.zeros(5), size=0.10)
+```
+
+- このコードは、合成の歪んだ画像（Brown の歪み k1 = −0.30、k2 = 0.10 と、画角 120° の等距離射影の魚眼）で、チェッカーボードの校正から姿勢まで通して確かめました（確かめたスクリプトはリポジトリに含めていません）。
+- `alpha`（`balance`）を 0 にすると、出力に黒い縁は出ませんが、画像の端が切れます。端まで残したいときは 1 に近づけます（そのぶん中央が縮みます）。
+- 画角の広い魚眼（目安 120° 以上）では、画像全体を 1 枚のピンホール画像へ補正すると、端が大きく引き伸ばされたり、出力から外れたりします。上の確かめでも、120° の魚眼の端に置いたタグは、補正前の画像では見つかるのに、補正後（`balance=0`）の画像では見つかりませんでした。このときは、補正せずにレンズモデルを渡す [lens=](#上級-魚眼広角レンズを補正せずに使う-lens) を試してください。補正の仕方ごとの検出数と時間は [全体の補正と lens= の比較](#全体の補正と-lens-の比較) にあります。
 
 ## ID とマーカーの生成
 
@@ -48,7 +103,7 @@ st.detect(gray, work_size=640, refine=True, small_tags=None, occluded=False, len
 | `refine` | `True` | フル解像度でのサドル点の精緻化、模様全体の相関の検査、合わせ込みを行う。`False` では四角形から求めた位置をそのまま返し、相関の検査もしない（`score` などは `None`） |
 | `small_tags` | `None`（= `st.SMALL_TAGS`、既定 `"auto"`） | 作業画像で復号できなかった小さな四角形らしい領域を、2 倍細かい倍率の切り出しで見直すか。`"off"`、`"auto"`、`"thorough"` のどれか |
 | `occluded` | `False` | 指や物が黒枠の一部にかかって輪郭が欠けたタグも探す |
-| `lens` | `None` | 魚眼・広角のレンズモデル。`st.lens.Fisheye(K)` か `st.lens.Brown(K, dist)` |
+| `lens` | `None` | 補正していない魚眼・広角画像を読むためのレンズモデル（上級。[lens=](#上級-魚眼広角レンズを補正せずに使う-lens) を参照） |
 
 ### small_tags
 
@@ -61,23 +116,6 @@ st.detect(gray, work_size=640, refine=True, small_tags=None, occluded=False, len
 ### occluded
 
 - `detect(gray, occluded=True)` で、指や物が黒枠の一部にかかって輪郭が欠けたタグも探す（既定は `False`）。輪郭に残った長い直線 4 本から枠を組み直し、読めるビットが全部一致し、読めないビットが 1 個以下で、枠と全体の相関の検査にも通ったものだけを採用します。1 フレームあたり約 +2 ms（1280×720 の鮮明な画像で 2.35 ms から 4.41 ms、1920×1080 で +67%、ぼけ・ブレで +29〜43%）。ふつうの画像では既定と同じ結果です。`refine=False` と一緒に指定すると効きません（無視されます）。
-
-### 魚眼・広角レンズ lens
-
-- 魚眼や強い広角では、校正したレンズモデルを `detect(gray, lens=...)` に渡す（既定は `None` で、結果は変わらない）。`st.lens.Fisheye(K)`（等距離射影、r = f·θ）か `st.lens.Brown(K, dist)`（OpenCV の歪み係数）。検出した各タグと、凸で中に模様のある塊（大きい順に最大 8 個）を、その方向を向いた仮想ピンホールカメラの切り出しで読み直し、点を元の画素へ戻します。読み直しで採るのは、訂正 1 ビット以下の検出だけです。戻した `d.saddles` は歪んだ画素座標なので、姿勢はレンズモデルで歪みを取ってから求めます。
-
-```python
-L = st.lens.Fisheye(K)  # K: 校正したカメラ行列(焦点距離と主点だけを使う)
-for d in st.detect(gray, lens=L):
-    obj = np.c_[(d.obj_modules - st.M / 2) * (0.10 / st.M), np.zeros(len(d.obj_modules))]
-    ok, rvec, tvec = cv2.solvePnP(obj, L.undistort(d.saddles), K, None, flags=cv2.SOLVEPNP_IPPE)
-```
-
-- `Fisheye(K)` は `K[0, 0]`（焦点距離）と主点だけを使います。`Brown(K, dist)` の `dist` は `cv2.projectPoints` と同じ形式（4、5、8、12、14 個）で、`None` なら歪みなしです。
-- どちらのモデルも `project(P)`（カメラ座標の点 → 画素）、`unproject(uv)`（画素 → 正規化座標 x/z, y/z）、`undistort(uv)`（画素 → 歪みのないカメラ `K` の画素）を持ちます。`undistort` の結果は `cv2.solvePnP(..., K, None)` にそのまま渡せます。
-- 光軸から 85° を超える方向（`st.lens.MAX_THETA`）は使いません（`NaN` になります）。
-- 合成の魚眼画像での検出例（既定と `lens` ありの比較）の図は [評価](evaluation.md#魚眼カメラでの検出例) にあります。
-- 処理時間は大きく増えます（魚眼 150° の中間で既定の 9〜15 倍）。歪みの小さいレンズでは、小さいタグの回転誤差がかえって悪くなることがあるので、`lens` を渡さないほうがよい。数値は [評価](evaluation.md) と [既知の弱点](limitations.md) を見てください。
 
 ## 戻り値 Detection
 
@@ -94,6 +132,10 @@ for d in st.detect(gray, lens=L):
 | `iso` | 等方的なぼけのモデルでの相関（ぼけを推定したときだけ。ほかは `None`） |
 | `fit` | 合わせ込みの相関。合わせ込みまで進まなかったときは `None`（合わせ込みの結果が元の位置から動きすぎて使わなかったときも、値は残る） |
 
+![Detection の主なフィールド: corners、saddles、H で写したモジュールの格子](../img/detection_fields.png)
+
+合成画像（ID 5）の検出 1 件を描いたものです。黄色が `corners`（番号は格納順）、マゼンタが `saddles`、薄い緑が `H` でモジュール座標の格子を画素へ写した線です。水色の丸は `saddles[0]` で、対応する `obj_modules[0]` は (2, 2) です。赤と緑の矢印はモジュール座標の x と y の向きです。右の欄は、同じ検出の各フィールドの値です。
+
 - 画素座標は、整数が画素の中心です。
 - 灰色の物で隠れて差分値がほぼ 0 になったブロックは「読めない」ブロック（消失）として数え、読めない数 e と読めるのに違う数 t が 2t + e < 5 のときだけ採用します（読めない 3〜4 個を辞書で補うと、`Detection.hamming` は 3〜4 になる）。
 - 強くブレたタグを型紙との相関で読み直した検出は、`hamming` が 0 になります（辞書の語との差ではなく、型紙との相関で ID を決めたため）。この検出は精度が低めです（[既知の弱点](limitations.md)）。
@@ -107,6 +149,10 @@ sols = d.poses(K, dist, size)               # [(rvec, tvec, rms_px), (rvec, tvec
 ```
 
 - `pose()` はサドル点から IPPE で姿勢を求め、LM で精密化します。タグの座標系は、原点が中心、x が右、y が下、z がタグの奥向きです。
+
+![座標系: モジュール座標とタグの座標系、カメラ座標系での rvec と tvec、合成画像に描いた軸](../img/coords.png)
+
+(a) は `obj_modules` のモジュール座標（原点は黒枠の外側の左上）と、`pose()` のタグの座標系（原点は中心）です。(b) はカメラ座標系（z が光軸）で、`tvec` がタグの中心、`rvec` がタグの軸の向きです。(c) は合成画像に `pose()` の x（赤）、y（緑）と、カメラ側を向いた −z（青）を描いたものです。
 - `poses()` は、平面の 2 つの解（傾きの向きが逆の組）を、それぞれ LM で精密化して IPPE の順で返します。`rms_px` は再投影誤差の RMS（px）です。1 番目は `pose()` と同じです。2 つの RMS が近いときは、その画像だけでは傾きの向きが決まっていません（前後のフレームなど別の情報で選べます。[既知の弱点](limitations.md)）。
 
 ## 動画 Tracker
@@ -129,6 +175,54 @@ st.Tracker(work_size=640, margin=0.6, redetect_every=30, small_tags=None, occlud
 - `st.Tracker(redetect_every=0)` は周期的な全画面検出を止める。新しいタグを探すことはしない（見失ったタグを探す全画面検出のときに、たまたま写っている新しいタグは拾うが、保証はない）。追跡中に見失ったタグは、間隔を 1, 2, 4, … 32 フレームと空けながら全画面で探し直す（戻らない間も、32 フレームに 1 回は全画面検出が走る）。
 - `st.Tracker(occluded=True)` は、追跡中のタグが予測位置の周辺で見つからないとき、同じ切り出しにもう 1 回 `detect(occluded=True)` を試す（既定は `False`）。救済できれば、指が枠にかかっても全画面の検出に戻らず ID が続く（救済に失敗すれば従来どおり見失い、全画面の検出に戻る）。全画面の検出には使わない。追跡が続いている間は費用が増えない。
 - `Tracker(K=K, dist=dist, size=size)` と `Tracker.pose(d)` で、姿勢の 2 解の取り違えを減らせます。`Tracker` が ID ごとに前のフレームの 2 解を 2 本の枝としてつなぎ、直近 5 フレームの再投影 RMS の対数の和が小さい枝を返します。記憶のない最初のフレームは IPPE の 1 番目で `pose()` と同じ、見失うと記憶を消します。同じ ID のタグが 1 フレームに 2 枚以上写るときは、記憶を使わず各タグに `pose()` と同じ値を返します。`update()` の戻り値は `K` の有無で変わりません。`K` と `size` なしで呼ぶか、`d` が直前の `update()` の戻り値でないと `ValueError` です。効果と、正しかった姿勢を外すことがある点は [既知の弱点](limitations.md) にあります。
+
+## 上級: 魚眼・広角レンズを補正せずに使う lens=
+
+画角の広い魚眼（目安 120° 以上）で、[画像全体の補正](#入力は歪みを補正した画像) では端のタグが大きく引き伸ばされたり切れたりする場合の選択肢です。1 枚のピンホール画像には 180° 近い視野は入らず、入る範囲でも端ほど引き伸ばされるため、`lens=` は画像全体ではなく、タグの候補ごとにその方向を向いた小さな切り出しを作って読みます。
+
+![lens= の仮想ピンホールカメラ: 魚眼画像、全体を 1 枚に補正した場合、候補ごとの切り出し、元の画素へ戻した点](../img/lens_view.png)
+
+合成の魚眼 150°（等距離射影）の画像です。(b) は画像全体を 1 つのピンホールカメラへ補正したもので、端のタグ（緑）は大きく引き伸ばされ、元と同じ大きさの出力（オレンジの破線）には入りません。(c) は `lens=` が作る、候補の方向を向いた切り出しで、(d) はそこで見つけた点を元の魚眼の画素へ戻したものです。
+
+- 魚眼や強い広角では、校正したレンズモデルを `detect(gray, lens=...)` に渡す（既定は `None` で、結果は変わらない）。`st.lens.Fisheye(K)`（等距離射影、r = f·θ）か `st.lens.Brown(K, dist)`（OpenCV の歪み係数）。検出した各タグと、凸で中に模様のある塊（大きい順に最大 8 個）を、その方向を向いた仮想ピンホールカメラの切り出しで読み直し、点を元の画素へ戻します。読み直しで採るのは、訂正 1 ビット以下の検出だけです。戻した `d.saddles` は歪んだ画素座標なので、姿勢はレンズモデルで歪みを取ってから求めます。
+
+```python
+L = st.lens.Fisheye(K)  # K: 校正したカメラ行列(焦点距離と主点だけを使う)
+for d in st.detect(gray, lens=L):
+    obj = np.c_[(d.obj_modules - st.M / 2) * (0.10 / st.M), np.zeros(len(d.obj_modules))]
+    ok, rvec, tvec = cv2.solvePnP(obj, L.undistort(d.saddles), K, None, flags=cv2.SOLVEPNP_IPPE)
+```
+
+- `Fisheye(K)` は `K[0, 0]`（焦点距離）と主点だけを使います。`Brown(K, dist)` の `dist` は `cv2.projectPoints` と同じ形式（4、5、8、12、14 個）で、`None` なら歪みなしです。
+- どちらのモデルも `project(P)`（カメラ座標の点 → 画素）、`unproject(uv)`（画素 → 正規化座標 x/z, y/z）、`undistort(uv)`（画素 → 歪みのないカメラ `K` の画素）を持ちます。`undistort` の結果は `cv2.solvePnP(..., K, None)` にそのまま渡せます。
+- 光軸から 85° を超える方向（`st.lens.MAX_THETA`）は使いません（`NaN` になります）。
+- 合成の魚眼画像での検出例（既定と `lens` ありの比較）の図は [評価](evaluation.md#魚眼カメラでの検出例) にあります。
+- 処理時間は大きく増えます（魚眼 150° の中間で既定の 9〜15 倍）。歪みの小さいレンズでは、小さいタグの回転誤差がかえって悪くなることがあるので、`lens` を渡さないほうがよい。数値は [評価](evaluation.md) と [既知の弱点](limitations.md) を見てください。
+
+### 全体の補正と lens= の比較
+
+合成画像（1280×720、タグの一辺 60 px と 120 px、位置は中央・中間・端、各条件 200 枚）で、補正せずに `detect` に渡す場合（既定）、画像全体を補正してから渡す 3 通り、`lens=` を比べました。
+
+- **解像度を保つ**: 補正後も元の焦点距離と 1280×720 のまま（`alpha=0`、`balance=0` に近い）。端が出力から外れる。
+- **同じ大きさに全体を入れる**: 1280×720 のまま、元の画像が全部入るように焦点距離を縮める（`alpha=1` に近い）。中央が縮む。
+- **出力を大きくする**: 元の焦点距離のまま、元の画像が全部入る大きさに出力を広げる（魚眼 150° で 3841×2161）。`work_size` も出力に合わせて大きくした（最大 1920）。
+
+レンズごとの検出数（6 条件 × 200 枚 = 1200 枚あたり）と、括弧内は別 ID の件数です。
+
+| レンズ | 既定（補正なし） | 補正: 解像度を保つ | 補正: 同じ大きさに全体 | 補正: 出力を大きく | lens= |
+|---|---|---|---|---|---|
+| 広角（Brown） | 1189（0） | 900（0） | 1191（0） | 1192（0） | 1192（0） |
+| 魚眼 120° | 1100（0） | 754（0） | 1150（2） | 1158（2） | 1146（0） |
+| 魚眼 150° | 952（1） | 668（0） | 887（6） | 1085（7） | 1070（1） |
+| 魚眼 180° | 790（4） | 546（0） | 727（3） | 856（8） | 951（4） |
+
+1 枚あたりの時間（中央値、補正の `remap` を含む）は、既定と、1280×720 のままの補正 2 通りが 3〜5 ms、出力を大きくする補正が広角で約 9 ms、魚眼 150° と 180° で約 40 ms、`lens=` が魚眼で 46〜62 ms、広角で約 100〜120 ms でした（精度の測定と同時に測った参考値）。乱数 36 と 37 の 2 回で、測定のスクリプトはリポジトリに含めていません。
+
+- **広角**: 全体を補正すれば十分です。ただし「解像度を保つ」補正（`alpha=0`）では端のタグを落とします（1189 → 900）。`alpha=1` にするか、出力を大きくしてください。`lens=` は時間がかかるだけで得はありません。
+- **魚眼 120°〜150°**: 出力を大きくする補正（`work_size` も大きくする）が、`lens=` と同じくらい見つかり、少し速いです。ただし別 ID が増えます（150° で 7 件、`lens=` は 1 件）。端のタグの回転誤差（中央値）も `lens=` のほうが小さめです（150° の端・120 px で 0.009° と 0.024°）。
+- **魚眼 180°**: 1 枚のピンホール画像には入りきらないので、`lens=` がいちばん多く見つかります。差は端で大きく、端・120 px では 200 枚中 115 枚と、補正したどの方法（50 枚以下）よりも多いです。
+- 補正の対応表（`initUndistortRectifyMap`）を作る時間は、1 回だけで 3〜60 ms です。
+
 
 ## 画像の階調 set_gamma
 
