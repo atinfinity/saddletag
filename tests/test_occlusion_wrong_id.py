@@ -28,6 +28,7 @@ def _middle_covered(seed, sid):
 @pytest.mark.parametrize("sid,seed", [(4, 3), (4, 5), (31, 8), (31, 24)])
 def test_covered_tag_never_returns_another_id(sid, seed):
     dets = st.detect(_middle_covered(seed, sid))
+    assert dets, "the covered tag is not detected at all"
     assert all(d.id == sid for d in dets)
 
 
@@ -73,4 +74,7 @@ def test_decode_rejects_too_many_erasures_or_errors():
     word = a ^ (1 << 10)                           # t = 1 readable error, e = 2: 2t + e = 4 passes ...
     assert st._decode(word, e2) == (4, 0)
     word = a ^ (1 << 10) ^ (1 << 2) ^ (1 << 3)     # ... t = 3, e = 2: rejected
-    assert st._decode(word, e2)[0] != 4
+    assert st._decode(word, e2) == (-1, 0)
+    # t = 1, e = 2 passes 2t + e < 5, but 3 differing bits in all exceed MAX_CORR with a readable error: rejected
+    word = a ^ (1 << 10) ^ 1 ^ 2
+    assert st._decode(word, e2) == (-1, 0)
