@@ -1,0 +1,716 @@
+{
+ "env": {
+  "date": "2026-12-19",
+  "python": "3.12.13",
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "machine": "arm64",
+  "numpy": "2.5.5",
+  "opencv": "5.1.0",
+  "opencv_dist": "5.1.0.95",
+  "pupil_apriltags": "1.0.4.post11",
+  "saddletag": "0.1.0"
+ },
+ "dataset": {
+  "source": "Wikimedia Commons, CC0 1.0 (fetch_commons_cc0.py)",
+  "images": 613,
+  "queries": [
+   "bathroom",
+   "bookshelf",
+   "classroom",
+   "corridor",
+   "keyboard",
+   "kitchen",
+   "laboratory",
+   "library interior",
+   "living room",
+   "office interior",
+   "shop interior",
+   "supermarket",
+   "tiled floor",
+   "warehouse interior",
+   "workshop interior"
+  ],
+  "licenses": [
+   "CC0"
+  ]
+ },
+ "views": {
+  "full": "whole photograph",
+  "warp": "4 random views per photograph to 640x480 (as eval_survey.py neg)",
+  "_dim": "x0.06, noise 2"
+ },
+ "min_score": [
+  0.77,
+  0.83
+ ],
+ "min_inner": 0.5,
+ "seed": 47,
+ "false_positives": {
+  "default": {
+   "views": 6130,
+   "detections": 0,
+   "views_with_detection": 0,
+   "by_view": {
+    "full": {
+     "views": 613,
+     "detections": 0,
+     "views_with_detection": 0
+    },
+    "full_dim": {
+     "views": 613,
+     "detections": 0,
+     "views_with_detection": 0
+    },
+    "warp": {
+     "views": 2452,
+     "detections": 0,
+     "views_with_detection": 0
+    },
+    "warp_dim": {
+     "views": 2452,
+     "detections": 0,
+     "views_with_detection": 0
+    }
+   }
+  },
+  "occluded": {
+   "views": 6130,
+   "detections": 0,
+   "views_with_detection": 0,
+   "by_view": {
+    "full": {
+     "views": 613,
+     "detections": 0,
+     "views_with_detection": 0
+    },
+    "full_dim": {
+     "views": 613,
+     "detections": 0,
+     "views_with_detection": 0
+    },
+    "warp": {
+     "views": 2452,
+     "detections": 0,
+     "views_with_detection": 0
+    },
+    "warp_dim": {
+     "views": 2452,
+     "detections": 0,
+     "views_with_detection": 0
+    }
+   }
+  },
+  "nofloor": {
+   "views": 6130,
+   "detections": 12,
+   "views_with_detection": 9,
+   "by_view": {
+    "full": {
+     "views": 613,
+     "detections": 3,
+     "views_with_detection": 2
+    },
+    "full_dim": {
+     "views": 613,
+     "detections": 0,
+     "views_with_detection": 0
+    },
+    "warp": {
+     "views": 2452,
+     "detections": 9,
+     "views_with_detection": 7
+    },
+    "warp_dim": {
+     "views": 2452,
+     "detections": 0,
+     "views_with_detection": 0
+    }
+   }
+  },
+  "nofloor_occluded": {
+   "views": 6130,
+   "detections": 12,
+   "views_with_detection": 9,
+   "by_view": {
+    "full": {
+     "views": 613,
+     "detections": 3,
+     "views_with_detection": 2
+    },
+    "full_dim": {
+     "views": 613,
+     "detections": 0,
+     "views_with_detection": 0
+    },
+    "warp": {
+     "views": 2452,
+     "detections": 9,
+     "views_with_detection": 7
+    },
+    "warp_dim": {
+     "views": 2452,
+     "detections": 0,
+     "views_with_detection": 0
+    }
+   }
+  }
+ },
+ "distribution": {
+  "nofloor": {
+   "candidates": 12,
+   "images": 8,
+   "score": {
+    "n": 12,
+    "min": 0.49554412858790187,
+    "p10": 0.522459873872604,
+    "median": 0.5921001774201546,
+    "p90": 0.7024284090909553,
+    "max": 0.7047360966673845
+   },
+   "inner": {
+    "n": 12,
+    "min": 0.07573157548904419,
+    "p10": 0.07625872567296028,
+    "median": 0.16588275134563446,
+    "p90": 0.24007904380559922,
+    "max": 0.2937198281288147
+   },
+   "score_hist": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    5,
+    4,
+    2,
+    0,
+    0
+   ],
+   "inner_hist": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    3,
+    6,
+    3,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "hist_edges": [
+    -1.0,
+    -0.9,
+    -0.8,
+    -0.7,
+    -0.6,
+    -0.5,
+    -0.4,
+    -0.3,
+    -0.2,
+    -0.1,
+    0.0,
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.9,
+    1.0
+   ],
+   "passes_score": 0,
+   "passes_score_and_inner": 0,
+   "passes_score_fails_inner": 0,
+   "fails_score_passes_inner": 0,
+   "inner_none": 0,
+   "by_hamming": {
+    "0": 0,
+    "1": 3,
+    "2": 9
+   }
+  },
+  "nofloor_occluded": {
+   "candidates": 12,
+   "images": 8,
+   "score": {
+    "n": 12,
+    "min": 0.49554412858790187,
+    "p10": 0.522459873872604,
+    "median": 0.5921001774201546,
+    "p90": 0.7024284090909553,
+    "max": 0.7047360966673845
+   },
+   "inner": {
+    "n": 12,
+    "min": 0.07573157548904419,
+    "p10": 0.07625872567296028,
+    "median": 0.16588275134563446,
+    "p90": 0.24007904380559922,
+    "max": 0.2937198281288147
+   },
+   "score_hist": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    5,
+    4,
+    2,
+    0,
+    0
+   ],
+   "inner_hist": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    3,
+    6,
+    3,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "hist_edges": [
+    -1.0,
+    -0.9,
+    -0.8,
+    -0.7,
+    -0.6,
+    -0.5,
+    -0.4,
+    -0.3,
+    -0.2,
+    -0.1,
+    0.0,
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.9,
+    1.0
+   ],
+   "passes_score": 0,
+   "passes_score_and_inner": 0,
+   "passes_score_fails_inner": 0,
+   "fails_score_passes_inner": 0,
+   "inner_none": 0,
+   "by_hamming": {
+    "0": 0,
+    "1": 3,
+    "2": 9
+   }
+  }
+ },
+ "candidates": [
+  {
+   "config": "nofloor",
+   "image": "0033_Asikkala_Library_interior_2.jpg",
+   "i": 33,
+   "view": "warp3",
+   "id": 22,
+   "hamming": 2,
+   "score": 0.604442494813045,
+   "inner": 0.2437475174665451,
+   "fit": null,
+   "blur": null,
+   "side_px": 19.1,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor_occluded",
+   "image": "0033_Asikkala_Library_interior_2.jpg",
+   "i": 33,
+   "view": "warp3",
+   "id": 22,
+   "hamming": 2,
+   "score": 0.604442494813045,
+   "inner": 0.2437475174665451,
+   "fit": null,
+   "blur": null,
+   "side_px": 19.1,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor",
+   "image": "0091_Horton_KS_post_office_interior_SW_corner_1.JPG",
+   "i": 91,
+   "view": "full",
+   "id": 26,
+   "hamming": 2,
+   "score": 0.49554412858790187,
+   "inner": 0.19805210828781128,
+   "fit": null,
+   "blur": null,
+   "side_px": 24.5,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor_occluded",
+   "image": "0091_Horton_KS_post_office_interior_SW_corner_1.JPG",
+   "i": 91,
+   "view": "full",
+   "id": 26,
+   "hamming": 2,
+   "score": 0.49554412858790187,
+   "inner": 0.19805210828781128,
+   "fit": null,
+   "blur": null,
+   "side_px": 24.5,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor",
+   "image": "0099_Helium_and_Hydrogen_gas_demonstration.jpg",
+   "i": 99,
+   "view": "warp3",
+   "id": 23,
+   "hamming": 1,
+   "score": 0.6041430850107086,
+   "inner": 0.07963615655899048,
+   "fit": null,
+   "blur": null,
+   "side_px": 29.1,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor_occluded",
+   "image": "0099_Helium_and_Hydrogen_gas_demonstration.jpg",
+   "i": 99,
+   "view": "warp3",
+   "id": 23,
+   "hamming": 1,
+   "score": 0.6041430850107086,
+   "inner": 0.07963615655899048,
+   "fit": null,
+   "blur": null,
+   "side_px": 29.1,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor",
+   "image": "0187_Ba_o_de_un_Supermercado_Ley_Mazatl_n_21_de_octubre_de_2022.jpg",
+   "i": 187,
+   "view": "warp0",
+   "id": 21,
+   "hamming": 2,
+   "score": 0.5800572698296006,
+   "inner": 0.17068563401699066,
+   "fit": null,
+   "blur": null,
+   "side_px": 31.4,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor_occluded",
+   "image": "0187_Ba_o_de_un_Supermercado_Ley_Mazatl_n_21_de_octubre_de_2022.jpg",
+   "i": 187,
+   "view": "warp0",
+   "id": 21,
+   "hamming": 2,
+   "score": 0.5800572698296006,
+   "inner": 0.17068563401699066,
+   "fit": null,
+   "blur": null,
+   "side_px": 31.4,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor",
+   "image": "0187_Ba_o_de_un_Supermercado_Ley_Mazatl_n_21_de_octubre_de_2022.jpg",
+   "i": 187,
+   "view": "warp1",
+   "id": 21,
+   "hamming": 2,
+   "score": 0.5680412934072803,
+   "inner": 0.14023877680301666,
+   "fit": null,
+   "blur": null,
+   "side_px": 55.9,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor",
+   "image": "0187_Ba_o_de_un_Supermercado_Ley_Mazatl_n_21_de_octubre_de_2022.jpg",
+   "i": 187,
+   "view": "warp1",
+   "id": 13,
+   "hamming": 2,
+   "score": 0.5756285595551752,
+   "inner": 0.16107986867427826,
+   "fit": null,
+   "blur": null,
+   "side_px": 68.8,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor_occluded",
+   "image": "0187_Ba_o_de_un_Supermercado_Ley_Mazatl_n_21_de_octubre_de_2022.jpg",
+   "i": 187,
+   "view": "warp1",
+   "id": 21,
+   "hamming": 2,
+   "score": 0.5680412934072803,
+   "inner": 0.14023877680301666,
+   "fit": null,
+   "blur": null,
+   "side_px": 55.9,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor_occluded",
+   "image": "0187_Ba_o_de_un_Supermercado_Ley_Mazatl_n_21_de_octubre_de_2022.jpg",
+   "i": 187,
+   "view": "warp1",
+   "id": 13,
+   "hamming": 2,
+   "score": 0.5756285595551752,
+   "inner": 0.16107986867427826,
+   "fit": null,
+   "blur": null,
+   "side_px": 68.8,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor",
+   "image": "0226_La_Junta_Colorado_post_office_interior_4.JPG",
+   "i": 226,
+   "view": "warp0",
+   "id": 20,
+   "hamming": 2,
+   "score": 0.7047360966673845,
+   "inner": 0.20706278085708618,
+   "fit": null,
+   "blur": null,
+   "side_px": 20.4,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor_occluded",
+   "image": "0226_La_Junta_Colorado_post_office_interior_4.JPG",
+   "i": 226,
+   "view": "warp0",
+   "id": 20,
+   "hamming": 2,
+   "score": 0.7047360966673845,
+   "inner": 0.20706278085708618,
+   "fit": null,
+   "blur": null,
+   "side_px": 20.4,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor",
+   "image": "0251_December_31_in_Japan_at_a_supermarket_no_bread.jpg",
+   "i": 251,
+   "view": "full",
+   "id": 22,
+   "hamming": 1,
+   "score": 0.5217788586681086,
+   "inner": 0.07573157548904419,
+   "fit": null,
+   "blur": null,
+   "side_px": 70.5,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor",
+   "image": "0251_December_31_in_Japan_at_a_supermarket_no_bread.jpg",
+   "i": 251,
+   "view": "full",
+   "id": 22,
+   "hamming": 1,
+   "score": 0.5285890107130621,
+   "inner": 0.07588345557451248,
+   "fit": null,
+   "blur": null,
+   "side_px": 63.4,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor_occluded",
+   "image": "0251_December_31_in_Japan_at_a_supermarket_no_bread.jpg",
+   "i": 251,
+   "view": "full",
+   "id": 22,
+   "hamming": 1,
+   "score": 0.5217788586681086,
+   "inner": 0.07573157548904419,
+   "fit": null,
+   "blur": null,
+   "side_px": 70.5,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor_occluded",
+   "image": "0251_December_31_in_Japan_at_a_supermarket_no_bread.jpg",
+   "i": 251,
+   "view": "full",
+   "id": 22,
+   "hamming": 1,
+   "score": 0.5285890107130621,
+   "inner": 0.07588345557451248,
+   "fit": null,
+   "blur": null,
+   "side_px": 63.4,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor",
+   "image": "0317_Living_room_of_a_typical_rural_house_in_northeast_Brazil.jpg",
+   "i": 317,
+   "view": "warp3",
+   "id": 8,
+   "hamming": 2,
+   "score": 0.6864921722968431,
+   "inner": 0.19906066358089447,
+   "fit": null,
+   "blur": null,
+   "side_px": 36.6,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor",
+   "image": "0317_Living_room_of_a_typical_rural_house_in_northeast_Brazil.jpg",
+   "i": 317,
+   "view": "warp3",
+   "id": 5,
+   "hamming": 2,
+   "score": 0.665251835757969,
+   "inner": 0.14522214233875275,
+   "fit": null,
+   "blur": null,
+   "side_px": 36.4,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor_occluded",
+   "image": "0317_Living_room_of_a_typical_rural_house_in_northeast_Brazil.jpg",
+   "i": 317,
+   "view": "warp3",
+   "id": 8,
+   "hamming": 2,
+   "score": 0.6864921722968431,
+   "inner": 0.19906066358089447,
+   "fit": null,
+   "blur": null,
+   "side_px": 36.6,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor_occluded",
+   "image": "0317_Living_room_of_a_typical_rural_house_in_northeast_Brazil.jpg",
+   "i": 317,
+   "view": "warp3",
+   "id": 5,
+   "hamming": 2,
+   "score": 0.665251835757969,
+   "inner": 0.14522214233875275,
+   "fit": null,
+   "blur": null,
+   "side_px": 36.4,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor",
+   "image": "0545_Rimi_supermarket_at_Kaunas_Mega_mall_2025_produce_section.jpg",
+   "i": 545,
+   "view": "warp2",
+   "id": 13,
+   "hamming": 2,
+   "score": 0.7041991020680789,
+   "inner": 0.2937198281288147,
+   "fit": null,
+   "blur": null,
+   "side_px": 31.6,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor_occluded",
+   "image": "0545_Rimi_supermarket_at_Kaunas_Mega_mall_2025_produce_section.jpg",
+   "i": 545,
+   "view": "warp2",
+   "id": 13,
+   "hamming": 2,
+   "score": 0.7041991020680789,
+   "inner": 0.2937198281288147,
+   "fit": null,
+   "blur": null,
+   "side_px": 31.6,
+   "passes_score": false,
+   "passes_inner": false
+  }
+ ]
+}
