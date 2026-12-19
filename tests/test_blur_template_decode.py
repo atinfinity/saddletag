@@ -72,3 +72,17 @@ def test_no_template_decode_without_refine_and_clean_tag_unchanged():
     img, _ = _blurred(5, 30, 100, 10, 0, L=1.0)      # (almost) no blur: decoded exactly, no template result is used
     dets = st.detect(img)
     assert [d.id for d in dets] == [5] and dets[0].hamming == 0
+
+
+@pytest.mark.parametrize("tid,tilt,azim,roll,ang", [(3, 0, 0, 0, 0), (5, 30, 100, 10, 5), (20, 20, 50, 5, 170)])
+def test_template_decode_is_dropped_when_the_dense_fit_is_below_the_gate(monkeypatch, tid, tilt, azim, roll, ang):
+    # #78: the d.fit gate (_BLURDEC_MIN_FIT) applies to template-decoded detections (a false `elif weak and (...)`
+    # falls through to the `elif blurdec` gate); guard it so a refactor of that chain cannot drop it
+    img, _ = _blurred(tid, tilt, azim, roll, ang)
+    dets = st.detect(img)
+    assert [d.id for d in dets] == [tid]
+    fit = dets[0].fit
+    monkeypatch.setattr(st, "_BLURDEC_MIN_FIT", fit - 1e-4)
+    assert [d.id for d in st.detect(img)] == [tid]
+    monkeypatch.setattr(st, "_BLURDEC_MIN_FIT", fit + 1e-4)
+    assert st.detect(img) == []
