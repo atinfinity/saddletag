@@ -19,6 +19,9 @@ extra_javascript = [
   "https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js",
 ]
 
+# 左のメニューの節の見出しとページを見分けやすくする
+extra_css = ["stylesheets/extra.css"]
+
 # トップは docs/README.md（Zensical は README.md を index.md と同じに扱う）。
 # GitHub で docs/ を開いたときの目次と同じ文書を、サイトのトップにする。
 nav = [
