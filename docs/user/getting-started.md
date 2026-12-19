@@ -1,0 +1,176 @@
+# はじめに
+
+インストールから、タグの印刷、1 枚の画像での検出、姿勢推定、動画での追跡までを順に動かします。この文書のコードは、上から順に実行すると、そのまま動きます（カメラがなくても、付属の合成画像レンダラでテスト用の画像と動画を作ります）。
+
+## 1. インストール
+
+Python 3.12 以上が要ります。依存は numpy と OpenCV（`opencv-python`）だけです。
+
+[uv](https://docs.astral.sh/uv/) を使う場合は、リポジトリを clone して同期します。
+
+```sh
+git clone https://github.com/atinfinity/saddletag.git
+cd saddletag
+uv sync
+uv run saddletag              # 辞書の概要を表示して、入ったことを確かめる
+```
+
+pip を使う場合は、clone したディレクトリで入れます。
+
+```sh
+pip install .
+saddletag
+```
+
+どちらも、次の 1 行が出れば入っています。
+
+```
+SaddleTag: 4x4 blocks, 10x10 modules, 32 ids, min Hamming distance 5
+```
+
+以下の `python` は、uv なら `uv run python`、pip なら仮想環境の `python` で実行します。
+
+## 2. タグを作って印刷する
+
+ID は 0〜31 の 32 個です。`st.draw()` は画面表示用の画像、`st.svg()` は印刷用の SVG を返します。
+
+```python
+import cv2
+import saddletag as st
+
+print(len(st.CODES), st.M)                      # 32 10
+cv2.imwrite("tag0.png", st.draw(0))             # 0〜31 の ID
+with open("tag0.svg", "w") as f:
+    f.write(st.svg(0, size_mm=100))             # 黒枠の外側が 100 mm
+```
+
+- `tag0.png` は 480×480 px です（10×10 モジュールに、白い余白 1 モジュールずつ、1 モジュール 40 px）。
+- `tag0.svg` は、黒枠の外側の一辺が `size_mm` になるように mm 単位で書いてあります。余白を含めた全体は 120 mm です。印刷するときは拡大縮小をしない（等倍）設定にし、印刷した黒枠の一辺を定規で測って、姿勢推定の `size` に使います。
+- 周囲に 1 モジュール以上の白い余白を残してください。検出器は黒枠の外側の白い余白も確かめます。
+- タブレットやモニターに表示してもかまいません。その場合は `tag0.png` を等倍以上で表示し、表示された黒枠の一辺を測ります。指が画面にかかると暗く写るため、遮蔽に対しては印刷物より不利になる見込みです（[既知の弱点](limitations.md)、実機では未確認）。
+
+同じ方法で作った SVG が [docs/saddletag_id0_100mm.svg](../saddletag_id0_100mm.svg)（ID 0、黒枠 100 mm）にあります。
+
+## 3. 1 枚の画像で検出する
+
+カメラで撮った写真があれば、それを `frame.png` として使えます。ここでは、付属のレンダラ（`saddletag.render`）で、距離 0.75 m、30° 傾けた ID 5 のタグの合成画像を作ります。
+
+```python
+import cv2
+import numpy as np
+import saddletag as st
+from saddletag import render as rd
+
+W, H, F = 1280, 720, 920.0
+K = np.array([[F, 0, W / 2 - 0.5], [0, F, H / 2 - 0.5], [0, 0, 1]])
+rng = np.random.default_rng(1)
+bg = rd.background(W, H, rng)
+R, t = rd.pose_from(0.75, 30, 45, 10)           # 距離 0.75 m、傾き 30°
+img, _ = rd.render(st.module_matrix(5), 0.10, K, R, t, bg, rng)
+cv2.imwrite("frame.png", img)
+```
+
+コマンドラインで検出すると、ID と四隅の画素座標が出ます。
+
+```sh
+uv run saddletag frame.png
+```
+
+```
+SaddleTag: 4x4 blocks, 10x10 modules, 32 ids, min Hamming distance 5
+5 [[587.87, 289.26], [705.55, 315.82], [690.25, 428.57], [579.32, 399.32]]
+```
+
+## 4. 姿勢を求める
+
+Python からは `st.detect()` を呼びます。入力は 8 ビットのグレースケール画像です。姿勢には、校正したカメラ行列 `K` と歪み係数 `dist`、黒枠の外側の一辺 `size`（m）が要ります。ここでは合成画像と同じ `K` を使い、歪みはありません。
+
+```python
+import cv2
+import numpy as np
+import saddletag as st
+
+W, H, F = 1280, 720, 920.0
+K = np.array([[F, 0, W / 2 - 0.5], [0, F, H / 2 - 0.5], [0, 0, 1]])
+dist = np.zeros(5)
+
+gray = cv2.imread("frame.png", cv2.IMREAD_GRAYSCALE)
+for d in st.detect(gray):
+    print(d.id, d.hamming, round(d.score, 3), d.corners.round(1).tolist())
+    rvec, tvec = d.pose(K, dist, size=0.10)     # size = 黒枠外側の一辺 [m]
+    print(tvec.ravel().round(4))
+```
+
+```
+5 0 0.995 [[587.9, 289.3], [705.5, 315.8], [690.3, 428.6], [579.3, 399.3]]
+[-0.      0.      0.7498]
+```
+
+`tvec` はカメラ座標でのタグ中心（m）です。真値は (0, 0, 0.75) です。タグの座標系は、原点が中心、x が右、y が下、z がタグの奥向きです。戻り値のほかのフィールドは [使い方](usage.md#戻り値-detection) を見てください。
+
+カメラで撮った画像では、次の点に気をつけてください。
+
+- `K` と `dist` は、`cv2.calibrateCamera` などで校正した値を使います。
+- sRGB などガンマのかかった画像では `st.set_gamma("srgb")` を先に呼びます（ぼけたタグの合わせ込みが線形の光で行われます）。
+- 魚眼や強い広角のレンズでは `detect(gray, lens=...)` を使います（[使い方](usage.md#魚眼広角レンズ-lens)）。
+
+## 5. 動画で追跡する
+
+動画では `st.Tracker` を使います。前のフレームの位置のまわりだけを探すので、全画面の検出より速くなります。まず、タグが右へ動きながら傾いていく 30 フレームの動画を作ります。
+
+```python
+import cv2
+import numpy as np
+import saddletag as st
+from saddletag import render as rd
+
+W, H, F = 1280, 720, 920.0
+K = np.array([[F, 0, W / 2 - 0.5], [0, F, H / 2 - 0.5], [0, 0, 1]])
+rng = np.random.default_rng(2)
+bg = rd.background(W, H, rng)
+out = cv2.VideoWriter("clip.avi", cv2.VideoWriter_fourcc(*"MJPG"), 20, (W, H), isColor=False)
+for i in range(30):
+    R, t = rd.pose_from(0.75, 20 + i, 45, 10, offset=(-0.2 + 0.01 * i, 0.0))
+    frame, _ = rd.render(st.module_matrix(5), 0.10, K, R, t, bg, rng)
+    out.write(frame)
+out.release()
+```
+
+これを読み込んで追跡します。カメラから読むときは `cv2.VideoCapture(0)` にします。
+
+```python
+import cv2
+import numpy as np
+import saddletag as st
+
+W, H, F = 1280, 720, 920.0
+K = np.array([[F, 0, W / 2 - 0.5], [0, F, H / 2 - 0.5], [0, 0, 1]])
+dist = np.zeros(5)
+
+cap = cv2.VideoCapture("clip.avi")              # カメラなら cv2.VideoCapture(0)
+trk = st.Tracker(K=K, dist=dist, size=0.10)
+n = 0
+while True:
+    ok, frame = cap.read()
+    if not ok:
+        break
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    for d in trk.update(gray):
+        rvec, tvec = trk.pose(d)                # 2 つの解を前後のフレームで選んだ姿勢
+    n += 1
+print(n, "frames,", trk.full_frames, "full-frame detections")
+print(d.id, tvec.ravel().round(3))
+```
+
+```
+30 frames, 2 full-frame detections
+5 [ 0.09 -0.    0.75]
+```
+
+全画面の検出は、最初のフレームと、30 フレームごと（`redetect_every=30`、新しいタグを拾うため）の 2 回だけで、残りは予測した位置の周辺だけを探しています。`Tracker` に `K`、`dist`、`size` を渡すと、`trk.pose(d)` は、小さいタグで起きやすい姿勢の 2 解の取り違えを、直近のフレームの投票で減らした姿勢を返します（[使い方](usage.md#動画-tracker)）。
+
+## 次に読むもの
+
+- [使い方](usage.md): `detect` と `Tracker` の引数、戻り値、レンズモデル、調整用の定数。
+- [評価](evaluation.md): 合成画像での精度と速度。
+- [既知の弱点](limitations.md): 苦手な条件。

@@ -1,0 +1,150 @@
+# アーキテクチャ
+
+コードの置き場所、公開 API と内部の境界、データの流れ、主要な定数をまとめます。各段階の中身は [アルゴリズム](algorithm.md) にあります。
+
+## モジュール構成
+
+検出器の本体は `src/saddletag/` の 4 ファイルで、依存は numpy と OpenCV だけです。
+
+| ファイル | 役割 |
+|---|---|
+| `src/saddletag/__init__.py` | マーカー生成、辞書、検出器、合わせ込み、追跡。公開 API のほとんどがここにある |
+| `src/saddletag/lens.py` | `detect(..., lens=)` 用のレンズモデル（`Brown`、`Fisheye`）と、仮想ピンホールカメラでの読み直し（`relook`） |
+| `src/saddletag/render.py` | 合成画像レンダラ（`from saddletag import render`）。テスト、図、ベンチマークが使う |
+| `src/saddletag/__main__.py` | コマンドライン（`saddletag` / `python -m saddletag`） |
+
+`__init__.py` の中は、次の順に並んでいます。
+
+1. 定数と辞書（`build_dictionary`、`_build_lut`、`_decode`）
+2. 生成（`module_matrix`、`draw`、`svg`、`saddle_points`、`object_points`）
+3. 検出（`Detection`、`_fit_quad`、`_blurdec`、`_rescue_quad`、`detect`、`_second_pass`）
+4. サドル点の精緻化（`_measure`、`_saddle_fit`、`_fit`、`_homography`）
+5. 合わせ込み（`set_gamma`、`_Model`、`_line_blur`、`_ic_align`、`_dense`、`_refine`）
+6. 追跡（`_dedupe`、`_vote_step`、`Tracker`）
+
+最後に `importlib.import_module(".lens", __name__)` で `lens` を読み込み、`import saddletag as st` だけで `st.lens.Fisheye` が使えるようにしています（`detect` に `lens` という引数があるため、名前 `lens` を `__init__.py` の中では束縛しません）。`lens.py` は `detect` を呼ぶため、関数の中で `import saddletag as st` しています（循環 import を避ける）。
+
+### リポジトリのファイル
+
+| パス | 内容 |
+|---|---|
+| `src/saddletag/__init__.py` | マーカー生成、辞書、検出器、追跡 |
+| `src/saddletag/lens.py` | レンズモデルと、歪みを取った切り出しでの読み直し |
+| `src/saddletag/render.py` | 合成画像レンダラ（`from saddletag import render`） |
+| `src/saddletag/__main__.py` | コマンドライン（`saddletag` / `python -m saddletag`） |
+| `scripts/make_readme_figure.py` | README の検出結果図を生成 |
+| `scripts/make_hard_cases_figure.py` | 難しい条件での検出例の図を生成（`docs/saddletag_hard_cases.png`） |
+| `scripts/make_fisheye_figure.py` | 魚眼カメラでの検出例の図を生成（`docs/saddletag_fisheye.png`） |
+| `scripts/make_readme_video.py` | README の追跡 GIF を生成（`docs/saddletag_tracking.gif`） |
+| `scripts/ci.sh`, `scripts/ci_local.sh` | CI の本体と、手元で CI 相当を回すスクリプト |
+| `tests/` | スモークテスト、図・動画スクリプトのテスト |
+| `benchmarks/bench.py` | 距離・ぼけ・白飛び・傾きのベンチマーク |
+| `benchmarks/bench_occlusion.py` | 遮蔽 |
+| `benchmarks/bench_distortion.py`, `benchmarks/synth_distort.py` | レンズ歪み（光線追跡で作る合成画像）と、そのレンダラ |
+| `benchmarks/bench_shake_fakes.py` | ブレた偽物の誤検出を数えるベンチ（曲線のブレ、`results_shake_fakes.json`） |
+| `benchmarks/bench_shake.py`, `benchmarks/synth_shake.py` | 曲線・不均一な手ブレ（PSF の畳み込み）と、PSF の生成 |
+| `benchmarks/synth_common.py` | 上の 2 つのベンチが共有する検出と採点 |
+| `benchmarks/bench_speed.py`, `benchmarks/bench_track.py` | 速度、追跡モード |
+| `benchmarks/eval_survey.py` | 既存の比較研究の手順に合わせた評価（FMAC 方式の 6 自由度精度、誤検出、モーションブラー・影・低照度） |
+| `benchmarks/fetch_commons_cc0.py`, `benchmarks/eval_indoor_fp.py` | 屋内写真（Wikimedia Commons の CC0）の取得と、その誤検出と候補の分布の測定 |
+| `benchmarks/make_results_table.py`, `benchmarks/make_bg_table.py` | 評価の表を結果の JSON から出す |
+| `benchmarks/env_info.py` | 結果の JSON に書く実行環境の記録 |
+| `benchmarks/results/` | ベンチマーク結果（JSON） |
+| `docs/` | サンプル画像、印刷用 SVG、ドキュメント（`docs/user/`、`docs/dev/`） |
+| `docs/dev/prior_art.md` | 関連研究の調査（近い設計、見つからなかった点、調べきれていない範囲） |
+
+## 公開 API と内部の境界
+
+名前が `_` で始まらないものが公開 API です。`_` で始まる関数・定数（`_decode`、`_refine`、`_dense`、`_Model`、`_BLURDEC_MARGIN` など）は内部用で、引数や戻り値を予告なく変えることがあります。`detect` の `_k` 引数も内部用です（小さいタグの見直しで、元の画像の暗さの係数を渡す）。
+
+| 種類 | 名前 |
+|---|---|
+| 生成 | `draw`、`svg`、`module_matrix`、`saddle_points`、`object_points`、`build_dictionary`、`CODES` |
+| 検出 | `detect`、`Detection`（`pose`、`poses`） |
+| 追跡 | `Tracker`（`update`、`pose`、`full_frames`） |
+| 設定 | `set_gamma` と、大文字の調整用の定数（下の表） |
+| レンズ | `lens.Fisheye`、`lens.Brown`（`project`、`unproject`、`undistort`）、`lens.check`、`lens.relook`、`lens.view`、`lens.to_image`、`lens.render_view` |
+| 合成 | `render.background`、`render.pose_from`、`render.render` |
+
+使い方は [使い方](../user/usage.md) にあります。
+
+## データの流れ
+
+```mermaid
+flowchart TD
+    A["gray（8 ビット）"] --> B["作業画像に縮小<br/>work_size"]
+    B --> C["適応しきい値・輪郭"]
+    C --> D["四角形<br/>_fit_quad / _rescue_quad"]
+    C --> S["小さい塊"]
+    D --> E["H で 12×12 モジュールを標本化"]
+    E --> F["差分の復号 _decode<br/>黒枠・余白の検査"]
+    F -->|枠の検査に落ちた| BD["型紙での読み直し _blurdec"]
+    F --> R["_refine"]
+    BD --> R
+    R --> SF["サドル点 _saddle_fit"]
+    R --> DN["模様全体 _dense<br/>score・ぼけ・合わせ込み"]
+    SF --> DN
+    DN --> G["score の下限 MIN_SCORE"]
+    G --> OUT["Detection のリスト"]
+    S --> SP["_second_pass<br/>切り出しで detect"]
+    SP --> OUT
+    OUT -->|lens あり| LR["lens.relook<br/>仮想ピンホールの切り出しで detect"]
+    LR --> DD["_dedupe"]
+    OUT -->|lens なし| DD
+    DD --> RET["戻り値"]
+    RET --> P["Detection.pose / poses"]
+    RET --> T["Tracker<br/>予測位置の切り出しで detect"]
+```
+
+`detect` は再帰的に使われます。小さいタグの見直し（`_second_pass`）、レンズの読み直し（`lens.relook`）、追跡（`Tracker._roi`）は、どれも画像の一部を切り出して `detect` をもう一度呼び、結果の座標を元の画像へ戻します（`_shift`、`lens.to_image`）。
+
+`Detection` の中身は、検出の段階で次のように埋まります。
+
+| 段階 | 埋まるフィールド |
+|---|---|
+| 復号 | `id`、`hamming`、`H`（四角形から）、`obj_modules` |
+| サドル点の読み | `saddles`、`H`、`obj_modules`（外れ値を除く） |
+| 合わせ込み | `score`、`blur`、`iso`、`fit`、（採ったとき）`saddles`、`H` |
+| 最後 | `corners`（`H` で黒枠の外側の四隅を写す） |
+
+## 主要な定数
+
+すべてモジュールの大域変数で、書き換えると以後の呼び出しに効きます。`detect` の中で毎回読みます（`_BLURDEC` の型紙だけは初回に作って保存します）。
+
+| 定数 | 既定 | 置き場所 | 意味 |
+|---|---|---|---|
+| `N`, `M`, `NBITS` | 4, 10, 16 | `__init__.py` | ブロック数、モジュール数、ビット数（変えると辞書と型紙が変わる） |
+| `MIN_DIST`, `MAX_CORR` | 5, 2 | `__init__.py` | 辞書の最小距離、訂正するビット数 |
+| `ERASED_BELOW` | 0.1 | `__init__.py` | 読めないブロックとみなす差分の比 |
+| `MIN_SCORE` | (0.77, 0.83) | `__init__.py` | 模様全体の相関の下限（訂正 0 ビット、訂正あり） |
+| `ADAPT_C`, `MIN_CONTRAST` | 7, 12 | `__init__.py` | 適応しきい値のオフセット、白黒の差の下限 |
+| `CONTRAST_REF`, `DIM_BELOW`, `ADAPT_C_MIN`, `MIN_CONTRAST_MIN` | 32, 25, 2.0, 4.0 | `__init__.py` | 暗い画像でしきい値を縮める規則 |
+| `MIN_MODULE_PX` | 1.5 | `__init__.py` | 探す最小のモジュール（作業画像の px） |
+| `DESPECKLE` | `True` | `__init__.py` | 二値画像の孤立点を消す（`'median'` でメディアン） |
+| `SMALL_TAGS`, `SMALL_MAX`, `SMALL_BELOW`, `SMALL_COMPACT` | `"auto"`, 4, 3.5, 0.45 | `__init__.py` | 小さいタグの見直し |
+| `WIN_FRAC`, `RECT_BELOW` | 0.55, 8.0 | `__init__.py` | サドル点の窓の半幅（モジュール）、正面化する大きさ |
+| `SKIP_SADDLE_MPX`, `SMALL_MPX` | 3.0, 4.0 | `__init__.py` | サドル点を読まない大きさ、サドル点を疑う大きさ |
+| `DENSE_FROM` | 0.13 | `__init__.py` | 合わせ込みを使うぼけ（モジュールに対する比、0 で使わない） |
+| `GATE_MPX`, `DEC_SIGMA`, `ROUNDS`, `IC_EPS`, `ALIGNER`, `QUIET_USED` | 6.0, 2.0, 2, 4e-3, `'ic'`, 1.0 | `__init__.py` | 合わせ込みの解像度、反復、手法 |
+| `DENSE_MIN_FIT`, `MOTION_BELOW`, `MOTION_FROM` | 0.85, 0.995, 1.2 | `__init__.py` | 合わせ込みを採る相関、直線ブレを探す条件 |
+| `BLUR_WIDE`, `BLUR_MIN_FIT` | 0.5, (0.86, 0.90) | `__init__.py` | 広いぼけで score を押し上げる条件 |
+| `LINEARIZE` | `None` | `__init__.py` | 画素値 → 線形の光の表（`set_gamma` が設定） |
+| `_BLURDEC_MARGIN`, `_BLURDEC_MIN_FIT` | 0.12, 0.95 | `__init__.py` | 型紙での読み直しの採用条件（内部） |
+| `_RESCUE_*` | | `__init__.py` | 欠けた枠の組み直しの条件（内部） |
+| `_REACQUIRE_MAX_GAP`, `_VOTE_WINDOW` | 32, 5 | `__init__.py` | 追跡の探し直しの最大間隔、2 解の投票の窓（内部） |
+| `MAX_THETA` | 85° | `lens.py` | 使う光線の光軸からの最大角 |
+| `MAX_CANDIDATES`, `HULL_MIN` | 8, 0.7 | `lens.py` | 読み直す塊の数、凸さの下限 |
+| `CROP_SCALE`, `CROP_MIN`, `CROP_MAX` | 2.2, 32, 512 | `lens.py` | 切り出しの大きさ |
+| `MAX_HAMMING` | 1 | `lens.py` | 読み直しで採る訂正ビット数の上限 |
+| `SS`, `PPM`, `QUIET` | 4, 48, 2 | `render.py` | レンダラの超標本化、1 モジュールの画素、余白 |
+
+`_` で始まる定数の多くは、測る前に決めて固定したものです（コードのコメントにあります）。変えるときは、[開発](development.md#ベンチマーク) の測定をやり直してください。
+
+## 拡張するときの入口
+
+- **しきい値や設定を試す**: 上の定数を書き換えて、ベンチマーク（[開発](development.md#ベンチマーク)）で測ります。既定を変えるときは、評価の表と既知の弱点の数値も更新します。
+- **新しいレンズモデル**: `K`、`project(P)`、`unproject(uv)`、`undistort(uv)` を持つクラスを `lens.py` に足し、`lens.check` の `isinstance` に加えます（`check` は `Brown` と `Fisheye` 以外を `TypeError` で拒みます）。`relook` は `project` と `unproject` だけを使います。
+- **検出の新しい経路**（新しい候補の作り方、新しい読み方）: `detect` のループの中に入れるのが基本です。候補を `H` と `(id, k)` まで持ってくれば、`_refine` と `MIN_SCORE` の検査はそのまま使えます。`occluded` や `_blurdec` のように、既定の結果を変えない形（引数で有効にする、または既定の経路で捨てていた候補だけを拾う）にすると比べやすくなります。
+- **切り出しで読み直す処理**: `_second_pass`、`lens.relook`、`Tracker._roi` と同じく、切り出しで `detect` を呼び、座標を元へ戻します。最後に `_dedupe` を通します。
+- **辞書の変更**: `build_dictionary` の引数（`min_dist`、`seed`）を変えると ID と模様がすべて変わり、印刷済みのタグが読めなくなります。`_LUT_*`、`_ALLROT`、`_SADDLES`、`_ROTS` は import 時に `CODES` から作ります。
+- **ベンチマークの新しい条件**: 合成画像は `saddletag.render`（平面）、`benchmarks/synth_distort.py`（レンズ歪み）、`benchmarks/synth_shake.py`（PSF）で作ります。結果の JSON には `benchmarks/env_info.py` の `env` を入れます。

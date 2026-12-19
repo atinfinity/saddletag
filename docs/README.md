@@ -1,0 +1,34 @@
+# ドキュメント
+
+SaddleTag のドキュメントの目次です。概要は [リポジトリの README](../README.md) にあります。
+
+## 利用者向け
+
+| 文書 | 内容 |
+|---|---|
+| [はじめに](user/getting-started.md) | インストール、タグの印刷、1 枚の画像での検出、姿勢推定、動画での追跡 |
+| [使い方](user/usage.md) | API（`detect` の引数、戻り値、`Tracker`、レンズモデル、調整用の定数）、コマンドライン |
+| [評価](user/evaluation.md) | 合成画像での評価（AprilTag 3、ArUco との比較）、難しい条件と魚眼カメラでの検出例、自然画像での誤検出 |
+| [既知の弱点](user/limitations.md) | 苦手な条件と、その測定 |
+
+## 開発者向け
+
+| 文書 | 内容 |
+|---|---|
+| [アルゴリズム](dev/algorithm.md) | マーカーの設計（ビット、辞書、回転）と、検出の各段階を実装の関数に沿って |
+| [アーキテクチャ](dev/architecture.md) | モジュール構成、公開 API と内部の境界、データの流れ、主要な定数の置き場所、拡張の入口 |
+| [開発](dev/development.md) | 開発環境、テスト、リンター、CI、ベンチマークの再現、図の再生成 |
+| [関連研究](dev/prior_art.md) | 近い設計の調査（見つからなかった点、調べきれていない範囲） |
+
+## 図と印刷用ファイル
+
+`docs/` 直下に置いています。
+
+| ファイル | 内容 |
+|---|---|
+| [saddletag_detection.png](saddletag_detection.png) | 合成画像での検出結果（README、評価） |
+| [saddletag_tracking.gif](saddletag_tracking.gif) | 合成動画での追跡（評価） |
+| [saddletag_hard_cases.png](saddletag_hard_cases.png) | 難しい条件での検出例（評価） |
+| [saddletag_fisheye.png](saddletag_fisheye.png) | 魚眼カメラでの検出例（評価） |
+| [saddletag_samples.png](saddletag_samples.png) | マーカーの例（アルゴリズム） |
+| [saddletag_id0_100mm.svg](saddletag_id0_100mm.svg) | 印刷用 SVG（ID 0、黒枠の外側 100 mm） |
