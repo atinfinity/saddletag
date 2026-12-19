@@ -12,6 +12,7 @@ import numpy as np
 import cv2
 import saddletag as st
 from saddletag import render as rd
+from env_info import env_info
 import bench as B
 import synth_shake as sh
 import synth_common as C
@@ -50,7 +51,7 @@ def run(n, seeds, out_path, kinds=sh.KINDS, lengths=LENGTHS):
                     row[m] = C.detect_and_score(m, img, tid, gt_fn, lambda p: (p, None), B.K, B.SIZE, R, t)
                 frames[(kind, L)].append(dict(row=row, seed=seed, diag=info["diag"], straight=info["straight"]))
             print("seed", seed, kind, L, flush=True)
-    out = {"n_per_seed": n, "seeds": list(seeds), "dist_m": DIST, "conds": []}
+    out = {"env": env_info(), "n_per_seed": n, "seeds": list(seeds), "dist_m": DIST, "conds": []}
     for (kind, L), fr in frames.items():
         rows = [f["row"] for f in fr]
         res = C.summarize(rows)

@@ -13,6 +13,7 @@ import numpy as np
 import cv2
 import saddletag as st
 from saddletag import render as rd
+from env_info import env_info
 import bench as B
 import synth_distort as sd
 import synth_common as C
@@ -66,7 +67,7 @@ def hres(model, R, t):
 
 def run(n, seed, out_path, only=None):
     cv2.setNumThreads(1)
-    out = {"n": n, "seed": seed, "conds": []}
+    out = {"env": env_info(), "n": n, "seed": seed, "conds": []}
     for mi, (mname, model) in enumerate(models()):
         if only and mname not in only:
             continue

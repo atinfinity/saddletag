@@ -81,13 +81,13 @@ dets = trk.update(gray)
 - 試行数: 各条件 60 フレーム（フレームごとにタグの傾き 0〜50° の一様乱数、タグの向き、ID、画面内の位置を変える）。
 - 共通の条件: ぼけ σ=0.7 px、ゲイン 1.0（下表で別の値を指定した行を除く）。
 - 丸め: 1 未満は小数 2 桁、1 以上は有効数字 2 桁。
-- 出典: `benchmarks/bench.py`（乱数シード 1）→ `benchmarks/results/results.json`（`distance`、`blur`、`gain`）、直線ブレだけ `benchmarks/eval_survey.py robust`（乱数シード 21）→ `benchmarks/results/results_robust.json`（`motion_px`）。
+- 出典: `benchmarks/bench.py`（乱数シード 1）→ `benchmarks/results/results.json`（`distance`、`blur`、`gain`。表は `python benchmarks/make_results_table.py` が出します）、直線ブレだけ `benchmarks/eval_survey.py robust`（乱数シード 21）→ `benchmarks/results/results_robust.json`（`motion_px`）。
 
 | 条件 | SaddleTag | AprilTag 3 | ArUco |
 |---|---|---|---|
 | 距離 0.75 m | 0.07 | 0.10 | 1.6 |
-| 距離 2.5 m | 0.74 | 1.8 | 31 |
-| ガウスぼけ σ=3 px（距離 0.75 m） | 0.07 | 0.30 | 8.5 |
+| 距離 2.5 m | 0.73 | 1.9 | 31 |
+| ガウスぼけ σ=3 px（距離 0.75 m） | 0.06 | 0.42 | 8.5 |
 | 直線ブレ 12 px（距離 0.75 m） | 0.34 | 0.66 | 17 |
 | 白飛び ゲイン 1.7 倍（距離 0.75 m、ぼけ σ=1.0 px） | 0.14 | 6.4 | 8.8 |
 
@@ -105,7 +105,7 @@ dets = trk.update(gray)
 - 乱数シード: 1〜32 の 32 通り。最初は 1〜8 で測り、幅が狭すぎるとレビューで指摘されたため、32 通りに広げました。広げるときは「1 から連番」とし、特定のシードを選んで足してはいません。
 - 値: 各シードで 60 フレームを測り、並進誤差は検出に成功したフレームの中央値（単位 mm、定義は上の表と同じ）、検出率は 60 フレーム中の割合（単位 %）。表は 32 通りの最小〜最大です。1 つの値だけのセルは、32 通りで同じ値でした。
 - 条件: 上の表の同名の行と同じ（直線ブレは別スクリプトのため含みません）。
-- 上の表との関係: シード 1 の背景と乱数列は上の表と同じですが、値は上の表と一致しません（例: ぼけ σ=3 px の AprilTag は上の表が 0.30、今の環境での測り直しが 0.42）。上の表の元の `results.json` が今の環境で再現しないためで（原因はライブラリの版の違いとみられます）、この節の値はすべて今の環境で測り直したものです。距離 0.75 m の SaddleTag は、上の表が 0.07 で、この節の幅は 0.04〜0.09 です。
+- 上の表との関係: シード 1 の背景と乱数列は上の表と同じで、この節の乱数シード 1 は、作り直した `results.json` の `distance`、`blur`、`gain`、`gain_blur`、`tilt` と全項目が一致します。以前の `results.json` は今の環境で再現しなかったため、今の環境で作り直しました（ぼけ σ=3 px の AprilTag は 0.30 から 0.42 に変わりました。#67）。作り直した `results.json` には、実行日とライブラリの版（Python、numpy、OpenCV、pupil-apriltags）を `env` に記録しています（`bench.py` などが書く JSON は、今後すべて `env` を持ちます。この節の `results_bg_*.json` を含む、作り直していない JSON には記録がありません）。距離 0.75 m の SaddleTag は、上の表が 0.07 で、この節の幅は 0.04〜0.09 です。
 - 出典: `benchmarks/bench.py --bg-seeds 1,2,...,16 --out results_bg_a.json` と `--bg-seeds 17,18,...,32 --out results_bg_b.json` → `benchmarks/results/results_bg_a.json`、`results_bg_b.json`。表は `python benchmarks/make_bg_table.py` が出します。
 - 処理時間はこの測定に含めていません。処理時間の測定は乱数シードを変えても同じ手順のためです。
 
