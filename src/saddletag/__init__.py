@@ -1060,9 +1060,13 @@ class Tracker:
     searched for on purpose (one that happens to be in view during a search for a lost tag is
     picked up too, but that is not guaranteed). A tag that was tracked and lost is looked for
     again with full-frame detections 1, 2, 4, ... frames apart (at most 32 apart, for as long as
-    it stays lost), so it is picked up again after at most min(frames it was gone, 32) - 1 frames."""
+    it stays lost), so it is picked up again after at most min(frames it was gone, 32) - 1 frames.
+    With `occluded=True`, a tracked tag that is not found in its region is looked for once more in
+    the same crop with `detect(..., occluded=True)` before falling back to a full-frame detection
+    (a finger over the frame no longer costs the track; full-frame detections stay as they are)."""
 
-    def __init__(self, work_size=640, margin=0.6, redetect_every=30, small_tags=None):
+    def __init__(self, work_size=640, margin=0.6, redetect_every=30, small_tags=None, occluded=False):
+        self.occluded = occluded
         self.work_size, self.margin, self.redetect_every = work_size, margin, redetect_every
         self.small_tags = small_tags          # used for full-frame detections only
         self.tracks, self.vel, self.n = [], {}, 0
@@ -1079,8 +1083,11 @@ class Tracker:
         if x1 - x0 < 24 or y1 - y0 < 24:
             return None
         f = max(side / 64.0, 0.5)                                  # tag ~64 px wide in the work image
-        ds = [d for d in detect(gray[y0:y1, x0:x1], work_size=max(x1 - x0, y1 - y0) / f, small_tags="off")
+        crop, ws = gray[y0:y1, x0:x1], max(x1 - x0, y1 - y0) / f
+        ds = [d for d in detect(crop, work_size=ws, small_tags="off")
               if d.id == prev.id]   # the crop is already scaled to the tag: no second look needed
+        if not ds and self.occluded:
+            ds = [d for d in detect(crop, work_size=ws, small_tags="off", occluded=True) if d.id == prev.id]
         if not ds:
             return None
         return _shift(ds[0], x0, y0)

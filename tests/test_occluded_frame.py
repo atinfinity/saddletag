@@ -36,3 +36,30 @@ def test_unoccluded_image_gives_the_same_result(sid, seed):
     a, b = st.detect(img), st.detect(img, occluded=True)
     assert [d.id for d in a] == [sid] and [d.id for d in b] == [sid]
     assert np.allclose(a[0].corners, b[0].corners) and a[0].hamming == b[0].hamming
+
+
+def _video(sid, seed, occ, n=12, first=4):
+    """A tag drifting a little each frame; from frame `first` on, `occ` covers part of its frame."""
+    rng = np.random.default_rng(seed)
+    cv2.setRNGSeed(seed)
+    tilt, azim, roll = rng.uniform(0, 40), rng.uniform(0, 360), rng.uniform(0, 360)
+    bg = np.full((H, W), 120, np.uint8)
+    out = []
+    for i in range(n):
+        R, t = rd.pose_from(0.75, tilt, azim, roll, (0.004 * i, 0.002 * i))
+        out.append(rd.render(st.module_matrix(sid), 0.1, K, R, t, bg, rng, occ=occ if i >= first else None)[0])
+    return out
+
+
+@pytest.mark.parametrize("sid,seed,occ", [(4, 1, DARK), (4, 1, BRIGHT)])
+def test_tracker_keeps_the_id_through_a_finger(sid, seed, occ):
+    frames = _video(sid, seed, occ)
+    trk = st.Tracker(redetect_every=0, occluded=True)
+    for i, img in enumerate(frames):
+        assert [d.id for d in trk.update(img)] == [sid], f"frame {i}"
+    assert trk.full_frames == 1       # never went back to full-frame detection
+
+    plain = st.Tracker(redetect_every=0)
+    ids = [[d.id for d in plain.update(img)] for img in frames]
+    assert ids[:4] == [[sid]] * 4
+    assert ids[4:] == [[]] * 8        # default: the tag is lost for as long as the finger is there
