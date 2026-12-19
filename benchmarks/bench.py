@@ -11,7 +11,16 @@ cv2.setNumThreads(1)
 W, H, F = 1280, 720, 920.0
 K = np.array([[F, 0, W / 2 - 0.5], [0, F, H / 2 - 0.5], [0, 0, 1]])
 SIZE = 0.10
-N = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 60
+_pos = [a for a in sys.argv[1:] if a.isdigit()]
+N = int(_pos[0]) if _pos else 60
+
+def _opt(name):
+    for i, a in enumerate(sys.argv):
+        if a == name and i + 1 < len(sys.argv): return sys.argv[i + 1]
+        if a.startswith(name + "="): return a.split("=", 1)[1]
+    return None
+# --bg-seeds 1,5,30: run the accuracy sweeps once per background seed (no speed section) -> --out (default results_bg.json)
+BG_SEEDS = [int(x) for x in _opt("--bg-seeds").split(",")] if _opt("--bg-seeds") else None
 
 AR_DICT = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_250)
 AP_DICT = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
@@ -90,9 +99,10 @@ def summarize(rows):
                         z_bias=float(ok[:, 2].mean()), px=float(np.median(ok[:, 3])))
     return s
 
-def main():
+def accuracy(seed):
+    """Accuracy sweeps for one background seed. Returns (results, rng, bg)."""
     global APRIL_OFF
-    rng = np.random.default_rng(1); cv2.setRNGSeed(1)
+    rng = np.random.default_rng(seed); cv2.setRNGSeed(seed)
     bg = rd.background(W, H, rng)
     # calibrate AprilTag's pixel-centre convention so the baseline is not penalised for it
     offs = []
@@ -120,6 +130,18 @@ def main():
             s = summarize(rows); results[name].append({"cond": c, "res": s})
             print(name, c, {m: (round(v["rate"], 2), round(v.get("t_med", -1), 3), round(v.get("r_med", -1), 3),
                                 round(v.get("z_bias", 0), 2), round(v.get("px", -1), 3)) for m, v in s.items()}, flush=True)
+    return results, rng, bg
+
+
+def main():
+    if BG_SEEDS:
+        out = {"N": N, "bg_seeds": BG_SEEDS, "per_seed": {}}
+        for sd in BG_SEEDS:
+            out["per_seed"][str(sd)] = accuracy(sd)[0]
+            print("== bg seed", sd, "done", flush=True)
+        json.dump(out, open(RESULTS / (_opt("--out") or "results_bg.json"), "w"), indent=1)
+        return
+    results, rng, bg = accuracy(1)
     # ---- speed
     results["speed"] = {}
     for (w, h) in ((1280, 720), (1920, 1080)):
