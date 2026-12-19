@@ -31,6 +31,19 @@ pip install saddletag
 
 開発するときは、リポジトリを clone して `uv sync`（または `pip install .`）で入れます。依存の OpenCV は `opencv-python` です。`opencv-python-headless` などほかの OpenCV を使っている場合は [はじめに](https://atinfinity.github.io/saddletag/user/getting-started/#1-インストール) を参照してください。
 
+### 対応プラットフォーム
+
+Python 3.12 以上が要ります。SaddleTag 本体は Python だけで書かれているので CPU や OS を問いません。実際に入るかどうかは、依存の numpy と `opencv-python` の wheel があるかで決まります。
+
+| OS | arm64 | x86_64 | 確認状況 |
+|---|---|---|---|
+| Linux（glibc） | ○ | ○ | x86_64 は CI で確認。arm64（Jetson、Raspberry Pi 64bit など）は未確認 |
+| macOS | ○（Apple Silicon） | ○（Intel） | arm64 は CI と手元で確認。x86_64 は未確認 |
+| Windows | ○ | ○ | 未確認 |
+
+- `opencv-python` の最新版の wheel は macOS 15 以降向けです。それより古い macOS では、pip が古い版の OpenCV を選んで入れます。
+- Alpine などの musl 系 Linux には `opencv-python` の wheel がありません。Debian や Ubuntu 系を使ってください。
+
 ## 使い方
 
 ```python
