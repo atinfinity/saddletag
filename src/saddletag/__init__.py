@@ -230,6 +230,20 @@ class Detection:
         rvec, tvec = cv2.solvePnPRefineLM(obj, img, K, dist, rvec, tvec)
         return rvec, tvec
 
+    def poses(self, K, dist, size):
+        """Both IPPE solutions, each LM-refined, in IPPE's order: [(rvec, tvec, rms_px), ...] (rms = reprojection RMS in px).
+        The first one equals `pose()`. A plane seen from a small tag has two near-mirror solutions;
+        when the two rms values are close, the direction of the tilt is not determined by this image (#45)."""
+        obj = np.c_[(self.obj_modules - M / 2.0) * (size / M), np.zeros(len(self.obj_modules))]
+        img = self.saddles.reshape(-1, 1, 2)
+        _, rvecs, tvecs, _ = cv2.solvePnPGeneric(obj, img, K, dist, flags=cv2.SOLVEPNP_IPPE)
+        out = []
+        for r, t in zip(rvecs, tvecs):
+            r, t = cv2.solvePnPRefineLM(obj, img, K, dist, r.copy(), t.copy())
+            p = cv2.projectPoints(obj, r, t, K, dist)[0].reshape(-1, 2)
+            out.append((r, t, float(np.sqrt(((p - img.reshape(-1, 2)) ** 2).sum(1).mean()))))
+        return out
+
 
 def _fit_quad(cnt, approx):
     """Refine a quad by fitting a line to the contour points of each side."""
