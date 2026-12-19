@@ -36,6 +36,7 @@ nav = [
 # 日本語の UI。検索の言語もここから決まる（https://zensical.org/docs/setup/search/）
 language = "ja"
 features = [
+  "content.action.edit",
   "content.code.copy",
   "content.tooltips",
   "navigation.footer",
