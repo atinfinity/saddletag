@@ -13,7 +13,10 @@ Detection pipeline
      not decode there get a second look in a crop at 2x finer scale (up to 2x up-sampling), so
      small tags are found without processing the whole image at high resolution
   2. differential decoding + border / quiet-zone check (a candidate that fails it but decodes with 0
-     corrected bits is kept only if the dense fit below adopts a motion-blur line: strong linear blur)
+     corrected bits is kept only if the dense fit below adopts a motion-blur line: strong linear blur.
+     One whose word is not in the dictionary is decoded instead by correlation with the 128 words
+     under straight blur (_blurdec; 12 directions x 3 lengths) and kept only if the dense fit
+     correlates at least _BLURDEC_MIN_FIT)
   3. sub-pixel saddle refinement at full resolution
   4. whole-pattern correlation check on a small copy (rejects false decodes; 16 bits alone are
      weak) which doubles as a blur gate
@@ -301,6 +304,77 @@ def _contrast_scale(img):
     return min(1.0, rng / float(CONTRAST_REF))
 
 
+# --- blur-aware decoding of a candidate whose frame check failed (strong straight blur). Constants fixed before measuring (#51).
+_BLURDEC_MARGIN = 0.12     # best ID must beat the best other ID by this much (normalised correlation)
+_BLURDEC_MIN_FIT = 0.95    # ... and the dense fit after it must correlate at least this well (d.fit)
+_BLURDEC_ANGLES = 12       # blur directions, 15 degrees apart
+_BLURDEC_LENGTHS = (1.5, 2.0, 2.5)    # blur lengths in modules
+_BLURDEC_Q = 8             # sub-pixels per module while building the templates
+_BLURDEC = {}
+
+
+def _blurdec_tables():
+    """Templates of the 128 words (32 IDs x 4 rotations) as they look under straight blur (12 directions x 3 lengths),
+    sampled at the 12 x 12 module centres of `modq`, inner 8 x 8 only, zero mean, unit norm. Built on first use (not at
+    import): the blur of one module is computed once per kernel and applied to all words as a matrix product."""
+    if _BLURDEC:
+        return _BLURDEC
+    Q, R = _BLURDEC_Q, 4
+    K = M + 2
+    ids, ks, x = [], [], []
+    for tid in range(len(CODES)):
+        m0 = module_matrix(tid)
+        for r in range(4):
+            m = np.rot90(m0, r)
+            blk = m[1:-1, 1:-1].reshape(N, 2, N, 2).astype(np.float32)
+            v = (blk[:, 0, :, 0] + blk[:, 1, :, 1]) - (blk[:, 0, :, 1] + blk[:, 1, :, 0])
+            ids.append(tid)
+            ks.append(list(int(w) for w in _ROTS[tid]).index(int(_to_word(v > 0))))
+            x.append((np.pad(m, 1, constant_values=1).astype(np.float32) - 1.0).ravel())     # white quiet zone around: zero
+    x = np.array(x, np.float32)
+    ii, jj = np.divmod(np.arange(K * K), K)
+    di, dj = ii[:, None] - ii[None, :], jj[:, None] - jj[None, :]
+    near = (np.abs(di) <= R) & (np.abs(dj) <= R)
+    sz = (2 * R + 1) * Q
+    imp = np.zeros((sz, sz), np.float32)
+    imp[R * Q:(R + 1) * Q, R * Q:(R + 1) * Q] = 1.0
+    T = []
+    for a in range(_BLURDEC_ANGLES):
+        th = math.pi * a / _BLURDEC_ANGLES
+        for L in _BLURDEC_LENGTHS:
+            n = int(math.ceil(L * Q)) | 1
+            ker = np.zeros((n + 2, n + 2), np.float32)
+            c = (n + 1) / 2.0
+            dd = np.array([math.cos(th), math.sin(th)]) * L * Q / 2
+            cv2.line(ker, tuple(np.round((c - dd) * 16).astype(int)), tuple(np.round((c + dd) * 16).astype(int)), 1.0, 1, cv2.LINE_AA, 4)
+            ker /= ker.sum()
+            g = cv2.filter2D(imp, -1, ker, borderType=cv2.BORDER_REPLICATE)
+            resp = g.reshape(2 * R + 1, Q, 2 * R + 1, Q)[:, Q // 4:Q - Q // 4, :, Q // 4:Q - Q // 4].mean((1, 3))
+            A = np.where(near, resp[np.clip(di + R, 0, 2 * R), np.clip(dj + R, 0, 2 * R)], 0.0).astype(np.float32)
+            t = (x @ A.T).reshape(-1, K, K)[:, 2:-2, 2:-2].reshape(len(x), -1)
+            t = t - t.mean(1, keepdims=True)
+            T.append(t / (np.linalg.norm(t, axis=1, keepdims=True) + 1e-9))
+    _BLURDEC["T"] = np.array(T, np.float32)           # (36, 128, 64)
+    _BLURDEC["ids"] = np.array(ids)
+    _BLURDEC["ks"] = ks
+    return _BLURDEC
+
+
+def _blurdec(modq):
+    """Decode a candidate from its sampled modules (`modq`, 12 x 12) by correlation with blurred templates.
+    Returns (id, rotation) when the best ID beats the best other ID by _BLURDEC_MARGIN, else (-1, 0)."""
+    tb = _blurdec_tables()
+    o = modq[2:-2, 2:-2].ravel().astype(np.float32)
+    o = o - o.mean()
+    o /= (np.linalg.norm(o) + 1e-9)
+    c = (tb["T"] @ o).max(0)                       # per word: best over blur direction and length
+    j = int(c.argmax())
+    tid = int(tb["ids"][j])
+    if float(c[j]) - float(c[tb["ids"] != tid].max()) < _BLURDEC_MARGIN:
+        return -1, 0
+    return tid, tb["ks"][j]
+
+
 # --- occluded frame rescue (detect(..., occluded=True)); constants were fixed before measuring
 _RESCUE_MIN_N = 100       # contours shorter than this are not tried
 _RESCUE_BB_MIN, _RESCUE_BB_ASP = 20, 3.0
@@ -415,6 +489,13 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None, occluded=
     (the outline is rebuilt from its long straight edges; needs refine=True). It accepts such a
     tag only if every readable bit matches, at most one bit is unreadable, and the frame and score
     checks pass. Costs about +2 ms per frame (720p); off by default.
+
+    With refine=True, a candidate that fails the frame check and has no exact dictionary word is also
+    tried against templates of the 128 words under straight blur (strong motion blur, about 2 modules
+    long or more, smears the frame but keeps the bits). It is accepted only if the best ID beats the
+    best other ID by _BLURDEC_MARGIN and the dense fit correlates at least _BLURDEC_MIN_FIT. Such a
+    detection can be off by more than 10 degrees in rotation more often than other detections
+    (4 of 65 added detections in the synthetic test, see README). The templates are built on first use.
     """
     small_tags = SMALL_TAGS if small_tags is None else small_tags
     if small_tags not in ("off", "auto", "thorough"):
@@ -503,6 +584,13 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None, occluded=
             continue
         word = _to_word(v > 0)
         tid, k = _decode(word, np.abs(v) < ERASED_BELOW * (white - black))
+        blurdec = False
+        if weak and resc is None and (tid < 0 or int(_POP[word ^ _ROTS[tid][k]]) > 0):
+            # frame check failed and no exact word: under strong straight blur the bits are still there, so try
+            # templates of the blurred words; the dense fit below must then agree (d.fit)
+            t2, k2 = _blurdec(modq)
+            if t2 >= 0:
+                tid, k, blurdec = t2, k2, True
         if tid < 0:
             continue
         if resc is not None:
@@ -512,13 +600,13 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None, occluded=
                 continue
             bad_ring = 36 - int((mod[_RING] < mid).sum())
             bad_quiet = 44 - int((modq[_QRING] > mid).sum())
-        elif weak and int(_POP[word ^ _ROTS[tid][k]]) > 0:
+        elif weak and not blurdec and int(_POP[word ^ _ROTS[tid][k]]) > 0:
             continue        # a failed frame check never gets corrected bits
         for _ in range(k):
             H = H @ _ROTM
         d = Detection()
         d.id = tid
-        d.hamming = int(_POP[word ^ _ROTS[tid][k]])
+        d.hamming = 0 if blurdec else int(_POP[word ^ _ROTS[tid][k]])
         d.obj_modules = _SADDLES[tid]
         d.H = H
         d.blur = None
@@ -535,6 +623,8 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None, occluded=
                     continue
             elif weak and (d.fit is None or d.blur is None or d.blur[1] <= 0.5):
                 continue    # frame check failed: only a strong linear blur (dense fit with a line) explains it
+            elif blurdec and d.fit < _BLURDEC_MIN_FIT:
+                continue
         else:
             d.saddles = cv2.perspectiveTransform(d.obj_modules.reshape(-1, 1, 2), H).reshape(-1, 2)
         d.corners = cv2.perspectiveTransform(_SRC_SQ.reshape(-1, 1, 2).astype(np.float64), d.H).reshape(4, 2)
