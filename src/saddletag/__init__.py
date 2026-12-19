@@ -382,7 +382,9 @@ def _rescue_quad(cnt):
         fl.append(cv2.fitLine(c[sel], cv2.DIST_L2, 0, 0.01, 0.01).ravel())
     q = [_isect(fl[a - 1], fl[a]) for a in range(4)]
     if any(v is None for v in q): return None
-    return np.array(q, np.float32)
+    q = np.array(q, np.float32)
+    if not cv2.isContourConvex(q.reshape(-1, 1, 2)): return None   # refitted edges may cross
+    return q
 
 
 def detect(gray, work_size=640, refine=True, small_tags=None, _k=None, occluded=False):
