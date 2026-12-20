@@ -99,7 +99,7 @@
 - **原因**: 二値化の平均を取る窓（作業画像の短辺の 1/12）が、細く傾いたタグ（1.0 m・70° で約 54×18 px）より大きく、映り込みのむらで黒枠が黒にならないことです。窓を小さくすると画面の条件は上がります（15 px 固定で 1920 px の 70° が 76%）が、強いブレ（24 px）のタグが大きく落ちる（例 95% から 47%）ので、採りませんでした（#109）。
 - **対策と回避**: 傾きを 60° 以下に抑える、照明が画面に映り込まない向きにする、`work_size=1920` にする（約 3.5 倍遅い）。印刷したタグでは画面のコントラストの低下と映り込みは起きません。
 - **出典**: `benchmarks/eval_uneven.py` → `benchmarks/results/uneven.json`。
-- **関連 issue**: [#109](https://github.com/atinfinity/saddletag/issues/109)
+- **関連 issue**: [#109](https://github.com/atinfinity/saddletag/issues/109)、[#114](https://github.com/atinfinity/saddletag/issues/114)（実機の傾きの比較）
 
 ![画面に出したタグの検出例: 紙 60°、画面＋映り込み 60°、70°、75°（上段 SaddleTag、下段 ArUco）](../img/uneven.png)
 
