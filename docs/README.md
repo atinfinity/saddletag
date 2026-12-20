@@ -1,6 +1,8 @@
-# SaddleTag のドキュメント
+# SaddleTag
 
-SaddleTag は、ビットそのものをサドル点（チェッカー模様の交点）にした正方形のフィデューシャルマーカーと、その検出器の試作です。Python + OpenCV + numpy だけで動きます。ソースコードは [GitHub のリポジトリ](https://github.com/atinfinity/saddletag) にあります。
+**ビットそのものをサドル点にした、ぼけとブレに強いフィデューシャルマーカー**
+
+SaddleTag は、ビットそのものをサドル点（チェッカー模様の交点）にした正方形のフィデューシャルマーカーと、その検出器です。Python + OpenCV + numpy だけで動き、`pip install saddletag` で入ります。ソースコードは [GitHub のリポジトリ](https://github.com/atinfinity/saddletag) にあります。
 
 ![合成画像での検出結果](saddletag_detection.png)
 
