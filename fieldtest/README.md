@@ -46,7 +46,7 @@ uv run python fieldtest/sheet.py -o fieldtest/out/sheet
 uv run --group bench python fieldtest/capture.py --camera 0 --calib calib.json --size-mm 40
 ```
 
-カメラの画像に、3 方式の検出（緑が SaddleTag、青が AprilTag、オレンジが ArUco）を重ねて表示します。`--calib` と `--size-mm` を渡すと、各タグにカメラからの距離（z、mm）も出ます。
+カメラの画像に、3 方式の検出（緑が SaddleTag、青が AprilTag、オレンジが ArUco）を重ねて表示します。`--calib` と `--size-mm` を渡すと、各タグにカメラからの距離（z、mm）も出ます。カメラは、`--calib` を渡すと校正したときの解像度で、渡さないと 1280×720 で開きます（`--width`・`--height` で変えられます）。
 
 | キー | 動作 |
 |---|---|
