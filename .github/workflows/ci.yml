@@ -14,12 +14,16 @@ concurrency:
 
 jobs:
   test:
-    name: test (ubuntu, py${{ matrix.python }})
-    runs-on: ubuntu-latest
+    name: test (${{ matrix.label }}, py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.12", "3.14"]
+        include:
+          - { os: ubuntu-latest, label: ubuntu, python: "3.12" }
+          - { os: ubuntu-latest, label: ubuntu, python: "3.13" }
+          - { os: ubuntu-latest, label: ubuntu, python: "3.14" }
+          - { os: ubuntu-24.04-arm, label: ubuntu-arm64, python: "3.12" }
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.4.2

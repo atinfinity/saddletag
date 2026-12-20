@@ -33,11 +33,11 @@ pip install saddletag
 
 ### 対応プラットフォーム
 
-Python 3.12 以上が要ります。CI では 3.12 と 3.14 で確かめています（3.13 は未確認）。SaddleTag 本体は Python だけで書かれているので CPU や OS を問いません。実際に入るかどうかは、依存の numpy と `opencv-python` の wheel があるかで決まります。
+Python 3.12 以上が要ります。CI では 3.12、3.13、3.14 で確かめています。SaddleTag 本体は Python だけで書かれているので CPU や OS を問いません。実際に入るかどうかは、依存の numpy と `opencv-python` の wheel があるかで決まります。
 
 | OS | arm64 | x86_64 | 確認状況 |
 |---|---|---|---|
-| Linux（glibc） | ○ | ○ | x86_64 は CI で確認。arm64（Jetson、Raspberry Pi 64bit など）は未確認 |
+| Linux（glibc） | ○ | ○ | x86_64 と arm64 を CI で確認（arm64 は Jetson、Raspberry Pi 64bit などが該当） |
 | macOS | ○（Apple Silicon） | ○（Intel） | arm64 は CI と手元で確認。x86_64 は未確認 |
 | Windows | ○ | ○ | 未確認 |
 

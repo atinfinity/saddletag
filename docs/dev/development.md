@@ -11,7 +11,7 @@ uv sync                       # 本体 + pytest
 uv sync --group bench         # ベンチマーク用の依存（pupil-apriltags, scipy, scikit-image）も入れる
 uv run pytest                 # テスト
 uv run ruff check .           # リンター（E9, F のみ）
-scripts/ci_local.sh           # CI 相当（Python 3.12 / 3.14 のテストと lint・ビルド確認）
+scripts/ci_local.sh           # CI 相当（Python 3.12 / 3.13 / 3.14 のテストと lint・ビルド確認）
 uv run saddletag frame.png    # 画像中のタグを検出して ID と四隅を表示
 ```
 
@@ -46,7 +46,8 @@ GitHub Actions（`.github/workflows/ci.yml`）で、`main` への push と pull 
 
 | ジョブ | 環境 | 中身 |
 |---|---|---|
-| `test (ubuntu, py3.12)`、`test (ubuntu, py3.14)` | ubuntu-latest | `scripts/ci.sh test`: `uv sync --locked` と `uv run --locked pytest` |
+| `test (ubuntu, py3.12)`、`test (ubuntu, py3.13)`、`test (ubuntu, py3.14)` | ubuntu-latest | `scripts/ci.sh test`: `uv sync --locked` と `uv run --locked pytest` |
+| `test (ubuntu-arm64, py3.12)` | ubuntu-24.04-arm | 同じ。Linux arm64 での確認 |
 | `test (macos, py3.12)` | macos-latest | 同じ。`main` への push のときだけ（private だったころ、macOS の実行分数が 10 倍で数えられたための設定。リポジトリは public になったので、pull request でも回すように変えてよい） |
 | `lint-build (ubuntu, py3.12)` | ubuntu-latest | `scripts/ci.sh lint`: `ruff check .`、`src` `tests` `benchmarks` の `compileall`、`uv build` で sdist と wheel を作り、中身が `src/saddletag`・README・LICENSE などだけか確認し、その wheel だけを入れた環境で `saddletag` が起動するか確認 |
 
@@ -62,7 +63,7 @@ GitHub Actions（`.github/workflows/ci.yml`）で、`main` への push と pull 
 bash scripts/ci_local.sh
 ```
 
-CI の matrix と同じく、Python 3.12 と 3.14 でテスト、3.12 で lint とビルド確認を行い、最後に PASS / FAIL の一覧を出します。版ごとに別の仮想環境（`.venv-ci-3.12`、`.venv-ci-3.14`）を使うので、ふだんの `.venv` は変わりません。1 つの段だけなら `UV_PYTHON=3.12 scripts/ci.sh lint` のように直接呼べます。
+CI の matrix と同じく、Python 3.12、3.13、3.14 でテスト、3.12 で lint とビルド確認を行い、最後に PASS / FAIL の一覧を出します。版ごとに別の仮想環境（`.venv-ci-3.12`、`.venv-ci-3.13`、`.venv-ci-3.14`）を使うので、ふだんの `.venv` は変わりません。1 つの段だけなら `UV_PYTHON=3.12 scripts/ci.sh lint` のように直接呼べます。
 
 ## ベンチマーク
 
