@@ -43,6 +43,8 @@ nav = [
 ]
 
 [project.theme]
+# トップのタブのタイトルを「SaddleTag」だけにする（overrides/main.html）
+custom_dir = "overrides"
 # 日本語の UI。検索の言語もここから決まる（https://zensical.org/docs/setup/search/）
 language = "ja"
 features = [

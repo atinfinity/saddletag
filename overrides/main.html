@@ -1,0 +1,10 @@
+{#- トップページ（url が空）だけ、タブのタイトルを「ホーム - SaddleTag」ではなくサイト名にする。
+    Zensical 0.1.7 では page.is_homepage が立たないので url で判定する。 -#}
+{% extends "base.html" %}
+{% block htmltitle %}
+  {%- if not page.url -%}
+    <title>{{ config.site_name }}</title>
+  {%- else -%}
+    {{ super() }}
+  {%- endif -%}
+{% endblock %}
