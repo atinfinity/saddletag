@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-TEST_VERSIONS=(3.12 3.14)
+TEST_VERSIONS=(3.12 3.13 3.14)
 LINT_VERSION=3.12
 summary=()
 fail=0
