@@ -86,11 +86,11 @@ class Recorder:
 
 
 def run(source, out, calib=None, size_mm=None, headless=False, save="none", gamma="srgb", apriltag=True,
-        width=1280, height=720, fps=None, raw=False):
+        width=1280, height=720, fps=None, raw=False, tilted=False):
     """Process every frame of `source` (see common.frames). Returns (frames, frames with a detection, saved).
     With a calibration the frames are undistorted before detection (raw=True: detect in the raw frame); the saved
     frames and videos are always the raw camera frames."""
-    det = common.Detectors(apriltag=apriltag, gamma=gamma)
+    det = common.Detectors(apriltag=apriltag, gamma=gamma, tilted=tilted)
     und = common.Undistorter(calib) if calib is not None and not raw else None
     pcal = und.calib if und is not None else calib
     for m in det.missing:
@@ -179,6 +179,8 @@ def main(argv=None):
                    help="camera frame height (default: the size in --calib, else 720)")
     p.add_argument("--fps", type=float, default=None, help="video fps (default: from the input, 30 for a camera)")
     p.add_argument("--gamma", default="srgb", help="SaddleTag set_gamma: srgb (default), rec709, a number or none")
+    p.add_argument("--tilted", action="store_true",
+                   help="SaddleTag with detect(tilted=True): also looks for tags at 70 degrees or more (a little slower)")
     p.add_argument("--no-apriltag", action="store_true", help="do not run AprilTag (it needs pupil_apriltags)")
     p.add_argument("--headless", action="store_true", help="no window: process the input once (not for a camera)")
     p.add_argument("--save", choices=("none", "all"), default="none", help="all = save every frame from the start")
@@ -203,7 +205,7 @@ def main(argv=None):
     height = a.height if a.height is not None else int(size[1])
     try:
         n, hit, saved = run(source, out, calib, a.size_mm, a.headless, a.save, gamma, not a.no_apriltag,
-                            width, height, a.fps, a.raw)
+                            width, height, a.fps, a.raw, a.tilted)
     except (OSError, FileNotFoundError) as e:
         print(e, file=sys.stderr)
         return 1

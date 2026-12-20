@@ -153,8 +153,27 @@ def test_camera_opens_at_the_calibrated_size(tmp_path, monkeypatch):
                      0.3, 20)
     got = []
     monkeypatch.setattr(capture, "run", lambda source, out, c, size_mm, headless, save, gamma, apriltag,
-                        width, height, fps, raw: got.append((width, height)) or (0, 0, 0))
+                        width, height, fps, raw, tilted: got.append((width, height)) or (0, 0, 0))
     assert capture.main(["--calib", str(cal), "--size-mm", "38"]) == 0
     assert capture.main(["--calib", str(cal), "--size-mm", "38", "--width", "1280", "--height", "720"]) == 0
     assert capture.main([]) == 0
     assert got == [(1920, 1080), (1280, 720), (1280, 720)]
+
+
+def test_tilted_option_reaches_detect(tmp_path, monkeypatch):
+    """--tilted (capture.py, score.py) runs SaddleTag with detect(tilted=True); without it the argument is not passed."""
+    import saddletag as st
+    src = tmp_path / "in"
+    src.mkdir()
+    cv2.imwrite(str(src / "0.png"), _frames(1)[0])
+    seen = []
+    real = st.detect
+    monkeypatch.setattr(st, "detect", lambda gray, **kw: seen.append(kw.get("tilted", False)) or real(gray, **kw))
+    for flag, want in (([], False), (["--tilted"], True)):
+        seen.clear()
+        assert capture.main(["--input", str(src), "--out", str(tmp_path / f"o{want}"), "--headless", "--no-apriltag",
+                             *flag]) == 0
+        assert seen and seen[0] is want       # crops of a second look call detect again, without it
+        seen.clear()
+        score.main([str(src), "--no-apriltag", *flag])
+        assert seen and seen[0] is want       # crops of a second look call detect again, without it

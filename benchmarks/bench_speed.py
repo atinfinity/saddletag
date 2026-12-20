@@ -30,6 +30,7 @@ for name, w, h, kw in (("1280x720 sharp", 1280, 720, {}), ("1920x1080 sharp", 19
                        ("1280x720 motion blur 12px", 1280, 720, dict(motion=12.0))):
     r = {}
     for m, mod, fn in (("SaddleTag", st.module_matrix(5), lambda f: st.detect(f)),
+                       ("SaddleTag tilted=True", st.module_matrix(5), lambda f: st.detect(f, tilted=True)),
                        ("ArUco", B.mods(B.AR_DICT, 5), lambda f: B.ARUCO.detectMarkers(f)),
                        ("AprilTag", B.mods(B.AP_DICT, 5), lambda f: B.APRIL.detect(f))):
         rng = np.random.default_rng(8); cv2.setRNGSeed(8)

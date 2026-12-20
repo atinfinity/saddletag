@@ -1,22 +1,37 @@
 {
+ "env": {
+  "date": "2026-12-20",
+  "python": "3.12.13",
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "machine": "arm64",
+  "numpy": "2.5.5",
+  "opencv": "5.1.0",
+  "opencv_dist": "5.1.0.95",
+  "pupil_apriltags": "1.0.4.post11",
+  "saddletag": "0.1.1"
+ },
  "1280x720 sharp": {
-  "SaddleTag": 2.34,
-  "ArUco": 4.95,
-  "AprilTag": 8.49
+  "SaddleTag": 2.41,
+  "SaddleTag tilted=True": 3.14,
+  "ArUco": 4.96,
+  "AprilTag": 8.51
  },
  "1920x1080 sharp": {
-  "SaddleTag": 3.32,
-  "ArUco": 7.79,
-  "AprilTag": 26.1
+  "SaddleTag": 4.17,
+  "SaddleTag tilted=True": 5.22,
+  "ArUco": 7.8,
+  "AprilTag": 26.05
  },
  "1280x720 gaussian blur 2.5px": {
-  "SaddleTag": 4.59,
-  "ArUco": 4.9,
-  "AprilTag": 8.44
+  "SaddleTag": 4.71,
+  "SaddleTag tilted=True": 5.39,
+  "ArUco": 4.89,
+  "AprilTag": 8.49
  },
  "1280x720 motion blur 12px": {
-  "SaddleTag": 6.61,
+  "SaddleTag": 6.71,
+  "SaddleTag tilted=True": 7.4,
   "ArUco": 4.34,
-  "AprilTag": 7.77
+  "AprilTag": 7.83
  }
 }
