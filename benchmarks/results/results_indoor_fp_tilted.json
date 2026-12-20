@@ -1,0 +1,273 @@
+{
+ "env": {
+  "date": "2026-12-20",
+  "python": "3.12.13",
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "machine": "arm64",
+  "numpy": "2.5.5",
+  "opencv": "5.1.0",
+  "opencv_dist": "5.1.0.95",
+  "pupil_apriltags": "1.0.4.post11",
+  "saddletag": "0.1.1"
+ },
+ "dataset": {
+  "source": "Wikimedia Commons, CC0 1.0 (fetch_commons_cc0.py)",
+  "images": 613,
+  "queries": [
+   "bathroom",
+   "bookshelf",
+   "classroom",
+   "corridor",
+   "keyboard",
+   "kitchen",
+   "laboratory",
+   "library interior",
+   "living room",
+   "office interior",
+   "shop interior",
+   "supermarket",
+   "tiled floor",
+   "warehouse interior",
+   "workshop interior"
+  ],
+  "licenses": [
+   "CC0"
+  ]
+ },
+ "views": {
+  "full": "whole photograph",
+  "warp": "4 random views per photograph to 640x480 (as eval_survey.py neg)",
+  "_dim": "x0.06, noise 2"
+ },
+ "min_score": [
+  0.77,
+  0.83
+ ],
+ "min_inner": 0.5,
+ "seed": 47,
+ "false_positives": {
+  "tilted": {
+   "views": 6130,
+   "detections": 0,
+   "views_with_detection": 0,
+   "by_view": {
+    "full": {
+     "views": 613,
+     "detections": 0,
+     "views_with_detection": 0
+    },
+    "full_dim": {
+     "views": 613,
+     "detections": 0,
+     "views_with_detection": 0
+    },
+    "warp": {
+     "views": 2452,
+     "detections": 0,
+     "views_with_detection": 0
+    },
+    "warp_dim": {
+     "views": 2452,
+     "detections": 0,
+     "views_with_detection": 0
+    }
+   }
+  },
+  "tilted_occluded": {
+   "views": 6130,
+   "detections": 0,
+   "views_with_detection": 0,
+   "by_view": {
+    "full": {
+     "views": 613,
+     "detections": 0,
+     "views_with_detection": 0
+    },
+    "full_dim": {
+     "views": 613,
+     "detections": 0,
+     "views_with_detection": 0
+    },
+    "warp": {
+     "views": 2452,
+     "detections": 0,
+     "views_with_detection": 0
+    },
+    "warp_dim": {
+     "views": 2452,
+     "detections": 0,
+     "views_with_detection": 0
+    }
+   }
+  }
+ },
+ "distribution": {
+  "nofloor": {
+   "candidates": 0,
+   "images": 0,
+   "score": null,
+   "inner": null,
+   "score_hist": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "inner_hist": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "hist_edges": [
+    -1.0,
+    -0.9,
+    -0.8,
+    -0.7,
+    -0.6,
+    -0.5,
+    -0.4,
+    -0.3,
+    -0.2,
+    -0.1,
+    0.0,
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.9,
+    1.0
+   ],
+   "passes_score": 0,
+   "passes_score_and_inner": 0,
+   "passes_score_fails_inner": 0,
+   "fails_score_passes_inner": 0,
+   "inner_none": 0,
+   "by_hamming": {
+    "0": 0,
+    "1": 0,
+    "2": 0
+   }
+  },
+  "nofloor_occluded": {
+   "candidates": 0,
+   "images": 0,
+   "score": null,
+   "inner": null,
+   "score_hist": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "inner_hist": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "hist_edges": [
+    -1.0,
+    -0.9,
+    -0.8,
+    -0.7,
+    -0.6,
+    -0.5,
+    -0.4,
+    -0.3,
+    -0.2,
+    -0.1,
+    0.0,
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.9,
+    1.0
+   ],
+   "passes_score": 0,
+   "passes_score_and_inner": 0,
+   "passes_score_fails_inner": 0,
+   "fails_score_passes_inner": 0,
+   "inner_none": 0,
+   "by_hamming": {
+    "0": 0,
+    "1": 0,
+    "2": 0
+   }
+  }
+ },
+ "candidates": []
+}

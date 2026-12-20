@@ -598,8 +598,10 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     sliver whose outline the first pass cannot turn into a quad. Up to TILT_MAX of the outlines that did not
     reach decoding (too short, not a convex quad, too small, quad fit failed) and that are thin (long side at
     least TILT_ASPECT times the short side), have a quad as convex hull and a textured middle get a second
-    look in a crop, like the small blobs. Costs about +0.7 ms per frame at 720p and +1.0 ms at 1080p; off by default, results
-    unchanged (see docs/user/limitations.md).
+    look in a crop, like the small blobs. Besides that, up to TILT_TEX_MAX places where the fine texture
+    (|image - blur|) is dense get a look in a crop up-sampled 2x: this finds a tag whose black frame broke
+    into pieces and so has no outline of its own. Off by default, results unchanged (cost: see
+    docs/user/limitations.md).
 
     work_size: long side (px) of the work image. Default None: `auto_work_size(h, w)`.
     """
@@ -768,6 +770,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         out += _second_pass(gray, small, out, fx, fy, f, SMALL_MAX if small_tags == "auto" else 10 ** 9, kc)
     if tilt:
         out += _second_pass(gray, tilt, out, fx, fy, f, TILT_MAX, kc)
+    if tilted:
+        out += _second_pass(gray, _tilt_texture(small_img), out, fx, fy, f, TILT_TEX_MAX, kc, grow=1.1, up=2.0)
     if lens is not None:
         from .lens import relook
         out = relook(gray, _dedupe(out), lens, work_size=work_size, refine=refine, small_tags=small_tags,
@@ -778,6 +782,29 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
 TILT_MAX = 4           # tilted=True: at most this many thin blobs get a second look per frame
 TILT_ASPECT = 1.8      # ... whose long side is at least this many times the short side
 TILT_SHORT = (4, M * SMALL_BELOW)   # ... and whose short side (work px) lies in this range
+TILT_TEX_MAX = 4       # tilted=True: at most this many fine-texture blobs get a 2x look per frame
+TILT_TEX_T = 9         # ... where the smoothed fine-texture strength (grey levels) exceeds this
+TILT_TEX_DIM = (6, 140)  # ... and whose bounding box short side is at least / long side at most this (work px)
+
+
+def _tilt_texture(img):
+    """Where is fine texture dense? (strength, bounding box) of blobs of |img - blur(img)|, found on a
+    half-size map, in work-image px. Needs no outline, so it also works when the tag's black frame is broken."""
+    if min(img.shape[:2]) < 4:
+        return []
+    d = cv2.absdiff(img, cv2.blur(img, (5, 5)))
+    q = cv2.blur(cv2.resize(d, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA), (3, 3))
+    m = cv2.threshold(q, TILT_TEX_T, 255, cv2.THRESH_BINARY)[1]
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    s = stats[1:]
+    lo, hi = np.minimum(s[:, 2], s[:, 3]) * 2, np.maximum(s[:, 2], s[:, 3]) * 2
+    keep = np.nonzero((lo >= TILT_TEX_DIM[0]) & (hi <= TILT_TEX_DIM[1]) & (s[:, 4] * 4 >= 40))[0]
+    res = []
+    for i in keep:
+        x, y, bw, bh = (int(v) for v in s[i, :4])
+        v = cv2.mean(q[y:y + bh, x:x + bw], (lab[y:y + bh, x:x + bw] == i + 1).astype(np.uint8))[0]
+        res.append((v, (x * 2, y * 2, bw * 2, bh * 2)))
+    return res
 
 
 def _tilt_candidate(cnt, img, min_std, cands):
@@ -799,7 +826,7 @@ def _tilt_candidate(cnt, img, min_std, cands):
     cands.append((cv2.contourArea(hull), (bx, by, bw, bh)))
 
 
-def _second_pass(gray, small, found, fx, fy, f, limit, kc=None):
+def _second_pass(gray, small, found, fx, fy, f, limit, kc=None, grow=1.6, up=None):
     """Small quad-like blobs get a second look in a crop of the full-resolution image whose work
     scale is 2x finer (up to 2x up-sampling). Costs little because the crops are tiny."""
     done = [d.corners.mean(0) for d in found]
@@ -812,13 +839,13 @@ def _second_pass(gray, small, found, fx, fy, f, limit, kc=None):
             continue                                  # inside a tag that was already decoded
         if any(abs(cx - b[0]) < b[2] and abs(cy - b[1]) < b[2] for b in boxes):
             continue                                  # same blob (e.g. an inner contour)
-        half = (0.5 * max(bw, bh) * 1.6 + 4) * max(fx, fy)
+        half = (0.5 * max(bw, bh) * grow + 4) * max(fx, fy)
         boxes.append((cx, cy, half))
         x0, y0 = max(int(cx - half), 0), max(int(cy - half), 0)
         x1, y1 = min(int(cx + half) + 1, w), min(int(cy + half) + 1, h)
         if x1 - x0 < 16 or y1 - y0 < 16:
             continue
-        ws = max(x1 - x0, y1 - y0) * min(2.0, 2.0 / f)
+        ws = max(x1 - x0, y1 - y0) * (min(2.0, 2.0 / f) if up is None else up)
         out += [_shift(d, x0, y0) for d in detect(gray[y0:y1, x0:x1], work_size=ws, small_tags="off", _k=kc)]
         if len(boxes) >= limit:
             break

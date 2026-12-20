@@ -50,3 +50,62 @@ def test_no_detection_without_a_tag():
         bg = rd.background(ev.W, ev.H, rng)
         img = np.clip(bg + rng.normal(0, 2.0, bg.shape), 0, 255).astype(np.uint8)
         assert st.detect(img, tilted=True) == []
+
+
+# ---- #123: places of dense fine texture get a 2x look (tilted=True only) ----
+MIN_TEXTURE = 12    # of 20: 15 measured on "lcd+glare 1.0 m 70" (the default finds 1, the outline-only tilted 6)
+
+
+@pytest.fixture(scope="module")
+def glare_images():
+    bg = rd.background(ev.W, ev.H, np.random.default_rng(ev.BG_SEED))
+    return [(sid, img) for sid, img, *_ in ev.condition_images(bg, "lcd+glare", 1.0, 70, N)]
+
+
+def test_texture_candidates_on_a_screen_with_glare(glare_images):
+    base = tilt = 0
+    for sid, img in glare_images:
+        b, t = _ids(st.detect(img)), _ids(st.detect(img, tilted=True))
+        assert b <= {sid} and t <= {sid}, "no other ID"
+        base += sid in b
+        tilt += sid in t
+    assert tilt >= max(base, MIN_TEXTURE)
+
+
+def test_tilted_keeps_every_default_detection(glare_images):
+    """The default path is not touched: whatever it finds, tilted=True finds too (same ID, same corners)."""
+    for _, img in glare_images[:10]:
+        base = {d.id: d.corners for d in st.detect(img)}
+        tilt = {d.id: d.corners for d in st.detect(img, tilted=True)}
+        for k, c in base.items():
+            assert k in tilt and np.allclose(tilt[k], c, atol=0.5)
+
+
+def test_default_does_not_call_tilt_texture(glare_images, monkeypatch):
+    def boom(_):
+        raise AssertionError("_tilt_texture called")
+    monkeypatch.setattr(st, "_tilt_texture", boom)
+    st.detect(glare_images[0][1])
+    st.detect(glare_images[0][1], tilted=False)
+
+
+def test_tilt_texture_edge_cases():
+    assert st._tilt_texture(np.zeros((1, 1), np.uint8)) == []
+    assert st._tilt_texture(np.full((3, 400), 120, np.uint8)) == []
+    assert st._tilt_texture(np.full((200, 300), 128, np.uint8)) == []
+    rng = np.random.default_rng(0)
+    img = np.full((200, 300), 128, np.uint8)
+    img[60:100, 100:160] = rng.integers(0, 255, (40, 60))
+    res = st._tilt_texture(img)
+    assert res and all(len(r) == 2 and len(r[1]) == 4 for r in res)
+
+
+def test_second_pass_default_arguments_keep_the_small_tag_result():
+    bg = rd.background(ev.W, ev.H, np.random.default_rng(ev.BG_SEED))
+    img = next(i for _, i, *_ in ev.condition_images(bg, "ideal", 2.0, 0, 1))
+    a = st.detect(img)
+    ref = [(d.id, np.round(d.corners, 6).tolist()) for d in a]
+    assert ref == [(d.id, np.round(d.corners, 6).tolist()) for d in st.detect(img, small_tags="auto")]
+    import inspect
+    p = inspect.signature(st._second_pass).parameters
+    assert p["grow"].default == 1.6 and p["up"].default is None
