@@ -49,6 +49,7 @@
 | `benchmarks/bench_speed.py`, `benchmarks/bench_track.py` | 速度、追跡モード |
 | `benchmarks/eval_survey.py` | 既存の比較研究の手順に合わせた評価（FMAC 方式の 6 自由度精度、誤検出、モーションブラー・影・低照度） |
 | `benchmarks/eval_defocus.py` | 円盤状のピンぼけ（絞りの形のぼけ）での検出率と別の ID の測定（#113） |
+| `benchmarks/eval_uneven.py` | 画面に出したタグの大きな傾き、コントラストの低下、映り込みでの検出率（#109） |
 | `benchmarks/fetch_commons_cc0.py`, `benchmarks/eval_indoor_fp.py` | 屋内写真（Wikimedia Commons の CC0）の取得と、その誤検出と候補の分布の測定 |
 | `benchmarks/make_results_table.py`, `benchmarks/make_bg_table.py` | 評価の表を結果の JSON から出す |
 | `benchmarks/env_info.py` | 結果の JSON に書く実行環境の記録 |
