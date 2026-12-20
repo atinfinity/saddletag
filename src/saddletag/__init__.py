@@ -620,8 +620,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     least TILT_ASPECT times the short side), have a quad as convex hull and a textured middle get a second
     look in a crop, like the small blobs. Besides that, up to TILT_TEX_MAX places where the fine texture
     (|image - blur|) is dense get a look in a crop up-sampled 2x: this finds a tag whose black frame broke
-    into pieces and so has no outline of its own. Off by default, results unchanged (cost: see
-    docs/user/limitations.md).
+    into pieces and so has no outline of its own (the crop fits the blob's bounding rectangle).
+    Off by default, results unchanged (cost: see docs/user/limitations.md).
 
     work_size: long side (px) of the work image. Default None: `auto_work_size(h, w)`.
     """
@@ -801,7 +801,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     if tilt:
         out += _second_pass(gray, tilt, out, fx, fy, f, TILT_MAX, kc)
     if tilted:
-        out += _second_pass(gray, _tilt_texture(small_img), out, fx, fy, f, TILT_TEX_MAX, kc, grow=1.1, up=2.0)
+        out += _second_pass(gray, _tilt_texture(small_img), out, fx, fy, f, TILT_TEX_MAX, kc, grow=1.1, up=2.0,
+                             rect=True)
     if lens is not None:
         from .lens import relook
         out = relook(gray, _dedupe(out), lens, work_size=work_size, refine=refine, small_tags=small_tags,
@@ -858,9 +859,11 @@ def _tilt_candidate(cnt, img, min_std, cands):
     cands.append((cv2.contourArea(hull), (bx, by, bw, bh)))
 
 
-def _second_pass(gray, small, found, fx, fy, f, limit, kc=None, grow=1.6, up=None):
+def _second_pass(gray, small, found, fx, fy, f, limit, kc=None, grow=1.6, up=None, rect=False):
     """Small quad-like blobs get a second look in a crop of the full-resolution image whose work
-    scale is 2x finer (up to 2x up-sampling). Costs little because the crops are tiny."""
+    scale is 2x finer (up to 2x up-sampling). Costs little because the crops are tiny.
+    rect=True cuts the crop to the blob's bounding rectangle instead of a square around its longer side
+    (thin blobs: far fewer pixels). The duplicate test still uses the square."""
     done = [d.corners.mean(0) for d in found]
     done_r = [0.5 * np.linalg.norm(d.corners[0] - d.corners[2]) for d in found]
     out, boxes = [], []
@@ -873,8 +876,11 @@ def _second_pass(gray, small, found, fx, fy, f, limit, kc=None, grow=1.6, up=Non
             continue                                  # same blob (e.g. an inner contour)
         half = (0.5 * max(bw, bh) * grow + 4) * max(fx, fy)
         boxes.append((cx, cy, half))
-        x0, y0 = max(int(cx - half), 0), max(int(cy - half), 0)
-        x1, y1 = min(int(cx + half) + 1, w), min(int(cy + half) + 1, h)
+        # at least 8.5 px each side, so that a thin blob in a small image is not dropped by the 16 px test below
+        hx = max((0.5 * bw * grow + 4) * fx, 8.5) if rect else half
+        hy = max((0.5 * bh * grow + 4) * fy, 8.5) if rect else half
+        x0, y0 = max(int(cx - hx), 0), max(int(cy - hy), 0)
+        x1, y1 = min(int(cx + hx) + 1, w), min(int(cy + hy) + 1, h)
         if x1 - x0 < 16 or y1 - y0 < 16:
             continue
         ws = max(x1 - x0, y1 - y0) * (min(2.0, 2.0 / f) if up is None else up)
