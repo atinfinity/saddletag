@@ -106,6 +106,24 @@ def main_speed():
     json.dump(out, open(path, "w"), indent=1)
 
 
+def main_cell():
+    """`bench_worksize.py cell`: 1.0 m・60° だけを 500 枚（乱数 108）で測り直し、worksize.json の cell_1m60 に置く。"""
+    global SETTINGS
+    SETTINGS = {"auto": None, "640": 640, "800": 800}
+    rng = np.random.default_rng(108); cv2.setRNGSeed(108)
+    bg = rd.background(W, H, rng)
+    path = RESULTS / "worksize.json"
+    out = json.load(open(path))
+    cell = {}
+    for photo in PHOTOS:
+        tr = [trial(rng, bg, 1.0, 60, 0.7, photo) for _ in range(500)]
+        cell[photo] = {n: dict(rate=float(np.mean([r[n]["ok"] for r in tr])), wrong=int(sum(r[n]["wrong"] for r in tr)),
+                               false=int(sum(r[n]["false"] for r in tr))) for n in SETTINGS}
+        print(photo, cell[photo], flush=True)
+    out["cell_1m60"] = dict(N=500, seed=108, res=cell)
+    json.dump(out, open(path, "w"), indent=1)
+
+
 if __name__ == "__main__":
-    main_speed() if sys.argv[1:2] == ["speed"] else main()
+    {"speed": main_speed, "cell": main_cell}.get(sys.argv[1] if sys.argv[1:] else "", main)()
     sys.stdout.flush()

@@ -81,6 +81,8 @@ CI の matrix と同じく、Python 3.12、3.13、3.14 でテスト、3.12 で l
 | `uv run python bench_shake_fakes.py --seeds 1,2,3,4 --n 1000` | `results_shake_fakes.json` | ブレた偽物の誤検出 |
 | `uv run python bench_speed.py` | `results_speed.json` | 速度（1 スレッド、フレームごとに 7 回の最小、10 フレームの中央値） |
 | `uv run python bench_worksize.py [N]` | `worksize.json` | 作業画像の大きさ（1920×1080 の小さいタグ、既定 N=100） |
+| `uv run python bench_worksize.py speed` | `worksize.json` の `speed` | 作業画像の大きさごとの時間だけを測り直す |
+| `uv run python bench_worksize.py cell` | `worksize.json` の `cell_1m60` | 1.0 m・60° だけを 500 枚で測り直す |
 | `uv run python bench_track.py` | `results_track.json` | 追跡モードと全画面検出の比較 |
 | `uv run python eval_survey.py fmac` | `results_fmac.json` | FMAC 方式の 6 自由度精度 |
 | `uv run python eval_survey.py neg` | `results_negatives.json` | タグのない画像での誤検出 |
