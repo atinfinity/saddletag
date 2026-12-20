@@ -1,4 +1,4 @@
-"""_line_blur は旧実装(filter2D / warpAffine)と許容差内で一致する。"""
+"""_line_blur は整数ずらしの重み付き和(参照実装)と許容差内で一致する。"""
 import cv2
 import numpy as np
 import pytest
@@ -7,34 +7,36 @@ from saddletag import _line_blur
 
 
 def _reference(img, length, theta, presmooth=0.5):
-    dx, dy = np.cos(theta), np.sin(theta)
+    """Reference implementation: weighted sum of integer-shifted copies (scaleAdd)."""
     if length <= 7.0:
-        r = int(np.ceil(length / 2.0)) + 1
-        ker = np.zeros((2 * r + 1, 2 * r + 1), np.float32)
-        o = (np.arange(4 * int(np.ceil(length)) + 1) + 0.5) / (4 * int(np.ceil(length)) + 1) * length - length / 2.0
-        x, y = r + o * dx, r + o * dy
-        x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
-        fx, fy = x - x0, y - y0
-        for ox, oy, wgt in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
-            np.add.at(ker, (y0 + oy, x0 + ox), wgt)
-        return cv2.filter2D(img, -1, ker / ker.sum(), borderType=cv2.BORDER_REPLICATE)
-    n = int(np.ceil(length / float(np.clip(2.0 * presmooth, 1.0, 4.0)))) + 1
-    acc = np.zeros_like(img)
+        m = 4 * int(np.ceil(length)) + 1
+    else:
+        m = int(np.ceil(length / float(np.clip(2.0 * presmooth, 1.0, 4.0)))) + 1
+    o = (np.arange(m) + 0.5) / m * length - length / 2.0
+    x, y = o * np.cos(theta), o * np.sin(theta)
+    x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
+    fx, fy = x - x0, y - y0
+    taps = {}
+    for ox, oy, wgt in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
+        for a, b, c in zip((y0 + oy).tolist(), (x0 + ox).tolist(), wgt.tolist()):
+            if c > 1e-9:
+                taps[(a, b)] = taps.get((a, b), 0.0) + c
+    total = sum(taps.values())
+    r = max(max(abs(a), abs(b)) for a, b in taps)
     h, w = img.shape
-    A = np.array([[1, 0, 0], [0, 1, 0]], np.float64)
-    for k in range(n):
-        o = (k + 0.5) / n * length - length / 2.0
-        A[0, 2], A[1, 2] = o * dx, o * dy
-        acc += cv2.warpAffine(img, A, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-    return acc / n
+    pad = cv2.copyMakeBorder(img, r, r, r, r, cv2.BORDER_REPLICATE)
+    acc = np.zeros_like(img)
+    for (a, b), c in taps.items():
+        cv2.scaleAdd(pad[r - a:r - a + h, r - b:r - b + w], c / total, acc, acc)
+    return acc
 
 
-@pytest.mark.parametrize("length,theta,presmooth", [(3, 0.3, 0.5), (6.5, 2.0, 0.9), (12.6, -0.2, 1.2), (20, 1.4, 2.5)])
+@pytest.mark.parametrize("length,theta,presmooth", [(3, 0.3, 0.5), (6.5, 2.0, 0.9), (8, 0.7, 1.0), (10, -1.0, 1.0), (12.6, -0.2, 1.2), (20, 1.4, 2.5), (20, 3.0, 0.5)])
 def test_matches_reference(length, theta, presmooth):
     img = np.random.default_rng(0).uniform(0, 255, (120, 140)).astype(np.float32)
     out = _line_blur(img, length, theta, presmooth)
     assert out.dtype == np.float32 and out.shape == img.shape
-    assert np.abs(out - _reference(img, length, theta, presmooth)).max() <= 0.01
+    assert np.abs(out - _reference(img, length, theta, presmooth)).max() <= 0.005
 
 
 @pytest.mark.parametrize("length,theta", [(3, 0.3), (12.6, -0.2)])
@@ -52,7 +54,7 @@ def test_boundary_cases(length, theta):
         img = rng.uniform(0, 255, shape).astype(np.float32)
         out = _line_blur(img, length, theta, 1.0)
         assert out.shape == img.shape and out.dtype == np.float32
-        assert np.abs(out - _reference(img, length, theta, 1.0)).max() <= 0.01
+        assert np.abs(out - _reference(img, length, theta, 1.0)).max() <= 0.005
 
 
 def test_gaussian_cache_is_read_only_and_reused():
