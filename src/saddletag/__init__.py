@@ -293,6 +293,7 @@ SMALL_BELOW = 3.5      # a blob counts as small when a tag of that size would ha
 SMALL_CROSS = 10       # "auto": a small blob needs at least this many black/white changes along 2 rows + 2 columns of its box
 
 SMALL_CROSS_HOLE = 18  # ... a hole (the outline runs the other way round) needs this many: its box edge is always dark
+SMALL_MIN_SCORE2 = 0.92   # a second-look read with 2 corrected bits needs at least this pattern/image correlation (#132)
 
 
 def _crossings(binary, bx, by, bw, bh):
@@ -797,7 +798,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         d.corners = cv2.perspectiveTransform(_SRC_SQ.reshape(-1, 1, 2).astype(np.float64), d.H).reshape(4, 2)
         out.append(d)
     if small:
-        out += _second_pass(gray, small, out, fx, fy, f, SMALL_MAX if small_tags == "auto" else 10 ** 9, kc)
+        out += _second_pass(gray, small, out, fx, fy, f, SMALL_MAX if small_tags == "auto" else 10 ** 9, kc,
+                             min2=SMALL_MIN_SCORE2)
     if tilt:
         out += _second_pass(gray, tilt, out, fx, fy, f, TILT_MAX, kc)
     if tilted:
@@ -859,7 +861,13 @@ def _tilt_candidate(cnt, img, min_std, cands):
     cands.append((cv2.contourArea(hull), (bx, by, bw, bh)))
 
 
-def _second_pass(gray, small, found, fx, fy, f, limit, kc=None, grow=1.6, up=None, rect=False):
+def _second_look_ok(d, min2):
+    """A read from a second look keeps 2 corrected bits only with a high score: the crop is small, so a wrong
+    ID that fits 2 bits off can pass the normal limit (#132). 0 / 1 corrected bits are not checked further."""
+    return d.hamming < 2 or d.score is None or d.score >= min2
+
+
+def _second_pass(gray, small, found, fx, fy, f, limit, kc=None, grow=1.6, up=None, rect=False, min2=0.0):
     """Small quad-like blobs get a second look in a crop of the full-resolution image whose work
     scale is 2x finer (up to 2x up-sampling). Costs little because the crops are tiny.
     rect=True cuts the crop to the blob's bounding rectangle instead of a square around its longer side
@@ -884,7 +892,8 @@ def _second_pass(gray, small, found, fx, fy, f, limit, kc=None, grow=1.6, up=Non
         if x1 - x0 < 16 or y1 - y0 < 16:
             continue
         ws = max(x1 - x0, y1 - y0) * (min(2.0, 2.0 / f) if up is None else up)
-        out += [_shift(d, x0, y0) for d in detect(gray[y0:y1, x0:x1], work_size=ws, small_tags="off", _k=kc)]
+        out += [_shift(d, x0, y0) for d in detect(gray[y0:y1, x0:x1], work_size=ws, small_tags="off", _k=kc)
+                if _second_look_ok(d, min2)]
         if len(boxes) >= limit:
             break
     return out
