@@ -1,6 +1,6 @@
 # アルゴリズム
 
-マーカーの設計と、`detect()` の各段階を、実装（`src/saddletag/__init__.py` と `src/saddletag/lens.py`）の処理の順に説明します。定数の値は今のコードの既定値です。モジュール構成とデータの流れの図は [アーキテクチャ](architecture.md) にあります。
+マーカーの設計と、`detect()` の各段階を、実装（`src/saddletag/__init__.py` と `src/saddletag/lens.py`）の処理の順に説明します。定数の値は今のコードの既定値です。モジュール構成とデータの流れの図は [アーキテクチャ](architecture.md) にあります。弱点ごとに、落ちたタグがどの段で落ちるかの集計は [検出が落ちる段の集計](stage-funnel.md) にあります。
 
 ## 概要
 

@@ -36,6 +36,7 @@ nav = [
   { "開発者向け" = [
     { "アルゴリズム" = "dev/algorithm.md" },
     { "アーキテクチャ" = "dev/architecture.md" },
+    { "検出が落ちる段の集計" = "dev/stage-funnel.md" },
     { "開発" = "dev/development.md" },
     { "実機での撮影" = "dev/field-test.md" },
     { "関連研究" = "dev/prior_art.md" },
