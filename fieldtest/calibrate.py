@@ -6,12 +6,15 @@
 
 - `--board` は内側の交点の数（横x縦）。マス目の数ではない（9x6 の交点なら 10x7 マス）。
 - `--model brown` は `cv2.calibrateCamera`（k1, k2, p1, p2, k3）、`--model fisheye` は `cv2.fisheye.calibrate`（k1..k4）。
-- `--camera N` はカメラ N の映像を出し、ボードが見つかっているときにスペースで 1 枚撮る。q か Esc で撮影を終えて校正する。
+- `--camera N` はカメラ N の映像を出し、スペースで 1 枚撮る。q か Esc で撮影を終えて校正する。
+  プレビューは縮小画像で軽く探して交点を重ねるだけで、撮る瞬間に元の解像度で探し直して詰める（見つからなければ撮らない）。
   撮った画像は `--save-dir` に保存するので、あとでフォルダを指定してやり直せる。
 - 再投影誤差（RMS）、使った枚数、画像ごとの誤差を表示する。`--max-err` を付けると、それより誤差の大きい画像を
   外して 1 回だけ校正し直す。
 """
 import argparse
+import math
+import re
 import sys
 import time
 from pathlib import Path
@@ -24,6 +27,8 @@ from calib import save_calib  # noqa: E402
 
 EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
 _SUBPIX = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_COUNT, 40, 1e-3)
+PREVIEW_SIDE = 640      # プレビューで探す縮小画像の長い辺（px）
+_PREVIEW_FLAGS = cv2.CALIB_CB_ADAPTIVE_THRESH | cv2.CALIB_CB_NORMALIZE_IMAGE | cv2.CALIB_CB_FAST_CHECK
 
 
 def parse_board(text):
@@ -35,6 +40,28 @@ def parse_board(text):
     if c < 2 or r < 2:
         raise argparse.ArgumentTypeError(f"交点は 2 以上: {text!r}")
     return c, r
+
+
+def positive_float(text):
+    """0 より大きい有限の数。"""
+    try:
+        v = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"数を指定してください: {text!r}") from None
+    if not math.isfinite(v) or v <= 0:
+        raise argparse.ArgumentTypeError(f"0 より大きい数を指定してください: {text!r}")
+    return v
+
+
+def positive_int(text):
+    """1 以上の整数。"""
+    try:
+        v = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"整数を指定してください: {text!r}") from None
+    if v < 1:
+        raise argparse.ArgumentTypeError(f"1 以上の整数を指定してください: {text!r}")
+    return v
 
 
 def board_points(pattern, square):
@@ -69,8 +96,48 @@ def find_corners(gray, pattern):
     return c.reshape(-1, 2).astype(np.float64)
 
 
+def find_corners_preview(gray, pattern, max_side=PREVIEW_SIDE):
+    """プレビュー用の軽い探索。長い辺を max_side 画素に縮めて、FAST_CHECK 付きの findChessboardCorners で探す。
+    見つかれば元の画像の画素座標の (N, 2)（表示用で精度は粗い）、だめなら None。
+
+    ボードの無い 1280x720 では find_corners が 1 フレーム 0.2〜0.3 秒かかり、プレビューが 4 fps ほどに落ちた。
+    撮る画像の交点は、撮る瞬間に find_corners で元の解像度から探し直す。
+    """
+    s = min(1.0, max_side / max(gray.shape[:2]))
+    small = cv2.resize(gray, None, fx=s, fy=s, interpolation=cv2.INTER_AREA) if s < 1 else gray
+    ok, c = cv2.findChessboardCorners(small, pattern, flags=_PREVIEW_FLAGS)
+    if not ok:
+        return None
+    return (c.reshape(-1, 2).astype(np.float64) + 0.5) / s - 0.5
+
+
+class CalibrationError(RuntimeError):
+    """校正の計算が失敗した（OpenCV が cv2.error を投げた）。"""
+
+
+_HINTS = {
+    "fisheye": ("- 傾けた画像（上下左右に 20〜40°）や、画面の端と隅にボードが写った画像を足して撮り直す\n"
+                "- ぶれた画像や交点の取り違えがないか確かめ、画像ごとの誤差が大きいものを外す\n"
+                "- 画角が 120° ほどまでなら --model brown を試す"),
+    "brown": ("- 傾けた画像や、画面の端と隅にボードが写った画像を足して撮り直す\n"
+              "- 画角がおよそ 120° を超えるなら --model fisheye を試す"),
+}
+
+
 def calibrate(objs, pts, size, model="brown"):
-    """校正する。戻り値は {"K", "dist", "rms", "errors"}。errors は画像ごとの再投影誤差（RMS、px）。"""
+    """校正する。戻り値は {"K", "dist", "rms", "errors"}。errors は画像ごとの再投影誤差（RMS、px）。
+
+    OpenCV の計算が失敗したら（条件の悪い画像の組で cv2.fisheye.calibrate がよく失敗する）CalibrationError。
+    """
+    try:
+        return _calibrate(objs, pts, size, model)
+    except cv2.error as e:
+        detail = " ".join(re.sub(r"^\s*> ?", "", e.err or str(e), flags=re.M).split())
+        raise CalibrationError(f"{model} の校正に失敗しました（{len(pts)} 枚）。次を試してください:\n{_HINTS[model]}\n"
+                               f"（OpenCV: {detail}）") from e
+
+
+def _calibrate(objs, pts, size, model):
     if model == "brown":
         rms, K, dist, rvecs, tvecs = cv2.calibrateCamera(
             [o.astype(np.float32) for o in objs], [p.astype(np.float32) for p in pts], size, None, None)
@@ -91,6 +158,8 @@ def calibrate(objs, pts, size, model="brown"):
 
 def load_folder(folder, pattern):
     """フォルダの画像から交点を探す。戻り値は (名前, 交点) のリストと画像の大きさ (w, h)。"""
+    if not Path(folder).is_dir():
+        raise SystemExit(f"フォルダがありません: {folder}")
     files = sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in EXTS)
     if not files:
         raise SystemExit(f"画像がありません: {folder}")
@@ -115,7 +184,7 @@ def load_folder(folder, pattern):
 
 
 def capture(cam, pattern, save_dir):
-    """カメラから撮る。スペースで 1 枚（ボードが見つかっているときだけ）、q か Esc で終わる。"""
+    """カメラから撮る。スペースで 1 枚（元の解像度でボードが見つかったときだけ）、q か Esc で終わる。"""
     cap = cv2.VideoCapture(cam)
     if not cap.isOpened():
         raise SystemExit(f"カメラ {cam} を開けません")
@@ -129,7 +198,7 @@ def capture(cam, pattern, save_dir):
             if not ok:
                 break
             g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            c = find_corners(g, pattern)
+            c = find_corners_preview(g, pattern)
             view = frame.copy()
             if c is not None:
                 cv2.drawChessboardCorners(view, pattern, c.astype(np.float32).reshape(-1, 1, 2), True)
@@ -139,7 +208,11 @@ def capture(cam, pattern, save_dir):
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27):
                 break
-            if key == ord(" ") and c is not None:
+            if key == ord(" "):
+                c = find_corners(g, pattern)
+                if c is None:
+                    print("  ボードが見つからないので撮りません（交点がすべて写っているか、ぶれていないか確かめてください）")
+                    continue
                 name = f"calib_{stamp}_{len(found):03d}.png"
                 cv2.imwrite(str(save_dir / name), frame)
                 found.append((name, c))
@@ -168,15 +241,22 @@ def _parser():
     p.add_argument("--camera", type=int, help="このカメラ番号から撮る（OpenCV の VideoCapture）")
     p.add_argument("--save-dir", default="calib_images", help="--camera で撮った画像の保存先（既定: calib_images）")
     p.add_argument("--board", type=parse_board, default=(9, 6), help="内側の交点の数 横x縦（既定: 9x6）")
-    p.add_argument("--square-mm", type=float, required=True, help="1 マスの実寸（mm）。印刷やタブレットで測った値")
+    p.add_argument("--square-mm", type=positive_float, required=True, help="1 マスの実寸（mm）。印刷やタブレットで測った値")
     p.add_argument("--model", choices=["brown", "fisheye"], default="brown", help="歪みのモデル（既定: brown）")
-    p.add_argument("--max-err", type=float, help="画像ごとの誤差がこれ（px）を超える画像を外して校正し直す")
-    p.add_argument("--min-images", type=int, default=8, help="これより少ないと校正しない（既定: 8）")
+    p.add_argument("--max-err", type=positive_float, help="画像ごとの誤差がこれ（px）を超える画像を外して校正し直す")
+    p.add_argument("--min-images", type=positive_int, default=8, help="これより少ないと校正しない（既定: 8）")
     p.add_argument("-o", "--out", default="calib.json", help="校正ファイルの出力先（既定: calib.json）")
     return p
 
 
 def main(argv=None):
+    try:
+        return _main(argv)
+    except CalibrationError as e:
+        raise SystemExit(str(e)) from None
+
+
+def _main(argv):
     a = _parser().parse_args(argv)
     if (a.folder is None) == (a.camera is None):
         _parser().error("画像のフォルダか --camera のどちらか 1 つを指定してください")

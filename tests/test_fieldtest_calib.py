@@ -1,6 +1,6 @@
 """fieldtest/calibrate.py と calib.py のテスト。真値の K と歪みでチェッカーボードを合成して校正し、真値に近いかを見る。
 
-画像は出力画素ごとに歪みの逆で正規化座標へ戻し、ボード平面との交点のマスの色を引く（2x2 の副画素で平均）。
+画像は出力画素ごとに歪みの逆で正規化座標へ戻し、ボード平面との交点のマスの色を引く（SS x SS = 3x3 の副画素で平均）。
 numpy と cv2 だけで動く。
 """
 import json
@@ -157,8 +157,80 @@ def test_find_corners_on_generated_board():
     assert c is not None and c.shape == (PATTERN[0] * PATTERN[1], 2)
     # 交点は (1 + i) マス目の境界。画素の中心が整数座標なので境界は 20k - 0.5
     exp = calibrate.board_points(PATTERN, 20)[:, :2] + 2 * 20 - 0.5
-    d = np.abs(np.sort(c, 0) - np.sort(exp, 0)).max()
+    # 並びも見る。このボード（10x7 マス）は 180° 回すと同じ形なので、OpenCV は逆順で返すことがある
+    # （逆順は板を 180° 回したのと同じで、校正には効かない）
+    d = min(np.abs(c - exp).max(), np.abs(c - exp[::-1]).max())
     assert d < 0.5
+
+
+def _frame(board_px=None, seed=0):
+    """ボードの無い（board_px を渡すとボードを貼った）1280x720 の灰色画像。模様と雑音入り。"""
+    rng = np.random.default_rng(seed)
+    g = cv2.GaussianBlur(rng.uniform(0, 255, (720, 1280)).astype(np.float32), (0, 0), 8)
+    g = cv2.normalize(g, None, 40, 220, cv2.NORM_MINMAX) + rng.normal(0, 3, (720, 1280))
+    g = np.clip(g, 0, 255).astype(np.uint8)
+    if board_px:
+        b = checkerboard.board_image(PATTERN, board_px)
+        g[100:100 + b.shape[0], 200:200 + b.shape[1]] = b
+    return g
+
+
+def test_find_corners_preview():
+    assert calibrate.find_corners_preview(_frame(), PATTERN) is None
+    g = _frame(board_px=30)
+    fast = calibrate.find_corners_preview(g, PATTERN)
+    full = calibrate.find_corners(g, PATTERN)
+    assert fast is not None and full is not None and fast.shape == full.shape
+    # 縮小画像で探した交点も、元の画素座標で 1.5 px 以内（並びは逆のことがある）
+    assert min(np.abs(fast - full).max(), np.abs(fast - full[::-1]).max()) < 1.5
+
+
+@pytest.mark.parametrize("args", [["--square-mm", "0"], ["--square-mm", "-5"], ["--square-mm", "nan"],
+                                  ["--square-mm", "abc"], ["--square-mm", "25", "--max-err", "0"],
+                                  ["--square-mm", "25", "--min-images", "0"],
+                                  ["--square-mm", "25", "--min-images", "2.5"]])
+def test_calibrate_rejects_bad_numbers(tmp_path, capsys, args):
+    with pytest.raises(SystemExit) as e:
+        calibrate.main([str(tmp_path), *args])
+    assert e.value.code == 2
+    assert "argument" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("args", [["--square-mm", "0"], ["--square-mm", "-25"], ["--dpi", "0"]])
+def test_checkerboard_rejects_bad_numbers(tmp_path, args):
+    with pytest.raises(SystemExit) as e:
+        checkerboard.main([*args, "-o", str(tmp_path / "b.pdf")])
+    assert e.value.code == 2
+    assert not (tmp_path / "b.pdf").exists()
+
+
+@pytest.mark.parametrize("model, other", [("fisheye", "brown"), ("brown", "fisheye")])
+def test_calibration_failure_is_a_clear_message(tmp_path, monkeypatch, model, other):
+    # OpenCV が失敗するかどうかは版や CPU で変わるので、校正の関数に cv2.error を投げさせる
+    def fail(*args, **kwargs):
+        raise cv2.error("cv2.error: (-215:Assertion failed) fake failure")
+
+    if model == "fisheye":
+        monkeypatch.setattr(cv2.fisheye, "calibrate", fail)
+    else:
+        monkeypatch.setattr(cv2, "calibrateCamera", fail)
+    pts = calibrate.board_points(PATTERN, 20)[:, :2] * 5 + 100
+    monkeypatch.setattr(calibrate, "load_folder", lambda folder, pattern: ([(f"v{k}.png", pts) for k in range(8)], (W, H)))
+    out = tmp_path / "calib.json"
+    with pytest.raises(SystemExit) as e:
+        calibrate.main([str(tmp_path), "--square-mm", "20", "--model", model, "-o", str(out)])
+    msg = e.value.code
+    assert isinstance(msg, str)      # 文字列の SystemExit は終了コード 1 で、トレースバックは出ない
+    assert f"{model} の校正に失敗しました" in msg and f"--model {other}" in msg and "OpenCV:" in msg
+    assert not out.exists()
+
+
+def test_calibration_failure_exit_code(tmp_path):
+    # 存在しないフォルダなど、main が文字列で SystemExit するときの終了コードを実際のプロセスで確かめる
+    import subprocess  # noqa: PLC0415
+    r = subprocess.run([sys.executable, str(Path(calibrate.__file__)), str(tmp_path / "none"), "--square-mm", "20"],
+                       capture_output=True, text=True)
+    assert r.returncode == 1 and "Traceback" not in r.stderr and "フォルダがありません" in r.stderr
 
 
 def test_calib_roundtrip_and_validation(tmp_path):
