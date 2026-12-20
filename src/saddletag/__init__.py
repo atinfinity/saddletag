@@ -565,7 +565,7 @@ def auto_work_size(h, w):
     return max(float(WORK_MIN), L / math.ceil(L / WORK_MAX))
 
 
-def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None):
+def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=False):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
 
     small_tags controls the second look at small quad-like blobs that did not decode in the
@@ -593,6 +593,13 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     second look in a crop that a virtual pinhole camera, looking along the candidate's ray, sees through the
     lens; the points found there are mapped back to the original pixels (see `saddletag.lens.relook`).
     Default None: no second look, results unchanged.
+
+    tilted=True: a tag seen at a very flat angle (about 70 degrees or more from the camera axis) is a thin
+    sliver whose outline the first pass cannot turn into a quad. Up to TILT_MAX of the outlines that did not
+    reach decoding (too short, not a convex quad, too small, quad fit failed) and that are thin (long side at
+    least TILT_ASPECT times the short side), have a quad as convex hull and a textured middle get a second
+    look in a crop, like the small blobs. Costs about +0.7 ms per frame at 720p and +1.0 ms at 1080p; off by default, results
+    unchanged (see docs/user/limitations.md).
 
     work_size: long side (px) of the work image. Default None: `auto_work_size(h, w)`.
     """
@@ -638,9 +645,11 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
 
     out = []
     small = []                                   # (compactness, bounding box) of undecoded small blobs
+    tilt = []                                    # (hull area, bounding box) of thin blobs (tilted=True)
     second = small_tags != "off" and f > 0.5
     for cnt in contours:
         n = len(cnt)
+        is_small = False
         if second and 4 * M <= n < 4 * M * SMALL_BELOW:
             # small blob with a compact, convex outline and a textured interior (a solid patch is not a tag)
             area = cv2.contourArea(cnt)
@@ -650,16 +659,23 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
                 inner = small_img[by + bh // 4:by + bh - bh // 4, bx + bw // 4:bx + bw - bw // 4]
                 if inner.size and float(inner.std()) > min_std and area > 0.85 * cv2.contourArea(cv2.convexHull(cnt)):
                     small.append((comp, (bx, by, bw, bh)))
+                    is_small = True
         if n < 4 * M * MIN_MODULE_PX:
+            if tilted and n >= 4 * M and not is_small:
+                _tilt_candidate(cnt, small_img, min_std, tilt)
             continue
         approx = cv2.approxPolyDP(cnt, 0.03 * len(cnt), True)
         resc = None
         if len(approx) != 4 or not cv2.isContourConvex(approx):
             resc = _rescue_quad(cnt) if (occluded and refine and n >= _RESCUE_MIN_N) else None
             if resc is None:
+                if tilted and n >= 4 * M and not is_small:
+                    _tilt_candidate(cnt, small_img, min_std, tilt)
                 continue
         area = cv2.contourArea(approx if resc is None else resc.reshape(4, 1, 2), True)
         if abs(area) < 0.5 * (M * MIN_MODULE_PX) ** 2:
+            if tilted and n >= 4 * M and not is_small:
+                _tilt_candidate(cnt, small_img, min_std, tilt)
             continue
         if resc is None:
             approx = approx.reshape(4, 2)
@@ -673,6 +689,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         else:
             quad = resc[::-1].copy() if area < 0 else resc
         if quad is None:
+            if tilted and n >= 4 * M and not is_small:
+                _tilt_candidate(cnt, small_img, min_std, tilt)
             continue
         # work-image -> full-resolution pixel coordinates
         quad[:, 0] = (quad[:, 0] + 0.5) * fx - 0.5
@@ -748,11 +766,37 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         out.append(d)
     if small:
         out += _second_pass(gray, small, out, fx, fy, f, SMALL_MAX if small_tags == "auto" else 10 ** 9, kc)
+    if tilt:
+        out += _second_pass(gray, tilt, out, fx, fy, f, TILT_MAX, kc)
     if lens is not None:
         from .lens import relook
         out = relook(gray, _dedupe(out), lens, work_size=work_size, refine=refine, small_tags=small_tags,
                      occluded=occluded)
     return _dedupe(out)
+
+
+TILT_MAX = 4           # tilted=True: at most this many thin blobs get a second look per frame
+TILT_ASPECT = 1.8      # ... whose long side is at least this many times the short side
+TILT_SHORT = (4, M * SMALL_BELOW)   # ... and whose short side (work px) lies in this range
+
+
+def _tilt_candidate(cnt, img, min_std, cands):
+    """Collect (hull area, bounding box) of an outline that did not reach decoding when it looks like a
+    tag seen at a flat angle: thin, a convex hull with four corners, a textured middle."""
+    if len(cnt) < 4 * M:
+        return
+    (_, (rw, rh), _) = cv2.minAreaRect(cnt)
+    s, l = min(rw, rh), max(rw, rh)
+    if not (TILT_SHORT[0] <= s < TILT_SHORT[1] and l >= TILT_ASPECT * s):
+        return
+    bx, by, bw, bh = cv2.boundingRect(cnt)
+    inner = img[by + bh // 4:by + bh - bh // 4, bx + bw // 4:bx + bw - bw // 4]
+    if not inner.size or float(inner.std()) <= min_std:
+        return
+    hull = cv2.convexHull(cnt)
+    if len(cv2.approxPolyDP(hull, 0.03 * cv2.arcLength(hull, True), True)) != 4:
+        return
+    cands.append((cv2.contourArea(hull), (bx, by, bw, bh)))
 
 
 def _second_pass(gray, small, found, fx, fy, f, limit, kc=None):

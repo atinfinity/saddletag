@@ -92,7 +92,7 @@ for d in st.detect(gray):
 ## 検出 detect
 
 ```python
-st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=False, lens=None)
+st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=False, lens=None, tilted=False)
 ```
 
 `gray` は 8 ビットのグレースケール画像（2 次元の `uint8` 配列）です。戻り値は `Detection` のリストです。
@@ -103,6 +103,7 @@ st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=False, le
 | `refine` | `True` | フル解像度でのサドル点の精緻化、模様全体の相関の検査、合わせ込みを行う。`False` では四角形から求めた位置をそのまま返し、相関の検査もしない（`score` などは `None`） |
 | `small_tags` | `None`（= `st.SMALL_TAGS`、既定 `"auto"`） | 作業画像で復号できなかった小さな四角形らしい領域を、2 倍細かい倍率の切り出しで見直すか。`"off"`、`"auto"`、`"thorough"` のどれか |
 | `occluded` | `False` | 指や物が黒枠の一部にかかって輪郭が欠けたタグも探す |
+| `tilted` | `False` | 70° 前後以上に大きく傾いた細長いタグも探す（[tilted](#tilted)） |
 | `lens` | `None` | 補正していない魚眼・広角画像を読むためのレンズモデル（上級。[lens=](#上級-魚眼広角レンズを補正せずに使う-lens) を参照） |
 
 ### work_size の自動
@@ -128,6 +129,12 @@ st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=False, le
   - `"auto"`: 1 フレームあたり最大 `st.SMALL_MAX`（= 4）個の領域だけ見直す（既定）。
   - `"thorough"`: 該当する領域をすべて見直す。小さいタグが多い場面向け。込み入った背景では遅くなる。
 - 背景の模様が多いと、既定の `"auto"` では小さいタグを取りこぼします。`small_tags="thorough"` か `work_size=1280` で改善しますが遅くなります（[既知の弱点](limitations.md)）。
+
+### tilted
+
+- `detect(gray, tilted=True)` で、大きく傾いて細長くなったタグ（目安は 70° 以上）も探す（既定は `False`）。1 回目で復号に進めなかった輪郭のうち、細長く（長辺が短辺の 1.8 倍以上）、凸包が四角形で、中に模様があるものを、最大 `st.TILT_MAX`（= 4）個、切り出して見直します（`small_tags` の見直しと同じ仕組み）。1 回目の二値化の窓は変えません。
+- 費用は 1 フレームあたり約 +0.7 ms（1280×720 で 2.34 ms から 3.01 ms）、+1.0 ms（1920×1080 で 4.15 ms から 5.22 ms）で、`work_size=1920`（約 3.5 倍）より軽く済みます。傾いたタグがなければ結果は既定と同じで、`tilted=False` の経路は変わりません。
+- 合成画像では、紙 1.0 m・70° が 71% から 86%、75° が 35% から 53%、80° が 13% から 27% になりました（[既知の弱点](limitations.md#画面表示の大きな傾きと映り込み)）。80° を超える傾きは測っていません。`Tracker` と `lens=` には渡しません。
 
 ### occluded
 
@@ -251,6 +258,7 @@ for d in st.detect(gray, lens=L):
 
 - `st.DENSE_FROM = 0.09` で精度優先（遅くなる）。既定は `0.13` で、ぼけの標準偏差がモジュールのこの比を超えるときだけ、模様全体の合わせ込みを使います。`0` で合わせ込みを使いません。
 - `st.SMALL_TAGS`（既定 `"auto"`）、`st.SMALL_MAX`（既定 `4`）: `small_tags` の既定値と、`"auto"` で見直す領域の数。
+- `st.TILT_MAX`（既定 `4`）、`st.TILT_ASPECT`（既定 `1.8`）: `tilted=True` で見直す塊の数の上限と、細長いとみなす長辺と短辺の比。
 - `st.MIN_SCORE`（既定 `(0.77, 0.83)`）: 模様全体の相関の下限（訂正 0 ビット、訂正 1 ビット以上）。
 - `st.lens.MAX_CANDIDATES`（既定 `8`）: `lens=` で読み直す塊の数の上限。
 

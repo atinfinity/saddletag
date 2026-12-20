@@ -206,11 +206,11 @@ def markdown(path, kind, res, systems, calib):
     return "\n".join(L) + "\n"
 
 
-def score(paths, kind="any", layout=None, calib=None, size_mm=None, apriltag=True, every=1, raw=False):
+def score(paths, kind="any", layout=None, calib=None, size_mm=None, apriltag=True, every=1, raw=False, tilted=False):
     """Score every input. Returns (markdown, json-able dict)."""
     lay = sheet_mod.load_layout(layout)
     cal = common.load_calib(calib) if isinstance(calib, (str, Path)) else calib
-    det = common.Detectors(apriltag=apriltag, gamma="srgb", linear=True)
+    det = common.Detectors(apriltag=apriltag, gamma="srgb", linear=True, tilted=tilted)
     md = ["# フィールドテストの集計", ""]
     if det.missing:
         md += [f"実行していない方式: {', '.join(det.missing)}", ""]
@@ -237,13 +237,14 @@ def main(argv=None):
     p.add_argument("--calib", help="calibration file (JSON of fieldtest/calibrate.py); needed for position / angle")
     p.add_argument("--measured-mm", type=float, help="measured black border [mm] (tablet, or a printer that scaled)")
     p.add_argument("--no-apriltag", action="store_true", help="leave AprilTag out (it needs pupil_apriltags)")
+    p.add_argument("--tilted", action="store_true", help="SaddleTag with detect(tilted=True)")
     p.add_argument("--raw", action="store_true", help="with --calib: detect in the raw frames (default: undistorted)")
     p.add_argument("--every", type=int, default=1, help="use every N-th frame")
     p.add_argument("--out", help="write OUT.md and OUT.json")
     a = p.parse_args(argv)
     try:
         md, js = score(a.inputs, a.kind, a.layout, a.calib, a.measured_mm, not a.no_apriltag, max(1, a.every),
-                       a.raw)
+                       a.raw, a.tilted)
     except (OSError, ValueError) as e:
         print(e, file=sys.stderr)
         return 1

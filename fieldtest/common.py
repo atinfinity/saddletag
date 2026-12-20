@@ -117,10 +117,10 @@ class Detectors:
 
     AprilTag 3 needs pupil_apriltags (dependency group `bench`); without it the AprilTag system is left out and
     `self.missing` says so. SaddleTag runs with set_gamma(gamma); `linear=True` runs it a second time without
-    gamma (system 'saddletag_linear') to compare the two on the same frames."""
+    gamma (system 'saddletag_linear') to compare the two on the same frames. `tilted=True` runs it with `detect(tilted=True)` (#114)."""
 
-    def __init__(self, apriltag=True, gamma="srgb", linear=False):
-        self.gamma, self.linear = gamma, linear
+    def __init__(self, apriltag=True, gamma="srgb", linear=False, tilted=False):
+        self.gamma, self.linear, self.tilted = gamma, linear, tilted
         p = cv2.aruco.DetectorParameters()
         p.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
         self.aruco = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(ARUCO_DICT), p)
@@ -138,7 +138,7 @@ class Detectors:
         keep = st.LINEARIZE
         st.set_gamma(gamma)
         try:
-            dets = st.detect(gray)
+            dets = st.detect(gray, tilted=True) if self.tilted else st.detect(gray)
         finally:
             st.LINEARIZE = keep
         out = []

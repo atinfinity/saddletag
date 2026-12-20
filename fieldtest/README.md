@@ -63,6 +63,8 @@ uv run --group bench python fieldtest/capture.py --camera 0 --calib calib.json -
 
 露光時間の値と単位は OpenCV のバックエンド次第です（macOS の AVFoundation では取れないことが多く、そのときは `null` になります）。
 
+`--tilted` を付けると、SaddleTag を `detect(tilted=True)` で動かします（70° 前後以上に傾いたタグを拾いやすくなり、1 枚あたり約 +1 ms）。`score.py` にも同じ `--tilted` があります。
+
 保存するのはカメラの生のフレームです。`--calib` があると、検出の前に画像の歪みを補正します（`saddletag.detect` は歪みを補正した画像を前提にしています）。生のフレームのまま検出したいときは `--raw` を付けます。SaddleTag には `set_gamma("srgb")` をかけています（`--gamma none` で外せます）。
 
 カメラがなくても、画像フォルダや動画ファイルを入力にできます。`--headless` では画面を出さずに全フレームを一度だけ処理し、`--save all` で全フレームを保存します。
