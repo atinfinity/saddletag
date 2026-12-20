@@ -9,7 +9,7 @@ eval_survey.py (`neg`): random rotation, scale and shift into 640x480, and the s
 so N photographs give N + N whole and 4N + 4N warped views (613 photographs: 6130 views).
 
 Each view runs detect() four times: default, occluded=True, and both again with the score floor
-(MIN_SCORE) removed. The last two collect every candidate whose bits decoded, with its score and the
+(MIN_SCORE, and SMALL_MIN_SCORE2 of the second look, #132) removed. The last two collect every candidate whose bits decoded, with its score and the
 correlation of the inner 8x8 modules with the model (the MIN_INNER check of #11, branch
 wip/min-inner-floor, recomputed here; the detector itself is not changed).
 
@@ -78,7 +78,7 @@ def run_chunk(args):
     files, start, tilted = args
     configs = CONFIGS_TILTED if tilted else CONFIGS
     cv2.setNumThreads(1)
-    floor = st.MIN_SCORE
+    floor, floor2 = st.MIN_SCORE, st.SMALL_MIN_SCORE2
     counts, cands = {}, []
     for j, f in enumerate(files):
         i = start + j
@@ -89,10 +89,11 @@ def run_chunk(args):
             kind = vname.split("_")[0].rstrip("0123456789") + ("_dim" if vname.endswith("_dim") else "")
             for cname, occ, nofloor in configs:
                 st.MIN_SCORE = (-1.0, -1.0) if nofloor else floor
+                st.SMALL_MIN_SCORE2 = 0.0 if nofloor else floor2      # #132: the second-look floor is removed too
                 try:
                     ds = st.detect(img, occluded=occ, tilted=tilted)
                 finally:
-                    st.MIN_SCORE = floor
+                    st.MIN_SCORE, st.SMALL_MIN_SCORE2 = floor, floor2
                 c = counts.setdefault(cname, {}).setdefault(kind, [0, 0, 0])   # views, detections, views with any
                 c[0] += 1; c[1] += len(ds); c[2] += bool(ds)
                 for d in ds:

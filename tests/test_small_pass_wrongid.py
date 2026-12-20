@@ -69,7 +69,7 @@ def test_limit_is_exactly_at_min_score2():
     lim = st.SMALL_MIN_SCORE2
     assert st._second_look_ok(_D(2, lim), lim)
     assert not st._second_look_ok(_D(2, np.nextafter(lim, 0)), lim)
-    assert not st._second_look_ok(_D(3, lim - 0.01), lim)
+    assert not st._second_look_ok(_D(2, lim - 0.01), lim)
     # 0 and 1 corrected bits are not touched by this limit (the normal MIN_SCORE decides)
     assert st._second_look_ok(_D(0, 0.5), lim)
     assert st._second_look_ok(_D(1, 0.5), lim)
