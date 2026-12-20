@@ -36,6 +36,7 @@ Only numpy + OpenCV are required. Print with a white quiet zone of at least 1 mo
 # release-please rewrites this line together with pyproject.toml and uv.lock (python strategy + release-please-config.json)
 __version__ = "0.1.1"  # x-release-please-version
 
+import functools
 import importlib
 import itertools
 import math
@@ -963,11 +964,16 @@ def _template(tag_id, ppm):
     return _TEMPLATES[key], np.array([[1.0 / ppm, 0, 0.5 / ppm - _TQ], [0, 1.0 / ppm, 0.5 / ppm - _TQ], [0, 0, 1]])
 
 
-def _line_blur(img, length, theta, presmooth=0.5):
-    """Linear motion blur of `length` px along direction theta. `presmooth` is the Gaussian sigma the
-    image was already blurred with: the shifted copies may then be spaced up to 2 sigma apart.
-    The line is sampled at m offsets with bilinear weights; the weights are merged per integer shift
-    and the result is the weighted sum of integer-shifted copies (edges replicated)."""
+_DIRECT_AREA = 49       # largest kernel area applied with filter2D; OpenCV 5.1 float32 switches to a
+                        # slower DFT above area 49 on arm64 (130 on x86), so stay on the direct path
+
+
+@functools.lru_cache(maxsize=512)
+def _line_kernel(length, theta, presmooth):
+    """Linear motion blur as (kernel, anchor, taps): the line is sampled at m offsets with bilinear weights,
+    merged per integer shift (out(y, x) = sum c * img(y - a, x - b)). The kernel is cropped to the bounding
+    box of the taps; for a wide one it is None and the taps (a, b, c) are summed shift by shift instead.
+    Cached: the blur search asks for the same few (length, theta, sigma)."""
     if length <= 7.0:                       # short: dense sampling
         m = 4 * int(np.ceil(length)) + 1
     else:                                   # long: sample spacing up to 2 sigma
@@ -982,12 +988,30 @@ def _line_blur(img, length, theta, presmooth=0.5):
             if c > 1e-9:
                 taps[(a, b)] = taps.get((a, b), 0.0) + c
     total = sum(taps.values())
-    r = max(max(abs(a), abs(b)) for a, b in taps)
+    taps = tuple((a, b, c / total) for (a, b), c in taps.items())
+    amin, amax = min(t[0] for t in taps), max(t[0] for t in taps)
+    bmin, bmax = min(t[1] for t in taps), max(t[1] for t in taps)
+    if (amax - amin + 1) * (bmax - bmin + 1) > _DIRECT_AREA:
+        return None, None, taps
+    k = np.zeros((amax - amin + 1, bmax - bmin + 1), np.float32)
+    for a, b, c in taps:                    # kernel row j reads img(y + j - amax)
+        k[amax - a, bmax - b] += c
+    k.setflags(write=False)
+    return k, (bmax, amax), taps
+
+
+def _line_blur(img, length, theta, presmooth=0.5):
+    """Linear motion blur of `length` px along direction theta (edges replicated). `presmooth` is the
+    Gaussian sigma the image was already blurred with: the samples may then be spaced up to 2 sigma apart."""
+    k, anchor, taps = _line_kernel(float(length), float(theta), float(presmooth))
+    if k is not None:
+        return cv2.filter2D(img, -1, k, anchor=anchor, borderType=cv2.BORDER_REPLICATE)
+    r = max(max(abs(a), abs(b)) for a, b, _ in taps)
     h, w = img.shape
     pad = cv2.copyMakeBorder(img, r, r, r, r, cv2.BORDER_REPLICATE)
     acc = np.zeros_like(img)
-    for (a, b), c in taps.items():
-        cv2.scaleAdd(pad[r - a:r - a + h, r - b:r - b + w], c / total, acc, acc)
+    for a, b, c in taps:
+        cv2.scaleAdd(pad[r - a:r - a + h, r - b:r - b + w], c, acc, acc)
     return acc
 
 
