@@ -11,10 +11,7 @@ import pytest
 import saddletag as st
 from saddletag import render as rd
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "benchmarks"))
-import bench as B  # noqa: E402
-import bench_distortion as bd  # noqa: E402
-import synth_distort as sd  # noqa: E402
+BENCH = str(pathlib.Path(__file__).resolve().parents[1] / "benchmarks")
 
 WRONG = (21, 91)             # image indices (0-based) whose second look returned another ID before the fix
 # (image 82 of the same condition is a first-pass read of another ID with 2 corrected bits; not part of this change)
@@ -24,6 +21,12 @@ def _images(wanted, seed=31, mi=8, bi=2, si=0):
     """The SaddleTag images of benchmarks/bench_distortion.py for model mi (8 = fisheye180), band bi (2 = edge),
     side index si (0 = 60 px): same pose, ID and noise draws (the AprilTag and ArUco images are rendered too, so
     that the OpenCV noise generator moves on exactly as in the benchmark)."""
+    pytest.importorskip("pupil_apriltags")   # benchmarks/bench.py needs it (bench group, not installed in CI)
+    if BENCH not in sys.path:
+        sys.path.insert(0, BENCH)
+    import bench as B
+    import bench_distortion as bd
+    import synth_distort as sd
     cv2.setNumThreads(1)
     name, model = bd.models()[mi]
     band, side = list(bd.BANDS)[bi], bd.SIDES[si]
