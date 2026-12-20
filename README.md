@@ -4,9 +4,9 @@
 
 ビットそのものをサドル点（チェッカー模様の交点）にした正方形のフィデューシャルマーカーと、その検出器の試作です。Python + OpenCV + numpy だけで動きます。
 
-![合成画像での検出結果](https://atinfinity.github.io/saddletag/saddletag_detection.png)
+![難しい条件での検出例（合成画像）](https://atinfinity.github.io/saddletag/saddletag_hard_cases.png)
 
-合成画像（実機ではありません）に 3 枚のタグを置いた検出結果です。緑が四隅を結ぶ枠、マゼンタがサドル点、ラベルが ID、矢印が推定した姿勢です。図の読み方は [評価](https://atinfinity.github.io/saddletag/user/evaluation/#図) にあります。
+難しい条件での検出例です（合成画像で、実機ではありません）。ぼけ（σ=3 px）、直線ブレ（12 px）、白飛び（×1.7）、内側 20% の遮蔽、2.5 m の遠方、60° の傾き、75° の傾き（`tilted=True`）です。緑が四隅を結ぶ枠、マゼンタが読み取ったサドル点、左下の数字は 20 枚のうち ID と四隅が正しかった枚数です。各条件の 1 枚目をそのまま載せていて、検出できた画像を選んではいません。条件の詳細は [評価](https://atinfinity.github.io/saddletag/user/evaluation/#難しい条件での検出例) にあります。
 
 ![合成動画での追跡結果](https://atinfinity.github.io/saddletag/saddletag_tracking.gif)
 
