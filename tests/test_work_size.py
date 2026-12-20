@@ -30,9 +30,10 @@ def _first_resize(monkeypatch, fn):
     real = cv2.resize
 
     def rec(src, dsize, *a, **k):
-        if dsize is not None and src.shape[1] >= 1920:     # the work image is the first resize of the full frame
-            seen.append(tuple(dsize))
-        return real(src, dsize, *a, **k)
+        out = real(src, dsize, *a, **k)
+        if src.shape[1] >= 1920:     # the work image is the first resize of the full frame
+            seen.append((out.shape[1], out.shape[0]))
+        return out
 
     monkeypatch.setattr(cv2, "resize", rec)
     fn()
@@ -66,3 +67,18 @@ def test_1080p_small_tag_needs_auto_size():
     img, sid = _scene(1920, 1080, 1421.0, 1.5, 0, 1)
     assert not any(d.id == sid for d in st.detect(img, work_size=640))
     assert any(d.id == sid for d in st.detect(img))
+
+
+def test_1440p_whole_factor_keeps_the_fast_path(monkeypatch):
+    """2560x1440 -> 1/3 (853x480): the scale is passed, not the size, so cv2.resize keeps its integer path."""
+    calls = []
+    real = cv2.resize
+
+    def rec(src, dsize, *a, **k):
+        if src.shape[1] == 2560:
+            calls.append((dsize, k.get("fx")))
+        return real(src, dsize, *a, **k)
+
+    monkeypatch.setattr(cv2, "resize", rec)
+    st.detect(np.full((1440, 2560), 128, np.uint8))
+    assert calls[0][0] is None and abs(calls[0][1] - 1 / 3) < 1e-12

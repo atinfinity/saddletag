@@ -94,6 +94,18 @@ def main():
               open(RESULTS / "worksize.json", "w"), indent=1)
 
 
+def main_speed():
+    """`bench_worksize.py speed`: 時間の表だけを測り直して results/worksize.json の speed を置き換える。"""
+    rng = np.random.default_rng(11); cv2.setRNGSeed(11)
+    path = RESULTS / "worksize.json"
+    out = json.load(open(path))
+    for (w, h) in ((1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)):
+        out["speed"][f"{w}x{h}"] = speed(w, h, rng)
+        print(w, h, out["speed"][f"{w}x{h}"], flush=True)
+    out["speed_env"] = env_info()
+    json.dump(out, open(path, "w"), indent=1)
+
+
 if __name__ == "__main__":
-    main()
+    main_speed() if sys.argv[1:2] == ["speed"] else main()
     sys.stdout.flush()
