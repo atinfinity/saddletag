@@ -175,5 +175,5 @@ def test_tilted_option_reaches_detect(tmp_path, monkeypatch):
                              *flag]) == 0
         assert seen and seen[0] is want       # crops of a second look call detect again, without it
         seen.clear()
-        score.main([str(src), "--no-apriltag", *flag])
+        assert score.main([str(src), "--no-apriltag", *flag]) == 0
         assert seen and seen[0] is want       # crops of a second look call detect again, without it

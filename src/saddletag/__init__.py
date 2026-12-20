@@ -598,7 +598,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     sliver whose outline the first pass cannot turn into a quad. Up to TILT_MAX of the outlines that did not
     reach decoding (too short, not a convex quad, too small, quad fit failed) and that are thin (long side at
     least TILT_ASPECT times the short side), have a quad as convex hull and a textured middle get a second
-    look in a crop, like the small blobs. Costs about +0.3 to 2.7 ms per frame; off by default, results
+    look in a crop, like the small blobs. Costs about +0.7 ms per frame at 720p and +1.0 ms at 1080p; off by default, results
     unchanged (see docs/user/limitations.md).
 
     work_size: long side (px) of the work image. Default None: `auto_work_size(h, w)`.
