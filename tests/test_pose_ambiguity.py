@@ -40,7 +40,7 @@ def test_small_tag_is_flagged_and_second_solution_is_right():
     dist = np.array([-0.286, 0.057, 0.0, 0.0, 0.112])
     R, _ = cv2.Rodrigues(np.array([-0.09465855, -0.77692486, 0.31307663]))
     img = cv2.imread(str(Path(__file__).parent / "data" / "pose_ambiguity_757.png"), cv2.IMREAD_GRAYSCALE)
-    d, = st.detect(img)
+    d, = st.detect(img, small_tags="thorough")      # the default ("auto", #128) skips this tag's candidate
     assert d.id == 6
     ps = d.poses(K, dist, SIZE)
     assert len(ps) == 2

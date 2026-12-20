@@ -102,13 +102,13 @@
   },
   "nofloor": {
    "views": 6130,
-   "detections": 2,
-   "views_with_detection": 2,
+   "detections": 4,
+   "views_with_detection": 4,
    "by_view": {
     "full": {
      "views": 613,
-     "detections": 1,
-     "views_with_detection": 1
+     "detections": 2,
+     "views_with_detection": 2
     },
     "full_dim": {
      "views": 613,
@@ -117,8 +117,8 @@
     },
     "warp": {
      "views": 2452,
-     "detections": 1,
-     "views_with_detection": 1
+     "detections": 2,
+     "views_with_detection": 2
     },
     "warp_dim": {
      "views": 2452,
@@ -129,13 +129,13 @@
   },
   "nofloor_occluded": {
    "views": 6130,
-   "detections": 2,
-   "views_with_detection": 2,
+   "detections": 4,
+   "views_with_detection": 4,
    "by_view": {
     "full": {
      "views": 613,
-     "detections": 1,
-     "views_with_detection": 1
+     "detections": 2,
+     "views_with_detection": 2
     },
     "full_dim": {
      "views": 613,
@@ -144,8 +144,8 @@
     },
     "warp": {
      "views": 2452,
-     "detections": 1,
-     "views_with_detection": 1
+     "detections": 2,
+     "views_with_detection": 2
     },
     "warp_dim": {
      "views": 2452,
@@ -157,22 +157,22 @@
  },
  "distribution": {
   "nofloor": {
-   "candidates": 2,
-   "images": 2,
+   "candidates": 4,
+   "images": 4,
    "score": {
-    "n": 2,
+    "n": 4,
     "min": 0.5232648300404281,
-    "p10": 0.5313825965176898,
-    "median": 0.5638536624267365,
-    "p90": 0.5963247283357833,
-    "max": 0.604442494813045
+    "p10": 0.5276827317869226,
+    "median": 0.5712168320042273,
+    "p90": 0.6523354943030247,
+    "max": 0.672861065513016
    },
    "inner": {
-    "n": 2,
-    "min": 0.07930180430412292,
-    "p10": 0.09574637562036514,
-    "median": 0.16152466088533401,
-    "p90": 0.2273029461503029,
+    "n": 4,
+    "min": 0.03717762604355812,
+    "p10": 0.04981487952172756,
+    "median": 0.15526851266622543,
+    "p90": 0.23999382853507994,
     "max": 0.2437475174665451
    },
    "score_hist": [
@@ -191,8 +191,8 @@
     0,
     0,
     0,
-    1,
-    1,
+    2,
+    2,
     0,
     0,
     0
@@ -208,9 +208,9 @@
     0,
     0,
     0,
-    1,
+    2,
     0,
-    1,
+    2,
     0,
     0,
     0,
@@ -250,26 +250,26 @@
    "by_hamming": {
     "0": 0,
     "1": 0,
-    "2": 2
+    "2": 4
    }
   },
   "nofloor_occluded": {
-   "candidates": 2,
-   "images": 2,
+   "candidates": 4,
+   "images": 4,
    "score": {
-    "n": 2,
+    "n": 4,
     "min": 0.5232648300404281,
-    "p10": 0.5313825965176898,
-    "median": 0.5638536624267365,
-    "p90": 0.5963247283357833,
-    "max": 0.604442494813045
+    "p10": 0.5276827317869226,
+    "median": 0.5712168320042273,
+    "p90": 0.6523354943030247,
+    "max": 0.672861065513016
    },
    "inner": {
-    "n": 2,
-    "min": 0.07930180430412292,
-    "p10": 0.09574637562036514,
-    "median": 0.16152466088533401,
-    "p90": 0.2273029461503029,
+    "n": 4,
+    "min": 0.03717762604355812,
+    "p10": 0.04981487952172756,
+    "median": 0.15526851266622543,
+    "p90": 0.23999382853507994,
     "max": 0.2437475174665451
    },
    "score_hist": [
@@ -288,8 +288,8 @@
     0,
     0,
     0,
-    1,
-    1,
+    2,
+    2,
     0,
     0,
     0
@@ -305,9 +305,9 @@
     0,
     0,
     0,
-    1,
+    2,
     0,
-    1,
+    2,
     0,
     0,
     0,
@@ -347,7 +347,7 @@
    "by_hamming": {
     "0": 0,
     "1": 0,
-    "2": 2
+    "2": 4
    }
   }
  },
@@ -409,6 +409,66 @@
    "fit": null,
    "blur": null,
    "side_px": 63.5,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor",
+   "image": "0531_Rimi_supermarket_at_Kaunas_Mega_mall_2025_dairy_section.jpg",
+   "i": 531,
+   "view": "full",
+   "id": 31,
+   "hamming": 2,
+   "score": 0.5379911691954097,
+   "inner": 0.03717762604355812,
+   "fit": null,
+   "blur": null,
+   "side_px": 18.8,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor_occluded",
+   "image": "0531_Rimi_supermarket_at_Kaunas_Mega_mall_2025_dairy_section.jpg",
+   "i": 531,
+   "view": "full",
+   "id": 31,
+   "hamming": 2,
+   "score": 0.5379911691954097,
+   "inner": 0.03717762604355812,
+   "fit": null,
+   "blur": null,
+   "side_px": 18.8,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor",
+   "image": "0559_Rimi_supermarket_at_Kaunas_Mega_mall_2025_aisle.jpg",
+   "i": 559,
+   "view": "warp0",
+   "id": 27,
+   "hamming": 2,
+   "score": 0.672861065513016,
+   "inner": 0.23123522102832794,
+   "fit": null,
+   "blur": null,
+   "side_px": 35.1,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor_occluded",
+   "image": "0559_Rimi_supermarket_at_Kaunas_Mega_mall_2025_aisle.jpg",
+   "i": 559,
+   "view": "warp0",
+   "id": 27,
+   "hamming": 2,
+   "score": 0.672861065513016,
+   "inner": 0.23123522102832794,
+   "fit": null,
+   "blur": null,
+   "side_px": 35.1,
    "passes_score": false,
    "passes_inner": false
   }
