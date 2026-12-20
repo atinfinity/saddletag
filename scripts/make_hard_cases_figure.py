@@ -1,4 +1,4 @@
-"""Render the "hard conditions" figure of docs/user/evaluation.md: 6 conditions, 20 seeded synthetic images each.
+"""Render the "hard conditions" figure of docs/user/evaluation.md: 7 conditions, 20 seeded synthetic images each.
 
     uv run python scripts/make_hard_cases_figure.py [--out docs/saddletag_hard_cases.png]
 
@@ -33,9 +33,11 @@ CONDITIONS = [
     ("occluded 20%", dict(occ=0.20)),
     ("2.5 m", dict(dist=2.5)),
     ("tilt 60 deg", dict(tilt=60.0)),
+    ("tilt 75, tilted=True", dict(tilt=75.0, tilted=True)),   # only this one is judged with detect(tilted=True)
 ]
-COLS = 3
+COLS = 4
 THOROUGH = {"2.5 m"}      # conditions whose same 20 images are also counted with small_tags="thorough" (not drawn)
+DEFAULT_TOO = {"tilt 75, tilted=True"}   # conditions whose same 20 images are also counted with the default detect() (not drawn)
 
 
 def motion_blur(img, rng, motion):
@@ -83,9 +85,9 @@ def make_image(bg, rng, p):
     return img, tid, Hc
 
 
-def judge(img, tid, Hc, tol=TOL, small_tags="auto"):
+def judge(img, tid, Hc, tol=TOL, small_tags="auto", tilted=False):
     """(success, detection or None): the right ID, corners within `tol` px on average, and no other ID."""
-    dets = st.detect(img, small_tags=small_tags)
+    dets = st.detect(img, small_tags=small_tags, tilted=True) if tilted else st.detect(img, small_tags=small_tags)
     if any(d.id != tid for d in dets):
         return False, None
     mine = [d for d in dets if d.id == tid]
@@ -97,14 +99,17 @@ def judge(img, tid, Hc, tol=TOL, small_tags="auto"):
     return bool(err < tol), d
 
 
-def tile(img, det, ok, name, count):
+def tile(img, det, ok, name, count, Hc=None):
     gray = img
     if det is not None:
         c = det.corners
         side = max(max(np.ptp(c[:, 0]), np.ptp(c[:, 1])) * 1.6, 64)
         cx, cy = c.mean(0)
+    elif Hc is not None:                          # nothing found: crop around the true tag position
+        gt = cv2.perspectiveTransform(np.float64([[[0, 0], [st.M, 0], [st.M, st.M], [0, st.M]]]), Hc)[0]
+        side, (cx, cy) = max(max(np.ptp(gt[:, 0]), np.ptp(gt[:, 1])) * 1.6, 64), gt.mean(0)
     else:
-        side, cx, cy = 128, W / 2, H / 2          # nothing found: show the image centre
+        side, cx, cy = 128, W / 2, H / 2
     side = int(round(side))
     x0 = int(min(max(round(cx) - side // 2, 0), W - side))
     y0 = int(min(max(round(cy) - side // 2, 0), H - side))
@@ -127,23 +132,29 @@ def build(conditions=CONDITIONS):
     for i, (name, p) in enumerate(conditions):
         rng = np.random.default_rng([SEED, i])
         cv2.setRNGSeed(SEED + i)
-        count, first, thorough = 0, None, 0
+        count, first, thorough, plain = 0, None, 0, 0
+        tilted = p.get("tilted", False)
         for j in range(N):
             img, tid, Hc = make_image(bg, rng, p)
-            ok, det = judge(img, tid, Hc)
+            ok, det = judge(img, tid, Hc, tilted=tilted)
             count += ok
             if name in THOROUGH:
                 thorough += judge(img, tid, Hc, small_tags="thorough")[0]
+            if name in DEFAULT_TOO:
+                plain += judge(img, tid, Hc)[0]
             if j == 0:
-                first = (img, det, ok)
-        stats[name] = (count, N, first[2]) + ((thorough,) if name in THOROUGH else ())
-        tiles.append((tile(first[0], first[1], first[2], name, count), name))
+                first = (img, det, ok, Hc)
+        stats[name] = (count, N, first[2]) + ((thorough,) if name in THOROUGH else (plain,) if name in DEFAULT_TOO else ())
+        tiles.append((tile(first[0], first[1], first[2], name, count, first[3]), name))
     return tiles, stats
 
 
 def main(out_path="docs/saddletag_hard_cases.png", tiles_dir=None):
     tiles, stats = build()
     rows = [np.hstack([t for t, _ in tiles[r:r + COLS]]) for r in range(0, len(tiles), COLS)]
+    pad = COLS * TILE - rows[-1].shape[1]
+    if pad:
+        rows[-1] = np.hstack([rows[-1], np.full((TILE, pad, 3), 255, np.uint8)])    # empty cells are white
     out = np.vstack(rows)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -162,4 +173,4 @@ if __name__ == "__main__":
     _, s = main(**{"out_path": (a := ap.parse_args()).out, "tiles_dir": a.tiles_dir})
     for k, v in s.items():
         print(f"{k}: {v[0]}/{v[1]} first={'ok' if v[2] else 'FAILED'}"
-              + (f"  small_tags=thorough: {v[3]}/{v[1]}" if len(v) > 3 else ""))
+              + (f"  {'default detect()' if k in DEFAULT_TOO else 'small_tags=thorough'}: {v[3]}/{v[1]}" if len(v) > 3 else ""))
