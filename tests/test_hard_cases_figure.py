@@ -19,8 +19,8 @@ def test_hard_cases_figure(tmp_path):
     _, stats = mod.main(out)
     assert len(stats) == 7
     for name, v in stats.items():
-        if name == "tilt 75, tilted=True":      # a hard example: the first image is a miss, 15/20 detected
-            assert 12 <= v[0] <= 18 and 12 <= v[3] <= 18
+        if name == "tilt 75, tilted=True":      # 75 deg from the line of sight: tilted=True 20/20, default 19/20
+            assert v[2] and v[0] >= 18 and v[3] >= 16
             continue
         assert v[2], f"{name}: first image not detected"
         if name == "2.5 m":

@@ -33,7 +33,7 @@ CONDITIONS = [
     ("occluded 20%", dict(occ=0.20)),
     ("2.5 m", dict(dist=2.5)),
     ("tilt 60 deg", dict(tilt=60.0)),
-    ("tilt 75, tilted=True", dict(tilt=75.0, tilted=True)),   # only this one is judged with detect(tilted=True)
+    ("tilt 75, tilted=True", dict(tilt=75.0, tilted=True, los=True)),   # only this one is judged with detect(tilted=True)
 ]
 COLS = 4
 THOROUGH = {"2.5 m"}      # conditions whose same 20 images are also counted with small_tags="thorough" (not drawn)
@@ -72,6 +72,14 @@ def make_image(bg, rng, p):
     tilt = p["tilt"] if "tilt" in p else rng.uniform(0, 50)
     R, t = rd.pose_from(dist, tilt, rng.uniform(0, 360), rng.uniform(0, 360),
                         (rng.uniform(-.25, .25) * dist, rng.uniform(-.12, .12) * dist))
+    if p.get("los"):
+        # tilt measured from the line of sight, not the optical axis: with the offset above, an axis tilt of 75 deg
+        # can be ~90 deg from the camera ray (edge-on).  Rotate the tilted tag so its normal is `tilt` from the ray.
+        d = t / np.linalg.norm(t)
+        ax = np.cross([0, 0, 1.0], d)
+        ang = np.arctan2(np.linalg.norm(ax), d[2])
+        Ra, _ = cv2.Rodrigues(ax / np.linalg.norm(ax) * ang)
+        R = Ra @ R
     occ = interior_occluder(rng, p["occ"]) if "occ" in p else None
     tid = int(rng.integers(0, 32))
     motion = p.get("motion", 0.0)
