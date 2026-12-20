@@ -112,6 +112,7 @@ def test_judge_rules():
     assert ef.judge({"B2": 20, "A2": 10}, 30, 0.7, 0.95) == "読めない(符号寄り)"
     assert ef.judge({"A2": 15, "C1": 10, "B1": 5}, 30, 0.7, 0.9) == "混在"
     assert ef.judge({"A2": 3}, 3, 0.9, 1.0).startswith("判定しない")
+    assert ef.judge({"A2": 30}, 30, 0.7, 0.7, approx=True) == "保留(U が近似)"
 
 
 def test_tables_have_no_pipe_in_cells():

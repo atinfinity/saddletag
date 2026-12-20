@@ -19,12 +19,17 @@ upper bound U gives the detector the true quad (the contours are replaced by a d
 `_fit_quad` returns the true corners, `small_tags="off"`): everything after the quad (frame, bits, kernel check,
 correlation) is the real code.
 
+Only the first-pass `detect` is traced: nested calls (`_second_pass`, `lens.relook`) go through the real `detect` in the
+module globals, not the rewritten copy, so no depth counter is needed.  If `detect` ever calls itself directly, the
+records of the nested call would mix in.
+
 Every traced result is compared with the real `detect` on the same image (ID and corners) and the run stops on a
 difference.  Images come from the generator functions of the original scripts, called with their seeds and in their
 order of random draws (conditions that share one random stream skip the earlier conditions by drawing the same
 numbers, and the noise draws of the baseline renders are burnt: `--n` must then be the original N to give the same
 images).
 
+  --root DIR      with DIR/SPEED_LOCK present wait; write DIR/HEAVY/<tag> while running (no exclusion without --root)
   --only SUBSTR   run the conditions whose key contains SUBSTR; rows are merged into results/funnel.json by key
   --n N           images per condition (default: the condition's own N)
   --list          print the condition keys
@@ -57,8 +62,6 @@ A_TOL = 0.5          # modules: the largest corner error of a quad that still co
 ORDER = ["A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3", "D"]
 RANK = {k: i for i, k in enumerate(ORDER)}
 LABELS = ["A0", "A0m"] + ORDER
-HEAVY = Path("/Users/dandelion/saddletag/.dev-flow/HEAVY/118")
-LOCK = Path("/Users/dandelion/saddletag/.dev-flow/SPEED_LOCK")
 
 
 # ---------------------------------------------------------------------------------------------- the traced detect
@@ -507,12 +510,12 @@ def summarize(cond):
     left = [r for r in miss if not any(r["r"][k]["hit"] for k in rem)]
     s["lab_left"] = _count([max([r["d"]["lab"]] + [r["r"][k]["lab"] for k in rem], key=_rank) for r in left])
     s["lab_upper"] = _count([r["u"]["lab"] for r in rows if not (r["u"]["hit"] or r["d"]["hit"])])
-    s["judge"] = judge(s["lab_default"], len(miss), s["rate"], s["upper"], rows)
+    s["judge"] = judge(s["lab_default"], len(miss), s["rate"], s["upper"], rows, approx=cond["weak"] == "魚眼")
     if rem:
         k0 = rem[0]
         miss0 = [r for r in rows if not r["r"][k0]["hit"]]
         s["lab_remedy"] = _count([r["r"][k0]["lab"] for r in miss0])
-        s["judge_remedy"] = judge(s["lab_remedy"], len(miss0), s["remedy_rate"][k0], s["upper"], rows)
+        s["judge_remedy"] = judge(s["lab_remedy"], len(miss0), s["remedy_rate"][k0], s["upper"], rows, approx=cond["weak"] == "魚眼")
     return s
 
 
@@ -529,12 +532,14 @@ def _count(labels):
     return out
 
 
-def judge(labs, nmiss, rate, upper, rows=None):
+def judge(labs, nmiss, rate, upper, rows=None, approx=False):
     """"候補が出ない" / "候補は出たが読めない" / "混在" from the stage counts of the missed images (see the plan)."""
     if nmiss == 0:
         return "落ちなし"
     if nmiss < 10:
         return f"判定しない(落ち {nmiss} 枚)"
+    if approx:      # U is only a 4-corner homography (fisheye): the gap cannot be read
+        return "保留(U が近似)"
     a = sum(v for k, v in labs.items() if k in ("A0", "A0m", "A1", "A2", "A3"))
     bc = sum(v for k, v in labs.items() if k[0] in "BC")
     gap = (upper - rate) * 100
@@ -669,8 +674,8 @@ def verify(data):
 
 
 # ---------------------------------------------------------------------------------------------- main
-def wait_lock():
-    while LOCK.exists():
+def wait_lock(lock):
+    while lock.exists():
         time.sleep(10)
 
 
@@ -682,6 +687,8 @@ def main():
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--table", action="store_true")
     ap.add_argument("--verify", action="store_true")
+    ap.add_argument("--root", default="", help="directory holding SPEED_LOCK and HEAVY/ (to exclude other heavy jobs); no exclusion without it")
+    ap.add_argument("--tag", default="eval_funnel", help="name of the file written under HEAVY/ with --root")
     a = ap.parse_args()
     path = RESULTS / a.out
     if a.table or a.verify:
@@ -698,9 +705,12 @@ def main():
     from env_info import env_info
     data = json.load(open(path)) if path.exists() else {"conds": {}}
     todo = [k for k in C if a.only in k]
-    wait_lock()
-    HEAVY.parent.mkdir(parents=True, exist_ok=True)
-    HEAVY.write_text("eval_funnel\n")
+    root = Path(a.root) if a.root else None
+    heavy = root / "HEAVY" / a.tag if root else None
+    if root:
+        wait_lock(root / "SPEED_LOCK")
+        heavy.parent.mkdir(parents=True, exist_ok=True)
+        heavy.write_text("eval_funnel\n")
     try:
         for k in todo:
             data["conds"][k] = run_condition(k, C[k], a.n or None)
@@ -710,7 +720,8 @@ def main():
             json.dump(data, open(path, "w"), separators=(",", ":"))
             sys.stdout.flush()
     finally:
-        HEAVY.unlink(missing_ok=True)
+        if heavy:
+            heavy.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
