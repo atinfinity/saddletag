@@ -790,6 +790,8 @@ TILT_TEX_DIM = (6, 140)  # ... and whose bounding box short side is at least / l
 def _tilt_texture(img):
     """Where is fine texture dense? (strength, bounding box) of blobs of |img - blur(img)|, found on a
     half-size map, in work-image px. Needs no outline, so it also works when the tag's black frame is broken."""
+    if min(img.shape[:2]) < 4:
+        return []
     d = cv2.absdiff(img, cv2.blur(img, (5, 5)))
     q = cv2.blur(cv2.resize(d, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA), (3, 3))
     m = cv2.threshold(q, TILT_TEX_T, 255, cv2.THRESH_BINARY)[1]

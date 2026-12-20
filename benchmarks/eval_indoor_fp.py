@@ -13,8 +13,9 @@ Each view runs detect() four times: default, occluded=True, and both again with 
 correlation of the inner 8x8 modules with the model (the MIN_INNER check of #11, branch
 wip/min-inner-floor, recomputed here; the detector itself is not changed).
 
-Usage: python3 eval_indoor_fp.py IMAGE_DIR [N_IMAGES] [WORKERS]
+Usage: python3 eval_indoor_fp.py IMAGE_DIR [N_IMAGES] [WORKERS] [--tilted]
 Writes results/results_indoor_fp.json (counts, distribution summary, every candidate).
+--tilted (#123): runs detect(tilted=True) instead, default and occluded=True, and writes results/results_indoor_fp_tilted.json.
 """
 import csv, json, os, sys, time
 from concurrent.futures import ProcessPoolExecutor
@@ -29,6 +30,7 @@ NWARP = 4
 MIN_INNER = 0.5                      # the floor of #11 (wip/min-inner-floor)
 CONFIGS = (("default", False, False), ("occluded", True, False),
            ("nofloor", False, True), ("nofloor_occluded", True, True))
+CONFIGS_TILTED = (("tilted", False, False), ("tilted_occluded", True, False))
 
 
 def views(gray, i):
@@ -73,7 +75,8 @@ def inner_corr(gray, d):
 
 
 def run_chunk(args):
-    files, start = args
+    files, start, tilted = args
+    configs = CONFIGS_TILTED if tilted else CONFIGS
     cv2.setNumThreads(1)
     floor = st.MIN_SCORE
     counts, cands = {}, []
@@ -84,10 +87,10 @@ def run_chunk(args):
             continue
         for vname, img in views(gray, i):
             kind = vname.split("_")[0].rstrip("0123456789") + ("_dim" if vname.endswith("_dim") else "")
-            for cname, occ, nofloor in CONFIGS:
+            for cname, occ, nofloor in configs:
                 st.MIN_SCORE = (-1.0, -1.0) if nofloor else floor
                 try:
-                    ds = st.detect(img, occluded=occ)
+                    ds = st.detect(img, occluded=occ, tilted=tilted)
                 finally:
                     st.MIN_SCORE = floor
                 c = counts.setdefault(cname, {}).setdefault(kind, [0, 0, 0])   # views, detections, views with any
@@ -137,13 +140,15 @@ def summarise(counts, cands):
 
 
 def main():
+    tilted = "--tilted" in sys.argv
+    sys.argv = [a for a in sys.argv if a != "--tilted"]
     src = Path(sys.argv[1])
     n = int(sys.argv[2]) if len(sys.argv) > 2 and int(sys.argv[2]) > 0 else None
     workers = int(sys.argv[3]) if len(sys.argv) > 3 else max(1, (os.cpu_count() or 2) // 2)
     rows = list(csv.DictReader(open(src / "manifest.csv", newline="", encoding="utf-8")))[:n]
     files = [src / r["file"] for r in rows]
     step = 20
-    jobs = [(files[k:k + step], k) for k in range(0, len(files), step)]
+    jobs = [(files[k:k + step], k, tilted) for k in range(0, len(files), step)]
     counts, cands = {}, []
     t0 = time.time()
     with ProcessPoolExecutor(workers) as ex:
@@ -156,6 +161,7 @@ def main():
             cands += cs
             print(f"{min(done * step, len(files))}/{len(files)} images, {time.time() - t0:.0f} s, candidates {len(cands)}", flush=True)
     fp, dist = summarise(counts, cands)
+    outname = "results_indoor_fp_tilted.json" if tilted else "results_indoor_fp.json"
     queries = sorted({r["query"] for r in rows})
     out = {"dataset": {"source": "Wikimedia Commons, CC0 1.0 (fetch_commons_cc0.py)", "images": len(files),
                        "queries": queries, "licenses": sorted({r["license"] for r in rows})},
@@ -164,7 +170,7 @@ def main():
            "min_score": list(st.MIN_SCORE), "min_inner": MIN_INNER, "seed": SEED,
            "false_positives": fp, "distribution": dist, "candidates": cands}
     from env_info import env_info
-    json.dump({"env": env_info(), **out}, open(RESULTS / "results_indoor_fp.json", "w"), indent=1)
+    json.dump({"env": env_info(), **out}, open(RESULTS / outname, "w"), indent=1)
     for k, v in fp.items():
         print(k, v["detections"], "/", v["views"], v["by_view"])
     for k, v in dist.items():

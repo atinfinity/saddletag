@@ -72,10 +72,32 @@ def test_texture_candidates_on_a_screen_with_glare(glare_images):
     assert tilt >= max(base, MIN_TEXTURE)
 
 
-def test_default_unchanged_on_glare(glare_images):
-    for _, img in glare_images[:6]:
-        a, b = st.detect(img), st.detect(img, tilted=False)
-        assert [(d.id, np.round(d.corners, 6).tolist()) for d in a] == [(d.id, np.round(d.corners, 6).tolist()) for d in b]
+def test_tilted_keeps_every_default_detection(glare_images):
+    """The default path is not touched: whatever it finds, tilted=True finds too (same ID, same corners)."""
+    for _, img in glare_images[:10]:
+        base = {d.id: d.corners for d in st.detect(img)}
+        tilt = {d.id: d.corners for d in st.detect(img, tilted=True)}
+        for k, c in base.items():
+            assert k in tilt and np.allclose(tilt[k], c, atol=0.5)
+
+
+def test_default_does_not_call_tilt_texture(glare_images, monkeypatch):
+    def boom(_):
+        raise AssertionError("_tilt_texture called")
+    monkeypatch.setattr(st, "_tilt_texture", boom)
+    st.detect(glare_images[0][1])
+    st.detect(glare_images[0][1], tilted=False)
+
+
+def test_tilt_texture_edge_cases():
+    assert st._tilt_texture(np.zeros((1, 1), np.uint8)) == []
+    assert st._tilt_texture(np.full((3, 400), 120, np.uint8)) == []
+    assert st._tilt_texture(np.full((200, 300), 128, np.uint8)) == []
+    rng = np.random.default_rng(0)
+    img = np.full((200, 300), 128, np.uint8)
+    img[60:100, 100:160] = rng.integers(0, 255, (40, 60))
+    res = st._tilt_texture(img)
+    assert res and all(len(r) == 2 and len(r[1]) == 4 for r in res)
 
 
 def test_second_pass_default_arguments_keep_the_small_tag_result():
