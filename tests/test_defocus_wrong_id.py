@@ -51,7 +51,7 @@ def test_true_id_passes(kind, r):
         assert st._kernel_check(_modq(tid, kind, r), tid), (tid, kind, r)
 
 
-def test_tables_do_not_change_blurdec():
+def test_table_shapes():
     tb = st._blurdec_tables()
     assert tb["T"].shape == (36, 128, 64)
     k = st._kcheck_tables()
