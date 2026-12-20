@@ -1025,6 +1025,134 @@ def fig_failures(n=N):
     return hcat(tiles, gap=6), stats
 
 
+# ---------------------------------------------------------------- evaluation figures (#113 defocus, #109 screen + glare)
+def _outline(Hc, k):
+    """Outline of a k x k module tag (modules -> image px) as a 4 x 2 array."""
+    return cv2.perspectiveTransform(np.float64([[[0, 0], [k, 0], [k, k], [0, k]]]), Hc)[0]
+
+
+def _eval_tile(img, outline, found, wrong, title, count, n, nwrong=None, saddles=None):
+    """Like _fail_tile, but takes the corners directly (also for ArUco) and can say 'wrong ID' for the first image."""
+    c = outline
+    side = int(round(max(max(np.ptp(c[:, 0]), np.ptp(c[:, 1])) * 1.7, 64)))
+    cx, cy = c.mean(0)
+    hh, ww = img.shape
+    x0 = int(min(max(round(cx) - side // 2, 0), ww - side))
+    y0 = int(min(max(round(cy) - side // 2, 0), hh - side))
+    p, mp = zoom(img, x0, y0, side, side, TILE / side, quant=2 * QUANT)
+    if found is not None:
+        poly(p, mp(found), GREEN, 2)
+        for q in saddles if saddles is not None else []:
+            dot(p, mp(q), 2, MAGENTA)
+    else:
+        dashed(p, mp(c), RED)
+    p = titled(p, title, h=28, scale=0.55)
+    band = np.full((52, TILE, 3), 255, np.uint8)
+    if found is not None:
+        put(band, "first image: found", (6, 20), 0.5, (0, 150, 0), 1)
+    else:
+        put(band, "first image: " + ("wrong ID" if wrong else "missed"), (6, 20), 0.5, (0, 0, 220), 1)
+    put(band, f"found in {count}/{n}" + (f", wrong ID {nwrong}" if nwrong else ""), (6, 44), 0.5)
+    return np.vstack([p, band])
+
+
+DEFOCUS_RES, DEFOCUS_SIZE, DEFOCUS_TILT = 0, 80, 45       # 1280x720, tag 80 px, 45 deg
+DEFOCUS_LEVELS = (("sharp", ("gauss", 0.0), "sharp"), ("disk r=0.5", ("pill", 0.5), "disk r=0.5"),
+                  ("disk r=0.75", ("pill", 0.75), "disk r=0.75"), ("disk r=1.0", ("pill", 1.0), "disk r=1.0"))
+
+
+def fig_defocus(n=N):
+    """benchmarks/eval_defocus.py: the same scene (position, pose, background) at four blur levels, SaddleTag and ArUco."""
+    import eval_defocus as ed
+    W_, H_ = ed.RES[DEFOCUS_RES]
+    rows, stats = {m: [] for m in ("SaddleTag", "ArUco")}, {}
+    ar = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_250)
+    prm = cv2.aruco.DetectorParameters()
+    prm.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX      # as ed.detectors(), without AprilTag (needs the bench group)
+    ar_det = cv2.aruco.ArucoDetector(ar, prm)
+    for name, lens, label in DEFOCUS_LEVELS:
+        cnt = {m: [0, 0] for m in rows}          # found, wrong ID
+        first = {}
+        for i in range(n):
+            r = np.random.default_rng(np.random.SeedSequence([1234, DEFOCUS_RES, DEFOCUS_SIZE, DEFOCUS_TILT, i]))
+            sc = ed.scene(r, W_, H_, DEFOCUS_SIZE, DEFOCUS_TILT)
+            ids = {m: int(r.integers(0, ed.n_ids(m))) for m in ed.METHODS}
+            rn = np.random.default_rng(np.random.SeedSequence([5678, ed.crc(name), DEFOCUS_RES, DEFOCUS_SIZE, DEFOCUS_TILT, i]))
+            for m in rows:
+                mods = st.module_matrix(ids[m]) if m == "SaddleTag" else \
+                    (cv2.aruco.generateImageMarker(ar, ids[m], 8, borderBits=1) > 127).astype(np.uint8)
+                img = ed.make_image(sc, mods, lens, rn)
+                found = saddles = None
+                ok = wrong = False
+                if m == "SaddleTag":
+                    for d in st.detect(img):
+                        did, near = int(d.id), np.linalg.norm(d.corners.mean(0) - sc["center"])
+                        if near < 0.3 * DEFOCUS_SIZE and did == ids[m]:
+                            ok, found, saddles = True, d.corners, d.saddles
+                        elif near < 0.5 * DEFOCUS_SIZE:
+                            wrong = True
+                else:
+                    cs, aids, _ = ar_det.detectMarkers(img)
+                    for c, did in zip(cs, [] if aids is None else aids.ravel()):
+                        near = np.linalg.norm(c.reshape(4, 2).mean(0) - sc["center"])
+                        if near < 0.3 * DEFOCUS_SIZE and int(did) == ids[m]:
+                            ok, found = True, c.reshape(4, 2)
+                        elif near < 0.5 * DEFOCUS_SIZE:
+                            wrong = True
+                cnt[m][0] += ok
+                cnt[m][1] += wrong
+                if i == 0:
+                    k = mods.shape[0]
+                    Mm = np.array([[ed.SIZE / k, 0, -ed.SIZE / 2], [0, ed.SIZE / k, -ed.SIZE / 2], [0, 0, 1]])
+                    Hc = sc["K"] @ np.c_[sc["R"][:, 0], sc["R"][:, 1], sc["t"]] @ Mm
+                    first[m] = (img, _outline(Hc, k), found, wrong, saddles)
+        for m in rows:
+            img, out, found, wrong, saddles = first[m]
+            rows[m].append(_eval_tile(img, out, found, wrong, f"{m}: {label}", cnt[m][0], n, cnt[m][1], saddles))
+            stats[f"{m} {label}"] = (cnt[m][0], n, found is not None)
+    return vcat([hcat(rows[m], gap=6) for m in rows], gap=6), stats
+
+
+UNEVEN_CONDS = (("ideal", 60, "paper, 60 deg"), ("lcd+glare", 60, "screen + glare, 60 deg"),
+                ("lcd+glare", 70, "screen + glare, 70 deg"), ("lcd+glare", 75, "screen + glare, 75 deg"))
+UNEVEN_DIST = 1.0
+
+
+def fig_uneven(n=N):
+    """benchmarks/eval_uneven.py: tag shown on a screen at 1.0 m (default work_size), SaddleTag and ArUco, same poses."""
+    import eval_uneven as eu
+    bg = rd.background(eu.W, eu.H, np.random.default_rng(eu.BG_SEED))
+    ar = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_250)
+    ar_det = cv2.aruco.ArucoDetector(ar, cv2.aruco.DetectorParameters())
+    rows, stats = {m: [] for m in ("SaddleTag", "ArUco")}, {}
+    for photo, tilt, label in UNEVEN_CONDS:
+        cnt = {m: [0, 0] for m in rows}
+        first = {}
+        for i, (sid, img, Hc, R, t, gd) in enumerate(eu.condition_images(bg, photo, UNEVEN_DIST, tilt, n)):
+            brng = np.random.default_rng(int(sid) * 7 + 1)
+            aid = int(brng.integers(0, 250))
+            im2, H2 = eu.render((cv2.aruco.generateImageMarker(ar, aid, 8, borderBits=1) > 127).astype(np.uint8),
+                                R, t, bg, brng, photo, gd, tilt)
+            ds = st.detect(img)
+            mine = [d for d in ds if d.id == sid]
+            cs, aids, _ = ar_det.detectMarkers(im2)
+            aids = [] if aids is None else [int(a) for a in aids.ravel()]
+            amine = [c.reshape(4, 2) for c, a in zip(cs, aids) if a == aid]
+            res = {"SaddleTag": (img, Hc, st.M, mine[0].corners if mine else None, any(d.id != sid for d in ds),
+                                 mine[0].saddles if mine else None),
+                   "ArUco": (im2, H2, 8, amine[0] if amine else None, any(a != aid for a in aids), None)}
+            for m, (im, H_, k, found, wrong, sad) in res.items():
+                cnt[m][0] += found is not None
+                cnt[m][1] += wrong
+                if i == 0:
+                    first[m] = (im, _outline(H_, k), found, wrong and found is None, sad)
+        for m in rows:
+            im, out, found, wrong, sad = first[m]
+            rows[m].append(_eval_tile(im, out, found, wrong, f"{m}: {label}", cnt[m][0], n, cnt[m][1], sad))
+            stats[f"{m} {label}"] = (cnt[m][0], n, found is not None)
+    return vcat([hcat(rows[m], gap=6) for m in rows], gap=6), stats
+
+
 FIGURES = {
     "algo_marker_structure": fig_marker_layout,
     "candidates": fig_candidates,
@@ -1039,6 +1167,8 @@ FIGURES = {
     "coords": fig_coords,
     "getting_started": fig_getting_started,
     "failures": fig_failures,
+    "defocus": fig_defocus,
+    "uneven": fig_uneven,
 }
 
 
@@ -1048,7 +1178,7 @@ def main(out_dir="docs/img", only=None, n=N):
     for name, fn in FIGURES.items():
         if only and name not in only:
             continue
-        img, s = fn(n) if name == "failures" else fn()
+        img, s = fn(n) if name in ("failures", "defocus", "uneven") else fn()
         path = save(img, out_dir / f"{name}.png")
         stats[name] = (path, img.shape, s)
     return stats
