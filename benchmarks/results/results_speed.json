@@ -11,27 +11,27 @@
   "saddletag": "0.1.1"
  },
  "1280x720 sharp": {
-  "SaddleTag": 2.41,
-  "SaddleTag tilted=True": 3.14,
-  "ArUco": 4.96,
+  "SaddleTag": 2.46,
+  "SaddleTag tilted=True": 6.25,
+  "ArUco": 4.98,
   "AprilTag": 8.51
  },
  "1920x1080 sharp": {
-  "SaddleTag": 4.17,
-  "SaddleTag tilted=True": 5.22,
-  "ArUco": 7.8,
-  "AprilTag": 26.05
+  "SaddleTag": 4.19,
+  "SaddleTag tilted=True": 8.03,
+  "ArUco": 7.81,
+  "AprilTag": 26.16
  },
  "1280x720 gaussian blur 2.5px": {
-  "SaddleTag": 4.71,
-  "SaddleTag tilted=True": 5.39,
-  "ArUco": 4.89,
+  "SaddleTag": 4.67,
+  "SaddleTag tilted=True": 8.78,
+  "ArUco": 4.88,
   "AprilTag": 8.49
  },
  "1280x720 motion blur 12px": {
-  "SaddleTag": 6.71,
-  "SaddleTag tilted=True": 7.4,
-  "ArUco": 4.34,
-  "AprilTag": 7.83
+  "SaddleTag": 6.78,
+  "SaddleTag tilted=True": 10.19,
+  "ArUco": 4.35,
+  "AprilTag": 7.8
  }
 }

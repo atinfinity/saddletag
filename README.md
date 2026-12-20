@@ -83,7 +83,7 @@ for d in st.detect(gray):
 
 ## 主な制限
 
-枠が欠ける遮蔽、強い直線ブレ（24 px）、画面に出したタグの大きな傾きと映り込み（`tilted=True` で一部改善）、小さいタグと込み入った背景、魚眼の周辺、ID が 32 個だけ、実機は未検証、などがあります。詳しくは [既知の弱点](https://atinfinity.github.io/saddletag/user/limitations/) を参照してください。
+枠が欠ける遮蔽、強い直線ブレ（24 px）、画面に出したタグの大きな傾きと映り込み（`tilted=True` で改善。1.0 m・70° の画面＋映り込みは 11% から 79%、速度は 1080p で約 1.9 倍）、小さいタグと込み入った背景、魚眼の周辺、ID が 32 個だけ、実機は未検証、などがあります。詳しくは [既知の弱点](https://atinfinity.github.io/saddletag/user/limitations/) を参照してください。
 
 ## 関連研究
 

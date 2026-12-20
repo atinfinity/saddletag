@@ -50,3 +50,40 @@ def test_no_detection_without_a_tag():
         bg = rd.background(ev.W, ev.H, rng)
         img = np.clip(bg + rng.normal(0, 2.0, bg.shape), 0, 255).astype(np.uint8)
         assert st.detect(img, tilted=True) == []
+
+
+# ---- #123: places of dense fine texture get a 2x look (tilted=True only) ----
+MIN_TEXTURE = 12    # of 20: 15 measured on "lcd+glare 1.0 m 70" (the default finds 1, the outline-only tilted 6)
+
+
+@pytest.fixture(scope="module")
+def glare_images():
+    bg = rd.background(ev.W, ev.H, np.random.default_rng(ev.BG_SEED))
+    return [(sid, img) for sid, img, *_ in ev.condition_images(bg, "lcd+glare", 1.0, 70, N)]
+
+
+def test_texture_candidates_on_a_screen_with_glare(glare_images):
+    base = tilt = 0
+    for sid, img in glare_images:
+        b, t = _ids(st.detect(img)), _ids(st.detect(img, tilted=True))
+        assert b <= {sid} and t <= {sid}, "no other ID"
+        base += sid in b
+        tilt += sid in t
+    assert tilt >= max(base, MIN_TEXTURE)
+
+
+def test_default_unchanged_on_glare(glare_images):
+    for _, img in glare_images[:6]:
+        a, b = st.detect(img), st.detect(img, tilted=False)
+        assert [(d.id, np.round(d.corners, 6).tolist()) for d in a] == [(d.id, np.round(d.corners, 6).tolist()) for d in b]
+
+
+def test_second_pass_default_arguments_keep_the_small_tag_result():
+    bg = rd.background(ev.W, ev.H, np.random.default_rng(ev.BG_SEED))
+    img = next(i for _, i, *_ in ev.condition_images(bg, "ideal", 2.0, 0, 1))
+    a = st.detect(img)
+    ref = [(d.id, np.round(d.corners, 6).tolist()) for d in a]
+    assert ref == [(d.id, np.round(d.corners, 6).tolist()) for d in st.detect(img, small_tags="auto")]
+    import inspect
+    p = inspect.signature(st._second_pass).parameters
+    assert p["grow"].default == 1.6 and p["up"].default is None
