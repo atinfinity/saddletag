@@ -748,7 +748,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
             H = H @ _ROTM
         d = Detection()
         d.id = tid
-        d._weak = bool(weak) and resc is None    # frame check failed (kept only for a strong straight blur)
+        d._weak = bool(weak) and resc is None    # frame check failed (kept for a strong straight blur or by the PART_* rule)
         d.hamming = 0 if blurdec else int(_POP[word ^ _ROTS[tid][k]])
         d.obj_modules = _SADDLES[tid]
         d.H = H

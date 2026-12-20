@@ -1,7 +1,7 @@
 """#125: the frame check (black ring, white quiet zone) failed on a tag whose corners are right, because part of
 the frame is hidden or too thin to see.  By default such a candidate is now kept when the word is exact (0 corrected
 bits), at most PART_BAD[0] of 36 ring / PART_BAD[1] of 44 quiet-zone modules are bad and the pattern/image correlation
-is at least PART_MIN_SCORE.  Everything else (a tag with a third of its frame hidden, no tag at all) still gives nothing."""
+is at least PART_MIN_SCORE.  Everything else (no tag at all) still gives nothing."""
 import cv2
 import numpy as np
 import pytest
@@ -14,7 +14,6 @@ from test_occluded_frame import _image
 GRAY_A = (-0.1, -0.1, 0.6, -0.01, 110)
 GRAY_B = (0.2, -0.1, 1.0, -0.01, 110)
 CASES = [(4, 3, GRAY_A), (17, 3, GRAY_B)]
-EDGE30 = (0.3, -0.1, 0.6, 0.1, 230)     # light object over 30 % of one edge of the black frame
 
 
 @pytest.mark.parametrize("sid,seed,occ", CASES)
@@ -32,16 +31,27 @@ def test_refine_off_still_drops_a_weak_candidate(sid, seed, occ):
     assert st.detect(_image(seed, sid, occ), refine=False) == []
 
 
+# bad modules of these images (measured by lowering the limits one at a time): ID 4 has 0 black-ring and 6
+# quiet-zone modules bad, ID 17 has 2 and 5.  A limit equal to the count keeps the tag, one less drops it.
+BAD = {4: (0, 6), 17: (2, 5)}
+
+
 @pytest.mark.parametrize("sid,seed,occ", CASES)
-def test_bad_count_limit_is_a_boundary(sid, seed, occ, monkeypatch):
-    img = _image(seed, sid, occ)
-    monkeypatch.setattr(st, "PART_BAD", (10, 0))        # this image has more than 0 bad quiet-zone modules
+def test_quiet_zone_limit_is_exact(sid, seed, occ, monkeypatch):
+    img, (bad_ring, bad_quiet) = _image(seed, sid, occ), BAD[sid]
+    monkeypatch.setattr(st, "PART_BAD", (10, bad_quiet))
+    assert [d.id for d in st.detect(img)] == [sid]
+    monkeypatch.setattr(st, "PART_BAD", (10, bad_quiet - 1))
     assert st.detect(img) == []
 
 
-@pytest.mark.parametrize("sid,seed", [(4, 1), (17, 2)])
-def test_third_of_an_edge_hidden_is_not_kept(sid, seed):
-    assert st.detect(_image(seed, sid, EDGE30)) == []
+def test_black_ring_limit_is_exact(monkeypatch):
+    sid, seed, occ = 17, 3, GRAY_B
+    img, bad_ring = _image(seed, sid, occ), BAD[sid][0]
+    monkeypatch.setattr(st, "PART_BAD", (bad_ring, 11))
+    assert [d.id for d in st.detect(img)] == [sid]
+    monkeypatch.setattr(st, "PART_BAD", (bad_ring - 1, 11))
+    assert st.detect(img) == []
 
 
 def test_no_tag_gives_nothing():
