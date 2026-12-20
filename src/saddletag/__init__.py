@@ -964,7 +964,8 @@ def _template(tag_id, ppm):
     return _TEMPLATES[key], np.array([[1.0 / ppm, 0, 0.5 / ppm - _TQ], [0, 1.0 / ppm, 0.5 / ppm - _TQ], [0, 0, 1]])
 
 
-_DIRECT_AREA = 64       # largest kernel area applied with filter2D (above this it switches to a slower DFT)
+_DIRECT_AREA = 49       # largest kernel area applied with filter2D; OpenCV 5.1 float32 switches to a
+                        # slower DFT above area 49 on arm64 (130 on x86), so stay on the direct path
 
 
 @functools.lru_cache(maxsize=512)
