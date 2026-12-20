@@ -1,0 +1,2631 @@
+{
+ "env": {
+  "date": "2026-12-20",
+  "python": "3.12.13",
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "machine": "arm64",
+  "numpy": "2.5.5",
+  "opencv": "5.1.0",
+  "opencv_dist": "5.1.0.95",
+  "pupil_apriltags": "1.0.4.post11",
+  "saddletag": "0.1.1"
+ },
+ "summary": {
+  "sharp": {
+   "n": 1800,
+   "det": 0.8927777777777778,
+   "wrong": 0,
+   "far": 0,
+   "free": 0,
+   "free_n": 200,
+   "main": {
+    "det": 0.8927777777777778,
+    "wrong": 0,
+    "far": 0,
+    "free": 0
+   }
+  },
+  "gauss s=0.375": {
+   "n": 1800,
+   "det": 0.7772222222222223,
+   "wrong": 0,
+   "far": 0,
+   "free": 0,
+   "free_n": 200,
+   "main": {
+    "det": 0.7772222222222223,
+    "wrong": 0,
+    "far": 0,
+    "free": 0
+   }
+  },
+  "gauss s=0.500": {
+   "n": 1800,
+   "det": 0.6905555555555556,
+   "wrong": 0,
+   "far": 0,
+   "free": 0,
+   "free_n": 200,
+   "main": {
+    "det": 0.6905555555555556,
+    "wrong": 0,
+    "far": 0,
+    "free": 0
+   }
+  },
+  "disk r=0.5": {
+   "n": 1800,
+   "det": 0.8155555555555556,
+   "wrong": 0,
+   "far": 0,
+   "free": 0,
+   "free_n": 200,
+   "main": {
+    "det": 0.8155555555555556,
+    "wrong": 0,
+    "far": 0,
+    "free": 0
+   }
+  },
+  "disk r=0.6": {
+   "n": 1800,
+   "det": 0.7822222222222223,
+   "wrong": 0,
+   "far": 0,
+   "free": 0,
+   "free_n": 200,
+   "main": {
+    "det": 0.7822222222222223,
+    "wrong": 3,
+    "far": 0,
+    "free": 0
+   }
+  },
+  "disk r=0.7": {
+   "n": 1800,
+   "det": 0.7166666666666667,
+   "wrong": 0,
+   "far": 0,
+   "free": 0,
+   "free_n": 200,
+   "main": {
+    "det": 0.7166666666666667,
+    "wrong": 3,
+    "far": 0,
+    "free": 0
+   }
+  },
+  "disk r=0.75": {
+   "n": 1800,
+   "det": 0.6655555555555556,
+   "wrong": 0,
+   "far": 0,
+   "free": 0,
+   "free_n": 200,
+   "main": {
+    "det": 0.6655555555555556,
+    "wrong": 10,
+    "far": 0,
+    "free": 0
+   }
+  },
+  "disk r=0.85": {
+   "n": 1800,
+   "det": 0.5,
+   "wrong": 0,
+   "far": 0,
+   "free": 0,
+   "free_n": 200,
+   "main": {
+    "det": 0.49944444444444447,
+    "wrong": 20,
+    "far": 0,
+    "free": 0
+   }
+  },
+  "disk r=0.9": {
+   "n": 1800,
+   "det": 0.345,
+   "wrong": 0,
+   "far": 0,
+   "free": 0,
+   "free_n": 200,
+   "main": {
+    "det": 0.345,
+    "wrong": 37,
+    "far": 0,
+    "free": 0
+   }
+  },
+  "disk r=0.95": {
+   "n": 1800,
+   "det": 0.19444444444444445,
+   "wrong": 0,
+   "far": 0,
+   "free": 0,
+   "free_n": 200,
+   "main": {
+    "det": 0.19444444444444445,
+    "wrong": 61,
+    "far": 0,
+    "free": 0
+   }
+  },
+  "disk r=1.0": {
+   "n": 1800,
+   "det": 0.08611111111111111,
+   "wrong": 0,
+   "far": 0,
+   "free": 0,
+   "free_n": 200,
+   "main": {
+    "det": 0.08611111111111111,
+    "wrong": 54,
+    "far": 0,
+    "free": 0
+   }
+  },
+  "disk r=1.1": {
+   "n": 1800,
+   "det": 0.01611111111111111,
+   "wrong": 0,
+   "far": 0,
+   "free": 0,
+   "free_n": 200,
+   "main": {
+    "det": 0.01611111111111111,
+    "wrong": 32,
+    "far": 0,
+    "free": 0
+   }
+  },
+  "disk r=1.25": {
+   "n": 1800,
+   "det": 0.013888888888888888,
+   "wrong": 0,
+   "far": 0,
+   "free": 0,
+   "free_n": 200,
+   "main": {
+    "det": 0.013888888888888888,
+    "wrong": 3,
+    "far": 0,
+    "free": 0
+   }
+  }
+ },
+ "conditions": [
+  {
+   "level": "sharp",
+   "res": 0,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 98,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "sharp",
+   "res": 0,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 75,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "sharp",
+   "res": 0,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 50,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "sharp",
+   "res": 0,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "sharp",
+   "res": 0,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 99,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "sharp",
+   "res": 0,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 84,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "sharp",
+   "res": 0,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "sharp",
+   "res": 0,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "sharp",
+   "res": 0,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 95,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "sharp",
+   "res": 1,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 99,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "sharp",
+   "res": 1,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 83,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "sharp",
+   "res": 1,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 48,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "sharp",
+   "res": 1,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "sharp",
+   "res": 1,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "sharp",
+   "res": 1,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 81,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "sharp",
+   "res": 1,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "sharp",
+   "res": 1,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "sharp",
+   "res": 1,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 95,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 0,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 96,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 0,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 68,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 0,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 39,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 0,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 0,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 57,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 0,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 90,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 1,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 98,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 1,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 70,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 0,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 55,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 0,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 87,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 0,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 1,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 34,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 1,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 1,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 90,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 1,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 65,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 0,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 90,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 0,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 58,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 0,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 24,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 1,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 86,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 1,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 64,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.375",
+   "res": 1,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 0,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 0,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 42,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 0,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 79,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 1,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 95,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 1,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 55,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 1,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 26,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 0,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 41,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 0,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 77,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 1,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 1,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 80,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 1,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 55,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 0,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 98,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 0,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 96,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 0,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 71,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 0,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 44,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 0,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 0,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 94,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 1,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 47,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 1,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 76,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 0,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 67,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "gauss s=0.500",
+   "res": 1,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 0,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 67,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 0,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 90,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 0,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 98,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 1,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 1,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 78,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 1,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 37,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 1,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 1,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 93,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 1,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 71,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 0,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 96,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 0,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 72,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 1,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 98,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 1,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 90,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.5",
+   "res": 1,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 74,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 0,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 37,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 0,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 0,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 93,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 0,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 61,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 0,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 0,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 58,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 1,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 0,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 84,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 1,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 75,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 1,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 33,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 1,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 1,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 85,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 1,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 64,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 0,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 95,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 1,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 1,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 87,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.6",
+   "res": 1,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 63,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 0,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 61,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 0,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 31,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 0,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 0,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 82,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 0,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 48,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 0,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 45,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 0,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 0,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 72,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 1,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 98,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 1,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 62,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 1,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 34,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 1,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 1,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 83,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 1,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 53,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 0,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 95,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 1,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 1,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 48,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.7",
+   "res": 1,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 78,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 0,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 55,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 0,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 28,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 0,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 0,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 78,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 0,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 41,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 0,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 0,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 64,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 0,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 34,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 1,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 97,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 1,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 26,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 1,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 55,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 1,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 1,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 73,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 1,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 44,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 0,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 93,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 1,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 42,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 1,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.75",
+   "res": 1,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 66,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 0,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 39,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 0,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 14,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 0,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 43,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 0,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 0,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 20,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 1,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 94,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 0,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 21,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 0,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 10,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 0,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 1,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 31,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 1,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 15,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 1,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 1,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 44,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 1,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 21,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 0,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 63,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 0,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 22,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 1,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 17,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 0,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 11,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 1,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 100,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.85",
+   "res": 1,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 38,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 0,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 24,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 0,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 72,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 0,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 10,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 1,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 65,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 0,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 79,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 0,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 17,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 0,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 8,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 1,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 19,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 1,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 10,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 1,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 20,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 1,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 70,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 1,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 11,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 0,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 44,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 0,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 11,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 0,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 6,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 1,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 12,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 1,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 26,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.9",
+   "res": 1,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 82,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 0,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 38,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 0,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 13,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 0,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 4,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 0,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 13,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 0,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 5,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 1,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 38,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 0,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 42,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 1,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 12,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 1,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 5,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 1,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 37,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 1,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 10,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 1,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 7,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 0,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 22,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 0,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 7,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 1,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 45,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 1,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 16,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=0.95",
+   "res": 1,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 4,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 0,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 4,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 0,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 5,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 0,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 3,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 0,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 14,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 0,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 20,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 0,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 3,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 1,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 21,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 0,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 3,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 1,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 4,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 1,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 3,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 1,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 17,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 1,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 4,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 1,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 3,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 0,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 0,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 2,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 1,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 13,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 1,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 2,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.0",
+   "res": 1,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 7,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 0,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 1,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 0,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 4,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 0,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 1,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 0,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 0,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 1,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 0,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 3,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 0,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 2,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 1,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 1,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 1,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 1,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 3,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 1,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 4,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 1,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 0,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 0,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 1,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 5,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 0,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 1,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 2,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.1",
+   "res": 1,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 1,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 0,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 4,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 0,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 1,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 0,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 1,
+   "size": 40,
+   "tilt": 0,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 0,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 8,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 0,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 0,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 1,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 1,
+   "size": 40,
+   "tilt": 45,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 1,
+   "size": 40,
+   "tilt": 60,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 1,
+   "size": 80,
+   "tilt": 0,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 1,
+   "size": 80,
+   "tilt": 45,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 1,
+   "size": 80,
+   "tilt": 60,
+   "n": 100,
+   "ok": 1,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 1,
+   "size": 160,
+   "tilt": 0,
+   "n": 100,
+   "ok": 10,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 1,
+   "size": 160,
+   "tilt": 45,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  },
+  {
+   "level": "disk r=1.25",
+   "res": 1,
+   "size": 160,
+   "tilt": 60,
+   "n": 100,
+   "ok": 0,
+   "wrong": 0,
+   "far": 0
+  }
+ ],
+ "worst_vs_main": [
+  [
+   0.0,
+   [
+    "disk r=0.5",
+    0,
+    40,
+    0
+   ]
+  ],
+  [
+   0.0,
+   [
+    "disk r=0.5",
+    0,
+    40,
+    45
+   ]
+  ],
+  [
+   0.0,
+   [
+    "disk r=0.5",
+    0,
+    40,
+    60
+   ]
+  ],
+  [
+   0.0,
+   [
+    "disk r=0.5",
+    0,
+    80,
+    0
+   ]
+  ],
+  [
+   0.0,
+   [
+    "disk r=0.5",
+    0,
+    80,
+    45
+   ]
+  ],
+  [
+   0.0,
+   [
+    "disk r=0.5",
+    0,
+    80,
+    60
+   ]
+  ],
+  [
+   0.0,
+   [
+    "disk r=0.5",
+    0,
+    160,
+    0
+   ]
+  ],
+  [
+   0.0,
+   [
+    "disk r=0.5",
+    0,
+    160,
+    45
+   ]
+  ],
+  [
+   0.0,
+   [
+    "disk r=0.5",
+    0,
+    160,
+    60
+   ]
+  ],
+  [
+   0.0,
+   [
+    "disk r=0.5",
+    1,
+    40,
+    0
+   ]
+  ]
+ ]
+}

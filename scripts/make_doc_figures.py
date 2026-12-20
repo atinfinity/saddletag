@@ -569,6 +569,62 @@ def fig_blurdec():
     return fig, {"tid": tid, "got": got, "margin": m_, "best": int(per_id.argmax()), "rot": rot}
 
 
+def fig_kcheck():
+    """Disc defocus (radius 1 module) flips the blocks whose neighbours hold the same bit; the word becomes another ID's,
+    but the kernel-template check still ranks the true ID first. Ideal front view, no noise."""
+    tid, r = 24, 1.0
+    Q = st._BLURDEC_Q
+    m = np.pad(st.module_matrix(tid), 1, constant_values=1).astype(np.float32)
+    img = cv2.filter2D(np.kron(m, np.ones((Q, Q), np.float32)), -1, st._disk_kernel(r), borderType=cv2.BORDER_REPLICATE)
+    modq = img.reshape(12, Q, 12, Q)[:, Q // 4:Q - Q // 4, :, Q // 4:Q - Q // 4].mean((1, 3))
+    inner = modq[2:-2, 2:-2].reshape(4, 2, 4, 2)
+    v = (inner[:, 0, :, 0] + inner[:, 1, :, 1] - inner[:, 0, :, 1] - inner[:, 1, :, 0]) * 0.5
+    bits = np.asarray(st._to_bits(st.CODES[tid])).reshape(4, 4).astype(int)
+    read = (v > 0).astype(int)
+    got = int(st._LUT_ID[int(st._to_word(v > 0))])
+    flipped = read != bits
+    cell = 56
+
+    def blocks(b, title, mark=None):
+        p = np.full((4 * cell, 4 * cell, 3), 255, np.uint8)
+        for i in range(4):
+            for j in range(4):
+                col = 255 if b[i, j] else 40          # sign of the block's diagonal difference
+                cv2.rectangle(p, (j * cell, i * cell), ((j + 1) * cell - 1, (i + 1) * cell - 1), (col, col, col), -1)
+                cv2.rectangle(p, (j * cell, i * cell), ((j + 1) * cell - 1, (i + 1) * cell - 1), GRAY, 1)
+                if mark is not None and mark[i, j]:
+                    cv2.rectangle(p, (j * cell + 3, i * cell + 3), ((j + 1) * cell - 5, (i + 1) * cell - 5), RED, 3)
+        return titled(p, title, scale=0.48)
+
+    ideal = cv2.resize(np.clip((m * 185 + 30), 0, 255).astype(np.uint8), None, fx=18, fy=18, interpolation=cv2.INTER_NEAREST)
+    blur = cv2.resize(np.clip(modq * 185 + 30, 0, 255).astype(np.uint8), None, fx=18, fy=18, interpolation=cv2.INTER_NEAREST)
+    a = titled(bgr(ideal, 1), f"(a) ID {tid}, sharp", scale=0.48)
+    b = titled(bgr(blur, 1), f"(b) disc r = {r} module, 12x12", scale=0.48)
+    c = blocks(bits, f"(c) true bits (ID {tid})")
+    d = blocks(read, f"(d) read bits (red = flipped): ID {got}", flipped)
+    tb = st._kcheck_tables()
+    o = modq[2:-2, 2:-2].ravel().astype(np.float32)
+    o = o - o.mean()
+    o /= np.linalg.norm(o) + 1e-9
+    per_id = np.array([(tb["T"] @ o).max(0)[tb["ids"] == i].max() for i in range(len(st.CODES))])
+    bw, bh = 520, 240
+    e = np.full((bh, bw, 3), 255, np.uint8)
+    x0, y0, y1 = 40, 20, bh - 40
+    lo_v = min(0.0, float(per_id.min()))
+    yv = lambda x: int(y1 - (x - lo_v) / (1.0 - lo_v) * (y1 - y0))  # noqa: E731
+    for i, x in enumerate(per_id):
+        cv2.rectangle(e, (x0 + i * 14, yv(x)), (x0 + i * 14 + 10, yv(lo_v)), GREEN if i == tid else (ORANGE if i == got else (120, 120, 120)), -1)
+    for x in (0.0, 0.5, 1.0):
+        if x >= lo_v:
+            cv2.line(e, (x0 - 4, yv(x)), (x0 + 32 * 14, yv(x)), (210, 210, 210), 1)
+            put(e, f"{x:.1f}", (4, yv(x) + 5), 0.4)
+    put(e, "ID 0 ... 31", (x0 + 150, bh - 18), 0.45)
+    margin = float(per_id[tid] - np.delete(per_id, tid).max())
+    e = titled(e, f"(e) best correlation per ID: ID {tid} - others = {margin:+.2f} (needs >= {st._KCHECK_MARGIN})", scale=0.48)
+    return hcat([a, b, c, d, e], gap=8), {"tid": tid, "got": got, "flipped": int(flipped.sum()), "margin": margin,
+                                           "ok": bool(st._kernel_check(modq, tid)), "got_ok": bool(st._kernel_check(modq, got))}
+
+
 # ------------------------------------------------------------------ 7. lens= virtual pinhole (algorithm.md 8)
 def fig_lens_view():
     model = fish.fisheye_model(150)
@@ -974,6 +1030,7 @@ FIGURES = {
     "candidates": fig_candidates,
     "decode": fig_decode,
     "blurdec": fig_blurdec,
+    "kcheck": fig_kcheck,
     "saddle_window": fig_saddle_window,
     "dense_fit": fig_dense_fit,
     "lens_view": fig_lens_view,

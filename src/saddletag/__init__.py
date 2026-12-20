@@ -321,15 +321,9 @@ _BLURDEC_Q = 8             # sub-pixels per module while building the templates
 _BLURDEC = {}
 
 
-def _blurdec_tables():
-    """Templates of the 128 words (32 IDs x 4 rotations) as they look under straight blur (12 directions x 3 lengths),
-    sampled at the 12 x 12 module centres of `modq`, inner 8 x 8 only, zero mean, unit norm. Built on first use (not at
-    import): the blur of one module is computed once per kernel and applied to all words as a matrix product."""
-    global _BLURDEC
-    if _BLURDEC:
-        return _BLURDEC
-    Q, R = _BLURDEC_Q, 4
-    K = M + 2
+def _template_inputs():
+    """The 128 words (32 IDs x 4 rotations) as module images with a white quiet zone around (0 = white, 1 = black, flattened
+    14 x 14): returns (ids, ks, x). ks[j] = index of word j in _ROTS[ids[j]]."""
     ids, ks, x = [], [], []
     for tid in range(len(CODES)):
         m0 = module_matrix(tid)
@@ -340,13 +334,38 @@ def _blurdec_tables():
             ids.append(tid)
             ks.append(list(int(w) for w in _ROTS[tid]).index(int(_to_word(v > 0))))
             x.append((np.pad(m, 1, constant_values=1).astype(np.float32) - 1.0).ravel())     # white quiet zone around: zero
-    x = np.array(x, np.float32)
+    return ids, ks, np.array(x, np.float32)
+
+
+def _kernel_templates(x, ker):
+    """Templates of the words `x` (from _template_inputs) as they look through the blur kernel `ker` (a float32 kernel
+    sampled at _BLURDEC_Q sub-pixels per module): the response of one module is computed once and applied to all words
+    as a matrix product; sampled at the 12 x 12 module centres of `modq`, inner 8 x 8 only, zero mean, unit norm."""
+    Q, R = _BLURDEC_Q, 4
+    K = M + 2
     ii, jj = np.divmod(np.arange(K * K), K)
     di, dj = ii[:, None] - ii[None, :], jj[:, None] - jj[None, :]
     near = (np.abs(di) <= R) & (np.abs(dj) <= R)
     sz = (2 * R + 1) * Q
     imp = np.zeros((sz, sz), np.float32)
     imp[R * Q:(R + 1) * Q, R * Q:(R + 1) * Q] = 1.0
+    g = cv2.filter2D(imp, -1, ker, borderType=cv2.BORDER_REPLICATE)
+    resp = g.reshape(2 * R + 1, Q, 2 * R + 1, Q)[:, Q // 4:Q - Q // 4, :, Q // 4:Q - Q // 4].mean((1, 3))
+    A = np.where(near, resp[np.clip(di + R, 0, 2 * R), np.clip(dj + R, 0, 2 * R)], 0.0).astype(np.float32)
+    t = (x @ A.T).reshape(-1, K, K)[:, 2:-2, 2:-2].reshape(len(x), -1)
+    t = t - t.mean(1, keepdims=True)
+    return t / (np.linalg.norm(t, axis=1, keepdims=True) + 1e-9)
+
+
+def _blurdec_tables():
+    """Templates of the 128 words (32 IDs x 4 rotations) as they look under straight blur (12 directions x 3 lengths),
+    sampled at the 12 x 12 module centres of `modq`, inner 8 x 8 only, zero mean, unit norm. Built on first use (not at
+    import)."""
+    global _BLURDEC
+    if _BLURDEC:
+        return _BLURDEC
+    Q = _BLURDEC_Q
+    ids, ks, x = _template_inputs()
     T = []
     for a in range(_BLURDEC_ANGLES):
         th = math.pi * a / _BLURDEC_ANGLES
@@ -357,12 +376,7 @@ def _blurdec_tables():
             dd = np.array([math.cos(th), math.sin(th)]) * L * Q / 2
             cv2.line(ker, tuple(np.round((c - dd) * 16).astype(int)), tuple(np.round((c + dd) * 16).astype(int)), 1.0, 1, cv2.LINE_AA, 4)
             ker /= ker.sum()
-            g = cv2.filter2D(imp, -1, ker, borderType=cv2.BORDER_REPLICATE)
-            resp = g.reshape(2 * R + 1, Q, 2 * R + 1, Q)[:, Q // 4:Q - Q // 4, :, Q // 4:Q - Q // 4].mean((1, 3))
-            A = np.where(near, resp[np.clip(di + R, 0, 2 * R), np.clip(dj + R, 0, 2 * R)], 0.0).astype(np.float32)
-            t = (x @ A.T).reshape(-1, K, K)[:, 2:-2, 2:-2].reshape(len(x), -1)
-            t = t - t.mean(1, keepdims=True)
-            T.append(t / (np.linalg.norm(t, axis=1, keepdims=True) + 1e-9))
+            T.append(_kernel_templates(x, ker))
     # Assemble in a local dict and publish it with one assignment, so another thread never sees half-built tables.
     tb = {"T": np.array(T, np.float32), "ids": np.array(ids), "ks": ks}      # T: (36, 128, 64)
     _BLURDEC = tb
@@ -382,6 +396,59 @@ def _blurdec(modq):
     if float(c[j]) - float(c[tb["ids"] != tid].max()) < _BLURDEC_MARGIN:
         return -1, 0
     return tid, tb["ks"][j]
+
+
+# --- ID check against disc-shaped (aperture) defocus (#113). A disc blur has transfer-function zeros, so the checkerboard
+# of equal neighbouring bits changes sign and a clean frame can decode to another ID (hamming 1-2 from the true word).
+# The decoded ID must be the best of all IDs when the words are blurred by Gaussian and disc kernels (radii in modules).
+_KCHECK_GAUSS = (0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.75)
+_KCHECK_DISK = (0.5, 0.65, 0.8, 0.9, 1.0, 1.1, 1.25)
+_KCHECK_MARGIN = 0.0       # own best correlation minus the best of any other ID
+_KCHECK = {}
+
+
+def _disk_kernel(r):
+    """Normalised disc (pillbox) kernel of radius `r` modules at _BLURDEC_Q sub-pixels per module; the edge is averaged
+    over 8x finer samples."""
+    rp = r * _BLURDEC_Q
+    n = int(math.ceil(rp)) + 1
+    o = 8
+    ax = np.arange(-n * o, n * o + 1) / o
+    yy, xx = np.meshgrid(ax, ax, indexing="ij")
+    k = cv2.resize((xx ** 2 + yy ** 2 <= rp * rp).astype(np.float32), (2 * n + 1, 2 * n + 1), interpolation=cv2.INTER_AREA)
+    return k / k.sum()
+
+
+def _kcheck_tables():
+    """Templates of the 128 words under the Gaussian and disc kernels above: (14, 128, 64) and the IDs. Built on first use."""
+    global _KCHECK
+    if _KCHECK:
+        return _KCHECK
+    ids, _, x = _template_inputs()
+    kers = []
+    for s in _KCHECK_GAUSS:
+        if s <= 0:
+            kers.append(np.ones((1, 1), np.float32))
+        else:
+            rad = int(math.ceil(4 * s * _BLURDEC_Q))
+            g = cv2.getGaussianKernel(2 * rad + 1, s * _BLURDEC_Q, cv2.CV_32F)
+            kers.append((g @ g.T).astype(np.float32))
+    kers += [_disk_kernel(r) for r in _KCHECK_DISK]
+    tb = {"T": np.array([_kernel_templates(x, k) for k in kers], np.float32), "ids": np.array(ids)}
+    _KCHECK = tb
+    return tb
+
+
+def _kernel_check(modq, tid):
+    """True when ID `tid` correlates with the sampled modules (`modq`, 12 x 12) at least _KCHECK_MARGIN better than every
+    other ID, over all blur kernels and rotations."""
+    tb = _kcheck_tables()
+    o = modq[2:-2, 2:-2].ravel().astype(np.float32)
+    o = o - o.mean()
+    o /= (np.linalg.norm(o) + 1e-9)
+    c = (tb["T"] @ o).max(0)
+    own = tb["ids"] == tid
+    return float(c[own].max()) - float(c[~own].max()) >= _KCHECK_MARGIN
 
 
 # --- occluded frame rescue (detect(..., occluded=True)); constants were fixed before measuring
@@ -647,6 +714,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
             bad_quiet = 44 - int((modq[_QRING] > mid).sum())
         elif weak and not blurdec and int(_POP[word ^ _ROTS[tid][k]]) > 0:
             continue        # a failed frame check never gets corrected bits
+        if not blurdec and not _kernel_check(modq, tid):
+            continue        # the sampled modules fit another ID better under some blur (disc defocus flips bits)
         for _ in range(k):
             H = H @ _ROTM
         d = Detection()

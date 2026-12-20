@@ -18,7 +18,7 @@
 
 1. 定数と辞書（`_rot`、`build_dictionary`、`_build_lut`、`_decode`）
 2. 生成（`module_matrix`、`draw`、`svg`、`saddle_points`、`object_points`）
-3. 検出（`Detection`、`_fit_quad`、`_shift`、`_contrast_scale`、`_blurdec_tables`、`_blurdec`、`_rescue_quad`、`detect`、`_second_pass`）
+3. 検出（`Detection`、`_fit_quad`、`_shift`、`_contrast_scale`、`_blurdec_tables`、`_blurdec`、`_kernel_check`、`_rescue_quad`、`detect`、`_second_pass`）
 4. 精緻化と合わせ込み（`_subpix`、`set_gamma`、`_geom`、`_measure`、`_template`、`_line_blur`、`_Model`、`_ic_align`、`_dense`、`_homography`、`_fit`、`_saddle_fit`、`_refine`）
 5. 追跡（`_dedupe`、`_vote_step`、`Tracker`）
 
@@ -48,6 +48,7 @@
 | `benchmarks/synth_common.py` | 上の 2 つのベンチが共有する検出と採点 |
 | `benchmarks/bench_speed.py`, `benchmarks/bench_track.py` | 速度、追跡モード |
 | `benchmarks/eval_survey.py` | 既存の比較研究の手順に合わせた評価（FMAC 方式の 6 自由度精度、誤検出、モーションブラー・影・低照度） |
+| `benchmarks/eval_defocus.py` | 円盤状のピンぼけ（絞りの形のぼけ）での検出率と別の ID の測定（#113） |
 | `benchmarks/fetch_commons_cc0.py`, `benchmarks/eval_indoor_fp.py` | 屋内写真（Wikimedia Commons の CC0）の取得と、その誤検出と候補の分布の測定 |
 | `benchmarks/make_results_table.py`, `benchmarks/make_bg_table.py` | 評価の表を結果の JSON から出す |
 | `benchmarks/env_info.py` | 結果の JSON に書く実行環境の記録 |
