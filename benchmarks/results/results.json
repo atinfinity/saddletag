@@ -1,6 +1,6 @@
 {
  "env": {
-  "date": "2026-12-19",
+  "date": "2026-12-20",
   "python": "3.12.13",
   "platform": "macOS-26.6.2-arm64-arm-64bit",
   "machine": "arm64",
@@ -8,7 +8,7 @@
   "opencv": "5.1.0",
   "opencv_dist": "5.1.0.95",
   "pupil_apriltags": "1.0.4.post11",
-  "saddletag": "0.1.0"
+  "saddletag": "0.1.1"
  },
  "april_offset": [
   0.5,
@@ -1319,25 +1319,27 @@
  ],
  "speed": {
   "1280x720": {
-   "SaddleTag": 2.2579374999622814,
-   "SaddleTag-full": 6.6849374925368465,
-   "ArUco": 4.735499496746343,
-   "ArUco-aruco3": 4.215417000523303,
-   "AprilTag": 9.788103998289444,
-   "AprilTag-decimate1": 48.24610449577449
+   "SaddleTag": 2.1804375137435272,
+   "SaddleTag-640": 2.1665620151907206,
+   "SaddleTag-full": 6.42497900116723,
+   "ArUco": 4.604541507433169,
+   "ArUco-aruco3": 4.105729502043687,
+   "AprilTag": 9.496166501776315,
+   "AprilTag-decimate1": 46.30814600386657
   },
   "1920x1080": {
-   "SaddleTag": 3.9638329908484593,
-   "SaddleTag-full": 14.201083504303824,
-   "ArUco": 7.810020993929356,
-   "ArUco-aruco3": 7.435271007125266,
-   "AprilTag": 28.80843699676916,
-   "AprilTag-decimate1": 135.88106200040784
+   "SaddleTag": 4.347333000623621,
+   "SaddleTag-640": 3.7834585091331974,
+   "SaddleTag-full": 13.724271004321054,
+   "ArUco": 7.494270990719087,
+   "ArUco-aruco3": 7.170479002525099,
+   "AprilTag": 27.753354515880346,
+   "AprilTag-decimate1": 132.68312498985324
   },
   "1280x720-blur2.5": {
-   "SaddleTag": 4.465250007342547,
-   "ArUco": 5.018458490667399,
-   "AprilTag": 9.304646002419759
+   "SaddleTag": 4.478541493881494,
+   "ArUco": 4.900979009107687,
+   "AprilTag": 9.121103983488865
   }
  }
 }

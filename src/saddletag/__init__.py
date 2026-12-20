@@ -9,7 +9,8 @@ Layout (n = 4 blocks per side, 10x10 modules):
   * decoding is differential ((TL+BR) - (TR+BL)), so it needs no threshold.
 
 Detection pipeline
-  1. quad detection on a work image (down-scaled to `work_size`). Small quad-like blobs that do
+  1. quad detection on a work image (down-scaled to `work_size`; default: chosen from the image size,
+     see `auto_work_size`). Small quad-like blobs that do
      not decode there get a second look in a crop at 2x finer scale (up to 2x up-sampling), so
      small tags are found without processing the whole image at high resolution
   2. differential decoding + border / quiet-zone check (a candidate that fails it but decodes with 0
@@ -483,7 +484,21 @@ def _rescue_quad(cnt):
     return q
 
 
-def detect(gray, work_size=640, refine=True, small_tags=None, _k=None, occluded=False, lens=None):
+WORK_MIN, WORK_MAX = 640, 960   # auto work size: never below WORK_MIN, divide the long side by an integer to get <= WORK_MAX
+
+
+def auto_work_size(h, w):
+    """Long side (px) of the work image that `detect()` uses when `work_size` is None.
+
+    The long side L is divided by the smallest integer k that brings it to WORK_MAX (960) or less, but the
+    result is never below WORK_MIN (640): max(640, L / ceil(L / 960)). 1280x720 -> 640, 1920x1080 -> 960,
+    3840x2160 -> 960, 2560x1440 -> 853.3, and every image with a long side under 1280 -> 640 (as before).
+    A whole-number factor keeps the fast area-averaging path of cv2.resize."""
+    L = float(max(h, w))
+    return max(float(WORK_MIN), L / math.ceil(L / WORK_MAX))
+
+
+def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
 
     small_tags controls the second look at small quad-like blobs that did not decode in the
@@ -511,6 +526,8 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None, occluded=
     second look in a crop that a virtual pinhole camera, looking along the candidate's ray, sees through the
     lens; the points found there are mapped back to the original pixels (see `saddletag.lens.relook`).
     Default None: no second look, results unchanged.
+
+    work_size: long side (px) of the work image. Default None: `auto_work_size(h, w)`.
     """
     small_tags = SMALL_TAGS if small_tags is None else small_tags
     if small_tags not in ("off", "auto", "thorough"):
@@ -519,6 +536,8 @@ def detect(gray, work_size=640, refine=True, small_tags=None, _k=None, occluded=
         from .lens import check
         check(lens)
     h, w = gray.shape
+    if work_size is None:
+        work_size = auto_work_size(h, w)
     f = max(0.5, max(h, w) / float(work_size))     # work_size > image size up-samples (up to 2x): tiny tags
     if abs(f - 1.0) > 1e-3:
         small = cv2.resize(gray, (int(round(w / f)), int(round(h / f))),
@@ -1236,7 +1255,7 @@ class Tracker:
     with or without `K`. The vote is right more often than IPPE's first solution on synthetic
     video, not always: it can replace a correct first solution with a wrong one."""
 
-    def __init__(self, work_size=640, margin=0.6, redetect_every=30, small_tags=None, occluded=False,
+    def __init__(self, work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=False,
                  K=None, dist=None, size=None):
         self.occluded = occluded
         self.K, self.dist, self.size = K, dist, size

@@ -75,7 +75,7 @@ def trial(rng, bg, dist, tilt, blur, gain, noise=2.0):
     out = {}
     sid = int(rng.integers(0, len(st.CODES))); aid = int(rng.integers(0, 250))
     img, Hc = rd.render(st.module_matrix(sid), SIZE, K, R, t, bg, rng, blur, noise, gain)
-    res = {"SaddleTag": run_saddle(img, sid, Hc, 640), "SaddleTag-full": run_saddle(img, sid, Hc, 1280)}
+    res = {"SaddleTag": run_saddle(img, sid, Hc, None), "SaddleTag-full": run_saddle(img, sid, Hc, 1280)}
     img, Hc = rd.render(mods(AR_DICT, aid), SIZE, K, R, t, bg, rng, blur, noise, gain)
     res["ArUco"] = run_aruco(img, aid, Hc)
     img, Hc = rd.render(mods(AP_DICT, aid), SIZE, K, R, t, bg, rng, blur, noise, gain)
@@ -163,7 +163,8 @@ def main():
             return float(np.median(best) * 1000)
         ap1 = Detector(families="tag36h11", nthreads=1, quad_decimate=1.0, refine_edges=1)
         results["speed"][f"{w}x{h}"] = {
-            "SaddleTag": tm(lambda f: st.detect(f, 640), frames["s"]),
+            "SaddleTag": tm(lambda f: st.detect(f), frames["s"]),     # 既定(作業画像は自動: 720p は 640、1080p は 960)
+            "SaddleTag-640": tm(lambda f: st.detect(f, 640), frames["s"]),
             "SaddleTag-full": tm(lambda f: st.detect(f, max(w, h)), frames["s"]),
             "ArUco": tm(lambda f: ARUCO.detectMarkers(f), frames["a"]),
             "ArUco-aruco3": tm(lambda f: ARUCO3.detectMarkers(f), frames["a"]),
@@ -182,7 +183,7 @@ def main():
         return float(np.median([min(_t(fn, f) for _ in range(5)) for f in frames]) * 1000)
     def _t(fn, f):
         t0 = time.perf_counter(); fn(f); return time.perf_counter() - t0
-    results["speed"]["1280x720-blur2.5"] = {"SaddleTag": tm2(lambda f: st.detect(f, 640), fr["s"]),
+    results["speed"]["1280x720-blur2.5"] = {"SaddleTag": tm2(lambda f: st.detect(f), fr["s"]),
         "ArUco": tm2(lambda f: ARUCO.detectMarkers(f), fr["a"]), "AprilTag": tm2(lambda f: APRIL.detect(f), fr["p"])}
     print(results["speed"]["1280x720-blur2.5"], flush=True)
     results = {"env": env_info(), **results}

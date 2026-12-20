@@ -92,18 +92,34 @@ for d in st.detect(gray):
 ## 検出 detect
 
 ```python
-st.detect(gray, work_size=640, refine=True, small_tags=None, occluded=False, lens=None)
+st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=False, lens=None)
 ```
 
 `gray` は 8 ビットのグレースケール画像（2 次元の `uint8` 配列）です。戻り値は `Detection` のリストです。
 
 | 引数 | 既定 | 意味 |
 |---|---|---|
-| `work_size` | `640` | 四角形を探す作業画像の長辺（px）。画像がこれより大きければ縮小し、小さければ最大 2 倍まで拡大する。大きくすると小さいタグを拾いやすくなるが遅くなる |
+| `work_size` | `None`（= 自動） | 四角形を探す作業画像の長辺（px）。画像がこれより大きければ縮小し、小さければ最大 2 倍まで拡大する。大きくすると小さいタグを拾いやすくなるが遅くなる。`None` なら `st.auto_work_size(h, w)` が画像の大きさから決める（下の [work_size の自動](#work_size-の自動)） |
 | `refine` | `True` | フル解像度でのサドル点の精緻化、模様全体の相関の検査、合わせ込みを行う。`False` では四角形から求めた位置をそのまま返し、相関の検査もしない（`score` などは `None`） |
 | `small_tags` | `None`（= `st.SMALL_TAGS`、既定 `"auto"`） | 作業画像で復号できなかった小さな四角形らしい領域を、2 倍細かい倍率の切り出しで見直すか。`"off"`、`"auto"`、`"thorough"` のどれか |
 | `occluded` | `False` | 指や物が黒枠の一部にかかって輪郭が欠けたタグも探す |
 | `lens` | `None` | 補正していない魚眼・広角画像を読むためのレンズモデル（上級。[lens=](#上級-魚眼広角レンズを補正せずに使う-lens) を参照） |
+
+### work_size の自動
+
+`work_size=None`（既定）のとき、作業画像の長辺は `st.auto_work_size(h, w)` が決めます。画像の長辺 L を、整数 k で割って 960 px 以下にした大きさです。ただし 640 px 未満にはしません（`max(640, L / ceil(L / 960))`、上限と下限は `st.WORK_MAX` と `st.WORK_MIN`）。
+
+| 画像 | 作業画像の長辺 | 縮小の倍率 |
+|---|---|---|
+| 1280×720 | 640 | 1/2（以前の既定と同じ。結果も同じ） |
+| 1920×1080 | 960 | 1/2 |
+| 3840×2160 | 960 | 1/4 |
+| 2560×1440 | 853 | 1/3（整数倍ではない。[既知の弱点](limitations.md#非整数倍の縮小が遅い)） |
+| 長辺 1280 px 未満（640×480 など） | 640 | 1 倍以上（以前と同じ） |
+
+- 以前は 640 px 固定だったので、1920×1080 では 1/3 に縮んで、小さいタグや大きく傾いたタグを取りこぼしました。自動にすると 1920×1080 は 960 px になり、1.5 m・傾き 40° などで検出率が上がります。そのぶん 1 枚あたり約 0.6 ms 遅くなります（[評価](evaluation.md#作業画像の大きさwork_size)）。
+- 数値を指定すれば、そのまま使います（`work_size=640` なら以前と同じ）。1920×1080 でさらに小さいタグや大きな傾きを拾いたいときは `work_size=1920`（縮小しない）です。検出率は上がりますが、1 枚あたり 14〜16 ms と約 3.5 倍遅くなります。
+- 2560×1440 の自動の値（853）は遅い。速さを優先するなら、整数倍になる `work_size=640`（1/4）か `work_size=1280`（1/2）を指定します。
 
 ### small_tags
 
@@ -158,14 +174,14 @@ sols = d.poses(K, dist, size)               # [(rvec, tvec, rms_px), (rvec, tvec
 ## 動画 Tracker
 
 ```python
-st.Tracker(work_size=640, margin=0.6, redetect_every=30, small_tags=None, occluded=False, K=None, dist=None, size=None)
+st.Tracker(work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=False, K=None, dist=None, size=None)
 ```
 
 `trk.update(gray)` が、そのフレームの `Detection` のリストを返します。一度見つけたタグは、前フレームの位置から等速で予測した位置のまわりだけを探すので、1 フレームの費用が画像の解像度によらなくなります。全画面の検出は、追跡中のタグを見失ったとき、何も追跡していないとき、`redetect_every` フレームごと（新しいタグを拾うため）に走ります。`trk.full_frames` は全画面の検出を走らせた回数です。
 
 | 引数 | 既定 | 意味 |
 |---|---|---|
-| `work_size` | `640` | 全画面の検出の作業画像の長辺 |
+| `work_size` | `None` | 全画面の検出の作業画像の長辺。`None` は `detect()` と同じ自動（フレームの大きさで決まる） |
 | `margin` | `0.6` | 予測位置のまわりを探す範囲（タグの一辺に対する比。さらに 8 px 足す） |
 | `redetect_every` | `30` | 周期的な全画面検出の間隔（フレーム）。`0` で止める |
 | `small_tags` | `None` | 全画面の検出だけに使う（切り出しの検出は `"off"`） |

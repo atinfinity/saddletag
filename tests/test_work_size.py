@@ -1,0 +1,68 @@
+"""#108: the work image size follows the input size (work_size=None), and 1280x720 is unchanged."""
+import cv2
+import numpy as np
+import pytest
+
+import saddletag as st
+from saddletag import render as rd
+
+
+@pytest.mark.parametrize("h, w, expect", [
+    (720, 1280, 640), (1080, 1920, 960), (1920, 1080, 960), (2160, 3840, 960),
+    (1440, 2560, 2560 / 3), (768, 1024, 640), (480, 640, 640), (240, 320, 640),
+])
+def test_auto_work_size_table(h, w, expect):
+    assert st.auto_work_size(h, w) == pytest.approx(expect)
+
+
+def _scene(W, H, F, dist, tilt, seed, size=0.038, sid=7):
+    K = np.array([[F, 0, W / 2 - 0.5], [0, F, H / 2 - 0.5], [0, 0, 1]])
+    rng = np.random.default_rng(seed)
+    cv2.setRNGSeed(seed)
+    bg = rd.background(W, H, rng)
+    R, t = rd.pose_from(dist, tilt, 30.0, 40.0)
+    img, _ = rd.render(st.module_matrix(sid), size, K, R, t, bg, rng)
+    return img, sid
+
+
+def _first_resize(monkeypatch, fn):
+    seen = []
+    real = cv2.resize
+
+    def rec(src, dsize, *a, **k):
+        if dsize is not None and src.shape[1] >= 1920:     # the work image is the first resize of the full frame
+            seen.append(tuple(dsize))
+        return real(src, dsize, *a, **k)
+
+    monkeypatch.setattr(cv2, "resize", rec)
+    fn()
+    return seen[0]
+
+
+def _key(ds):
+    return [(d.id, np.round(d.corners, 6).tolist(), np.round(d.saddles, 6).tolist()) for d in ds]
+
+
+def test_720p_default_equals_640():
+    img, sid = _scene(1280, 720, 920.0, 0.6, 20, 3, size=0.10)
+    a, b = st.detect(img), st.detect(img, work_size=640)
+    assert [d.id for d in a] == [sid] and _key(a) == _key(b)
+
+
+def test_1080p_default_work_image(monkeypatch):
+    img, _ = _scene(1920, 1080, 1421.0, 1.0, 30, 5)
+    assert _first_resize(monkeypatch, lambda: st.detect(img)) == (960, 540)
+    assert _first_resize(monkeypatch, lambda: st.detect(img, work_size=640)) == (640, 360)
+
+
+def test_tracker_full_frame_uses_auto_size(monkeypatch):
+    img, _ = _scene(1920, 1080, 1421.0, 1.0, 30, 5)
+    assert _first_resize(monkeypatch, lambda: st.Tracker().update(img)) == (960, 540)
+    assert _first_resize(monkeypatch, lambda: st.Tracker(work_size=640).update(img)) == (640, 360)
+
+
+def test_1080p_small_tag_needs_auto_size():
+    # 1920x1080, f=1421, 38 mm tag at 1.5 m, 0 deg (fixed seed): 640 misses it, the default finds it
+    img, sid = _scene(1920, 1080, 1421.0, 1.5, 0, 1)
+    assert not any(d.id == sid for d in st.detect(img, work_size=640))
+    assert any(d.id == sid for d in st.detect(img))
