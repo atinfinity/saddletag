@@ -112,7 +112,7 @@ uv run python benchmarks/make_bg_table.py        # 背景を変えた繰り返�
 | `scripts/make_hard_cases_figure.py` | `docs/saddletag_hard_cases.png` | [評価](../user/evaluation.md#難しい条件での検出例) の難しい条件での検出例 |
 | `scripts/make_fisheye_figure.py` | `docs/saddletag_fisheye.png` | [評価](../user/evaluation.md#魚眼カメラでの検出例) の魚眼カメラでの検出例 |
 | `scripts/make_marker_figures.py` | `docs/img/marker_anatomy.png`、`docs/img/marker_sheet.png` | [マーカーの作り方](../user/markers.md) のマーカーの各部分の図と、印刷用シートの見本（出力先は `--out-dir`） |
-| `scripts/make_doc_figures.py` | `docs/img/*.png`（15 枚） | [アルゴリズム](algorithm.md)、[使い方](../user/usage.md)、[はじめに](../user/getting-started.md)、[既知の弱点](../user/limitations.md) の説明図（`--only NAME ...` で一部だけ、`--n N` で失敗例と評価の図の枚数を変える） |
+| `scripts/make_doc_figures.py` | `docs/img/*.png`（19 枚） | [アルゴリズム](algorithm.md)、[使い方](../user/usage.md)、[はじめに](../user/getting-started.md)、[既知の弱点](../user/limitations.md)、[トップページ](../README.md) の説明図（トップページの 2 つのグラフ `error_chart`、`rate_chart` は `benchmarks/results/` の JSON から読むので、JSON を取り直したら作り直す）（`--only NAME ...` で一部だけ、`--n N` で失敗例と評価の図の枚数を変える） |
 
 ```sh
 uv run python scripts/make_readme_figure.py

@@ -1,4 +1,4 @@
-"""Render the explanatory figures of docs/dev/algorithm.md, docs/user/usage.md, docs/user/getting-started.md and
+"""Render the explanatory figures of docs/README.md (top page), docs/dev/algorithm.md, docs/user/usage.md, docs/user/getting-started.md and
 docs/user/limitations.md into docs/img/.
 
     uv run python scripts/make_doc_figures.py [--out docs/img] [--only algo_marker_structure decode ...] [--n 20]
@@ -1153,6 +1153,151 @@ def fig_uneven(n=N):
     return vcat([hcat(rows[m], gap=6) for m in rows], gap=6), stats
 
 
+# ------------------------------------------------------------------ 16-19. figures of the top page (docs/README.md)
+C_SADDLE, C_APRIL, C_ARUCO = (190, 60, 190), (200, 130, 20), (30, 130, 230)    # BGR; same in every chart (plus text labels)
+METHODS = (("SaddleTag", C_SADDLE), ("AprilTag 3", C_APRIL), ("ArUco", C_ARUCO))
+RESULTS = ROOT / "benchmarks" / "results"
+
+
+def _load_json(name):
+    import json
+    with open(RESULTS / name) as f:
+        return json.load(f)
+
+
+def fig_pose_points():
+    """Same tilted, slightly blurred tag twice: the 4 outer corners (AprilTag / ArUco) vs the saddle points (SaddleTag)."""
+    tid = 9
+    img, Hc, _ = scene_one(tid, 0.45, 50, 30, 10, 5, blur=1.5)
+    c = corners_of(Hc)
+    lo, hi = np.floor(c.min(0)).astype(int) - 30, np.ceil(c.max(0)).astype(int) + 30
+    side = int(max(hi - lo))
+    mag = 480 / side
+    sp = cv2.perspectiveTransform(np.asarray(st.saddle_points(tid), np.float64).reshape(-1, 1, 2), Hc).reshape(-1, 2)
+    a, mp = zoom(img, lo[0], lo[1], side, side, mag)
+    b = a.copy()
+    poly(a, mp(c), GREEN, 2)
+    for q in mp(c):
+        dot(a, q, 9, YELLOW)
+        dot(a, q, 9, DARK, fill=False)
+    for q in mp(sp):
+        dot(b, q, 4.5, MAGENTA)
+    a = titled(a, "AprilTag / ArUco: 4 outer corners", scale=0.6)
+    b = titled(b, f"SaddleTag: {len(sp)} saddle points inside the tag", scale=0.6)
+    fig = hcat([a, b], gap=12)
+    fig = caption(fig, "Same synthetic image (tilt 50 deg, blur sigma 1.5 px; not a real camera). Pose = the points marked in each panel.")
+    return fig, {"corners": 4, "saddles": len(sp)}
+
+
+def fig_threshold_free():
+    """One 2x2 checker bit under three lightings: a fixed threshold (128) breaks, the sign of the diagonal difference does not."""
+    base_px = np.array([[215, 45], [40, 205]], float)             # TL, TR / BL, BR: diagonal bright = bit 1
+    cases = (("normal", base_px), ("brightened (+100, clipped)", np.clip(base_px + 100, 0, 255)),
+             ("darkened (x0.4)", base_px * 0.4))
+    cell, panels, signs = 150, [], []
+    for name, v in cases:
+        v = np.round(v).astype(int)
+        d_, a_ = v[0, 0] + v[1, 1], v[0, 1] + v[1, 0]
+        signs.append(int(d_ - a_ > 0))
+        tile = np.full((2 * cell, 2 * cell, 3), 255, np.uint8)
+        thr = tile.copy()
+        for i in range(2):
+            for j in range(2):
+                g = int(v[i, j])
+                cv2.rectangle(tile, (j * cell, i * cell), ((j + 1) * cell - 1, (i + 1) * cell - 1), (g, g, g), -1)
+                t = 255 if g >= 128 else 0
+                cv2.rectangle(thr, (j * cell, i * cell), ((j + 1) * cell - 1, (i + 1) * cell - 1), (t, t, t), -1)
+                put(tile, str(g), (j * cell + cell // 2, i * cell + cell // 2 + 6), 0.6, (0, 0, 0) if g > 128 else (255, 255, 255), 2, center=True)
+        for im in (tile, thr):
+            cv2.rectangle(im, (0, 0), (2 * cell - 1, 2 * cell - 1), (120, 120, 120), 1)
+        p = vcat([titled(tile, name, scale=0.55), titled(thr, "fixed threshold 128", scale=0.55)], gap=4)
+        thr_all = len({int(x >= 128) for x in v.ravel()}) == 1
+        lines = [f"diagonal: {v[0, 0]}+{v[1, 1]} = {d_}", f"anti-diag.: {v[0, 1]}+{v[1, 0]} = {a_}",
+                 f"sign(D - A) = {'+' if d_ > a_ else '-'}  -> bit {int(d_ > a_)}", "threshold: " + ("pattern lost" if thr_all else "pattern kept")]
+        band = np.full((4 * 24 + 6, p.shape[1], 3), 255, np.uint8)
+        for k, ln in enumerate(lines):
+            put(band, ln, (6, 20 + 24 * k), 0.5, RED if k == 3 and thr_all else DARK)
+        panels.append(np.vstack([p, band]))
+    fig = hcat(panels, gap=14)
+    fig = caption(fig, "Bit = 1 when the diagonal pair is brighter than the other pair, so lighting shifts do not flip it. Schematic, synthetic values.")
+    return fig, {"bits": signs}
+
+
+def _legend(width, labels, h=34):
+    band = np.full((h, width, 3), 255, np.uint8)
+    x = 12
+    for name, col in labels:
+        cv2.rectangle(band, (x, 8), (x + 22, 26), col, -1)
+        tw, _ = put(band, name, (x + 30, 22), 0.5)
+        x += 30 + tw + 28
+    return band
+
+
+def fig_error_chart():
+    """Translation error [mm] (median, log axis) of the 3 methods; the values come from results.json / results_robust.json."""
+    import make_results_table as mrt
+    cells = mrt.cells(_load_json("results.json"), _load_json("results_robust.json"))
+    keys = ["距離 2.5 m", "ガウスぼけ σ=3 px（距離 0.75 m）", "直線ブレ 12 px（距離 0.75 m）", "白飛び ゲイン 1.7 倍（距離 0.75 m、ぼけ σ=1.0 px）"]
+    names = ["distance 2.5 m", "Gaussian blur sigma 3 px (0.75 m)", "line blur 12 px (0.75 m)", "overexposure x1.7 (0.75 m)"]
+    vals = {n: cells[k] for n, k in zip(names, keys)}
+    W_, x0, x1, lo, hi = 1000, 40, 760, 0.01, 100.0
+    bh = 22
+    gh = 3 * bh + 2 * 4 + 34
+    top = 8
+    img = np.full((top + gh * 4 + 40, W_, 3), 255, np.uint8)
+
+    def X(v):
+        return int(x0 + (np.log10(v) - np.log10(lo)) / (np.log10(hi) - np.log10(lo)) * (x1 - x0))
+
+    for e in (-2, -1, 0, 1, 2):
+        cv2.line(img, (X(10.0 ** e), top), (X(10.0 ** e), top + gh * 4), (225, 225, 225), 1)
+        put(img, f"{10.0 ** e:g}", (X(10.0 ** e), top + gh * 4 + 18), 0.45, center=True)
+    put(img, "translation error [mm], median, log scale (smaller is better)", (x0, top + gh * 4 + 36), 0.5)
+    for gi, n in enumerate(names):
+        y = top + gi * gh
+        put(img, n, (x0, y + 18), 0.55, DARK, 1)
+        for mi, ((m, col), v) in enumerate(zip(METHODS, vals[n])):
+            yy = y + 28 + mi * (bh + 4)
+            cv2.rectangle(img, (x0, yy), (X(v), yy + bh), col, -1)
+            from make_bg_table import fmt
+            put(img, f"{m}  {fmt(v)} mm", (X(v) + 8, yy + 16), 0.5)
+    fig = vcat([_legend(W_, METHODS), img], gap=0)
+    fig = caption(fig, "Synthetic images, not a real camera. Line blur: separate run (seed 21), not comparable with the other rows.", scale=0.45, h=22)
+    return fig, {"values": {n: list(v) for n, v in vals.items()}}
+
+
+def fig_rate_chart():
+    """Detection rate [%] in 3 conditions; SaddleTag is the re-read column (occluded=True / lens=...), the others are not re-read."""
+    occ, dis = _load_json("results_occlusion.json"), _load_json("results_distortion.json")
+    r = [c for c in occ["interior"] if c["frac"] == 0.2][0]["res"]
+    e = [c for c in occ["edge"] if c["frac"] == 0.1][0]["res"]
+    f = [c for c in dis["conds"] if c["model"] == "fisheye180" and c["band"] == "edge" and c["side"] == 120][0]["res"]
+    groups = [("inner 20% covered", [r["SaddleTag occluded"], r["AprilTag"], r["ArUco"]]),
+              ("edge 10% covered", [e["SaddleTag occluded"], e["AprilTag"], e["ArUco"]]),
+              ("fisheye 180 deg, image edge", [f["SaddleTag+lens"], f["AprilTag"], f["ArUco"]])]
+    vals = {n: [round(100 * x["rate"]) for x in g] for n, g in groups}
+    W_, Hc_, y0, y1, bw = 1000, 400, 40, 330, 84
+    img = np.full((Hc_, W_, 3), 255, np.uint8)
+    for p_ in (0, 25, 50, 75, 100):
+        y = int(y1 - (y1 - y0) * p_ / 100)
+        cv2.line(img, (60, y), (W_ - 20, y), (225, 225, 225), 1)
+        put(img, f"{p_}%", (8, y + 5), 0.45)
+    gw = (W_ - 80) / 3
+    for gi, (n, _) in enumerate(groups):
+        cx = 60 + gw * (gi + 0.5)
+        for mi, ((m, col), v) in enumerate(zip(METHODS, vals[n])):
+            x = int(cx + (mi - 1.5) * (bw + 6))
+            y = int(y1 - (y1 - y0) * v / 100)
+            cv2.rectangle(img, (x, y), (x + bw, y1), col, -1)
+            put(img, f"{v}%", (x + bw // 2, y - 5), 0.55, DARK, 1, center=True)
+            put(img, ("SaddleTag*" if mi == 0 else m), (x + bw // 2, y1 + 18), 0.42, center=True)
+        put(img, n, (cx, y1 + 40), 0.55, DARK, 1, center=True)
+    cv2.line(img, (60, y1), (W_ - 20, y1), DARK, 1)
+    fig = vcat([_legend(W_, [("SaddleTag* (re-read on: occluded=True / lens=...)", C_SADDLE), ("AprilTag 3", C_APRIL), ("ArUco", C_ARUCO)]), img], gap=0)
+    fig = caption(fig, "* Only SaddleTag is given the re-read; AprilTag 3 and ArUco are not. Synthetic images, not a real camera.", scale=0.45, h=22)
+    return fig, {"values": vals}
+
+
 FIGURES = {
     "algo_marker_structure": fig_marker_layout,
     "candidates": fig_candidates,
@@ -1169,6 +1314,10 @@ FIGURES = {
     "failures": fig_failures,
     "defocus": fig_defocus,
     "uneven": fig_uneven,
+    "pose_points": fig_pose_points,
+    "threshold_free": fig_threshold_free,
+    "error_chart": fig_error_chart,
+    "rate_chart": fig_rate_chart,
 }
 
 

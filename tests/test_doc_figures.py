@@ -1,7 +1,10 @@
 import importlib.util
+import json
 from pathlib import Path
 
 import cv2
+
+RESULTS = Path(__file__).resolve().parents[1] / "benchmarks" / "results"
 
 
 def _load():
@@ -13,10 +16,10 @@ def _load():
 
 
 def test_doc_figures(tmp_path):
-    """All 15 figures are drawn (failure, defocus and uneven figures with 2 images per condition) and stay small."""
+    """All 19 figures are drawn (failure, defocus and uneven figures with 2 images per condition) and stay small."""
     mod = _load()
     stats = mod.main(tmp_path, n=2)
-    assert sorted(stats) == sorted(mod.FIGURES) and len(stats) == 15
+    assert sorted(stats) == sorted(mod.FIGURES) and len(stats) == 19
     for name, (path, shape, _) in stats.items():
         img = cv2.imread(str(path))
         assert img is not None and img.shape == shape, name
@@ -35,3 +38,24 @@ def test_doc_figures(tmp_path):
         for count, n, _ in s[key].values():
             assert 0 <= count <= n
     assert len(s["defocus"]) == 8 and len(s["uneven"]) == 8      # 4 conditions x (SaddleTag, ArUco)
+    assert s["pose_points"]["corners"] == 4 and 24 <= s["pose_points"]["saddles"] <= 36
+    assert s["threshold_free"]["bits"] == [1, 1, 1]
+
+
+def test_top_page_charts_match_results(tmp_path):
+    """The charts' value labels are the numbers of the results JSON (the top page table shows the same)."""
+    mod = _load()
+    stats = mod.main(tmp_path, only=["error_chart", "rate_chart"])
+    err = stats["error_chart"][2]["values"]
+    res = json.loads((RESULTS / "results.json").read_text())
+    robust = json.loads((RESULTS / "results_robust.json").read_text())
+    d25 = [c for c in res["distance"] if c["cond"]["dist"] == 2.5][0]["res"]
+    assert err["distance 2.5 m"] == [d25[m]["t_med"] for m in ("SaddleTag", "AprilTag", "ArUco")]
+    m12 = [c for c in robust["motion_px"] if c["cond"]["motion"] == 12][0]["res"]
+    assert err["line blur 12 px (0.75 m)"] == [m12[m]["t_med"] for m in ("SaddleTag", "AprilTag", "ArUco")]
+    occ = json.loads((RESULTS / "results_occlusion.json").read_text())
+    r10 = [c for c in occ["edge"] if c["frac"] == 0.1][0]["res"]
+    rate = stats["rate_chart"][2]["values"]
+    assert rate["edge 10% covered"] == [round(100 * r10[m]["rate"]) for m in ("SaddleTag occluded", "AprilTag", "ArUco")]
+    for path, _, _ in stats.values():
+        assert path.stat().st_size < 200_000

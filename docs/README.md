@@ -24,6 +24,14 @@ AprilTag や ArUco は、外枠の 4 隅から姿勢を求め、白黒のしき�
 - **ぼけたまま合わせ込む**: ぼけたタグは、既知の模様全体をガウスぼけと直線ブレのモデルで画像に合わせ込み、四隅とブレを一緒に求めます。
 - **Python だけで入る**: Python + OpenCV + numpy だけで動き、`pip install saddletag` で入ります。
 
+![同じ傾いたタグで、AprilTag と ArUco が使う外枠の 4 隅（左）と、SaddleTag が使う内部の 24 個のサドル点（右）](img/pose_points.png)
+
+同じ合成画像（実機ではありません）で、姿勢に使う点を比べた図です。左は外枠の 4 隅、右は SaddleTag が使うタグ内部の 24 個のサドル点です。
+
+![2×2 のチェッカー 1 ビットを、通常、明るくした場合、暗くした場合で比べた図。固定のしきい値では模様が消えるが、対角の差の符号は同じ](img/threshold_free.png)
+
+1 ビット分の 2×2 のチェッカーの模式図（合成の値で、実機ではありません）です。明るさを足したり下げたりすると、固定のしきい値では白一色か黒一色になりますが、対角の差の符号は変わりません。
+
 合成画像での比較（[評価](user/evaluation.md) より抜粋。AprilTag 3 は tag36h11、ArUco は OpenCV の DICT_6X6_250）:
 
 | 条件 | 指標 | SaddleTag | AprilTag 3 | ArUco |
@@ -40,6 +48,18 @@ AprilTag や ArUco は、外枠の 4 隅から姿勢を求め、白黒のしき�
 - 並進誤差はタグ 100 mm 角での中央値で、ぼけ・ブレ・白飛びは距離 0.75 m です。条件の詳細と乱数シードによる幅は [評価](user/evaluation.md) にあります。
 - `occluded=True` と `lens=...` の行は、SaddleTag だけ読み直しを有効にした結果です。AprilTag 3 と ArUco には同じ読み直しを掛けていません。
 - 処理時間は Apple M3、単一スレッドでの参考値です。
+
+![並進誤差の比較（距離 2.5 m、ガウスぼけ、直線ブレ、白飛びの 4 条件。対数目盛の横棒）](img/error_chart.png)
+
+上の表の並進誤差を図にしたものです（合成画像で、実機ではありません。値は `benchmarks/results/` の JSON から読んでいます）。3 手法とも同じ画像で測り、SaddleTag の誤差がどの条件でも小さくなっています。
+
+![検出率の比較（内側 20% 遮蔽、辺 10% 遮蔽、魚眼 180° の端。棒グラフ）](img/rate_chart.png)
+
+上の表の検出率を図にしたものです（合成画像で、実機ではありません）。SaddleTag の棒だけは読み直し（`occluded=True`、`lens=...`）を有効にした結果で、AprilTag 3 と ArUco には同じ読み直しを掛けていません。
+
+![難しい条件での検出例（合成画像）](saddletag_hard_cases.png)
+
+難しい条件での検出例です（合成画像で、実機ではありません。詳しくは [評価](user/evaluation.md#難しい条件での検出例)）。
 
 一方で、苦手なこともあります。
 
@@ -85,4 +105,4 @@ AprilTag や ArUco は、外枠の 4 隅から姿勢を求め、白黒のしき�
 | [saddletag_fisheye.png](saddletag_fisheye.png) | 魚眼カメラでの検出例（評価） |
 | [saddletag_samples.png](saddletag_samples.png) | マーカーの例（アルゴリズム） |
 | [saddletag_id0_100mm.svg](saddletag_id0_100mm.svg) | 印刷用 SVG（ID 0、黒枠の外側 100 mm） |
-| [img/](img/) | 文書の説明図 15 枚（アルゴリズム、使い方、はじめに、既知の弱点）。すべて合成画像で、`scripts/make_doc_figures.py` で作り直せる |
+| [img/](img/) | 文書の説明図 19 枚（アルゴリズム、使い方、はじめに、既知の弱点、このページ）。すべて合成画像で、`scripts/make_doc_figures.py` で作り直せる |
