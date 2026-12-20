@@ -588,6 +588,11 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     (4 of 65 added detections in the synthetic test, see docs/user/limitations.md). The templates are
     built on first use.
 
+    A candidate that fails the frame check is still kept (with refine=True) when its word is exact (no
+    corrected bit), at most PART_BAD[0] of the 36 black-ring modules and PART_BAD[1] of the 44 quiet-zone
+    modules are bad, and the pattern/image correlation is at least PART_MIN_SCORE: part of the frame is then
+    hidden by an object or too thin to see (a tag seen at a flat angle), not missing.
+
     lens: a `saddletag.lens.Brown(K, dist)` or `saddletag.lens.Fisheye(K)` for a strongly distorting lens
     (wide angle, fisheye). Each detection and up to lens.MAX_CANDIDATES convex, textured blobs then get a
     second look in a crop that a virtual pinhole camera, looking along the candidate's ray, sees through the
@@ -713,7 +718,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         if white - black < min_contrast:
             continue
         # black border and white quiet zone must both be there (allow ~10 % bad modules)
-        weak = (mod[_RING] < mid).sum() < 32 or (modq[_QRING] > mid).sum() < 40
+        n_ring, n_quiet = int((mod[_RING] < mid).sum()), int((modq[_QRING] > mid).sum())
+        weak = n_ring < 32 or n_quiet < 40
         if weak and not refine:
             continue
         word = _to_word(v > 0)
@@ -742,7 +748,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
             H = H @ _ROTM
         d = Detection()
         d.id = tid
-        d._weak = bool(weak) and resc is None    # frame check failed (kept only for a strong straight blur)
+        d._weak = bool(weak) and resc is None    # frame check failed (kept for a strong straight blur or by the PART_* rule)
         d.hamming = 0 if blurdec else int(_POP[word ^ _ROTS[tid][k]])
         d.obj_modules = _SADDLES[tid]
         d.H = H
@@ -758,6 +764,9 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
             if resc is not None:
                 if bad_ring > _RESCUE_BAD[0] or bad_quiet > _RESCUE_BAD[1] or d.score is None or d.score < MIN_SCORE[1]:
                     continue
+            elif (weak and not blurdec and n_ring >= 36 - PART_BAD[0] and n_quiet >= 44 - PART_BAD[1]
+                  and d.score is not None and d.score >= PART_MIN_SCORE):
+                pass        # part of the frame is hidden or too thin to see: an exact word that fits the image very well
             elif weak and (d.fit is None or d.blur is None or d.blur[1] <= 0.5):
                 continue    # frame check failed: only a strong linear blur (dense fit with a line) explains it
             elif blurdec and d.fit < _BLURDEC_MIN_FIT:
@@ -779,6 +788,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     return _dedupe(out)
 
 
+PART_BAD = (10, 11)    # frame check failed: still accepted with at most this many bad ring (of 36) / quiet-zone (of 44) modules
+PART_MIN_SCORE = 0.90  # ... an exact word and at least this pattern/image correlation
 TILT_MAX = 4           # tilted=True: at most this many thin blobs get a second look per frame
 TILT_ASPECT = 1.8      # ... whose long side is at least this many times the short side
 TILT_SHORT = (4, M * SMALL_BELOW)   # ... and whose short side (work px) lies in this range
