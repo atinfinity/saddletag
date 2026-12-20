@@ -668,6 +668,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
                 approx = approx[::-1]
                 cnt = cnt[::-1]
             quad = _fit_quad(cnt, approx)
+            if quad is not None and not cv2.isContourConvex(quad.reshape(-1, 1, 2)):
+                quad = None                    # refitted edges crossed (a thin line next to the tag)
         else:
             quad = resc[::-1].copy() if area < 0 else resc
         if quad is None:
@@ -907,6 +909,9 @@ def _line_blur(img, length, theta, presmooth=0.5):
     return acc
 
 
+MODEL_MIN_STD = 0.5     # a blur model flatter than this (std over the mask) scores 0
+
+
 class _Model:
     """Rendering of the decoded tag under homography H, cropped to the tag's bounding box and
     optionally decimated by `scale`. The image is modelled as
@@ -989,6 +994,8 @@ class _Model:
     def score(self, sigma, L=None, theta=None):
         v = self._model(sigma, L, theta)
         _, sd = cv2.meanStdDev(v, mask=self.mask)
+        if float(sd[0, 0]) < MODEL_MIN_STD:        # a flat model correlates with anything (division by ~0)
+            return 0.0
         return float((v.ravel() @ self.r0) / (self.rn * float(sd[0, 0]) * np.sqrt(self.n) + 1e-6))
 
     def blur_sigma(self, lo, hi, n=4, known=None):
