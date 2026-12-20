@@ -108,4 +108,21 @@ def test_second_pass_default_arguments_keep_the_small_tag_result():
     assert ref == [(d.id, np.round(d.corners, 6).tolist()) for d in st.detect(img, small_tags="auto")]
     import inspect
     p = inspect.signature(st._second_pass).parameters
-    assert p["grow"].default == 1.6 and p["up"].default is None
+    assert p["grow"].default == 1.6 and p["up"].default is None and p["rect"].default is False
+
+
+def test_second_pass_rect_crops_the_bounding_rectangle(monkeypatch):
+    gray = np.zeros((400, 400), np.uint8)
+    seen = []
+
+    def rec(crop, work_size=None, **kw):
+        seen.append((crop.shape, work_size))
+        return []
+
+    monkeypatch.setattr(st, "detect", rec)
+    blob = [(1.0, (100, 100, 80, 20))]
+    st._second_pass(gray, blob, [], 2.0, 2.0, 2.0, 4, grow=1.1, up=2.0, rect=True)
+    st._second_pass(gray, blob, [], 2.0, 2.0, 2.0, 4, grow=1.1, up=2.0, rect=False)
+    (hw, ws), (sw, ws2) = seen
+    assert hw == (61, 193) and ws == 2 * 193
+    assert sw[0] == sw[1] and sw[1] >= 193 and ws2 == 2 * sw[1]
