@@ -145,3 +145,16 @@ def test_rerun_into_same_folder_keeps_earlier_frames(tmp_path):
     rec.stop_video()
     rec = capture.Recorder(out)
     assert rec.next == 5 and rec.nvideo == 1                    # the next video does not overwrite video_000
+
+
+def test_camera_opens_at_the_calibrated_size(tmp_path, monkeypatch):
+    cal = tmp_path / "calib.json"
+    calib.save_calib(cal, "brown", [[1400, 0, 960], [0, 1400, 540], [0, 0, 1]], [0, 0, 0, 0, 0], (1920, 1080),
+                     0.3, 20)
+    got = []
+    monkeypatch.setattr(capture, "run", lambda source, out, c, size_mm, headless, save, gamma, apriltag,
+                        width, height, fps, raw: got.append((width, height)) or (0, 0, 0))
+    assert capture.main(["--calib", str(cal), "--size-mm", "38"]) == 0
+    assert capture.main(["--calib", str(cal), "--size-mm", "38", "--width", "1280", "--height", "720"]) == 0
+    assert capture.main([]) == 0
+    assert got == [(1920, 1080), (1280, 720), (1280, 720)]

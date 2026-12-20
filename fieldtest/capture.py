@@ -173,8 +173,10 @@ def main(argv=None):
     p.add_argument("--calib", help="calibration file (JSON of fieldtest/calibrate.py) for the distance display / pose")
     p.add_argument("--size-mm", type=float, default=None, help="black border of the tags [mm] (pose needs it)")
     p.add_argument("--raw", action="store_true", help="with --calib: detect in the raw frame (default: undistorted)")
-    p.add_argument("--width", type=int, default=1280)
-    p.add_argument("--height", type=int, default=720)
+    p.add_argument("--width", type=int, default=None,
+                   help="camera frame width (default: the size in --calib, else 1280)")
+    p.add_argument("--height", type=int, default=None,
+                   help="camera frame height (default: the size in --calib, else 720)")
     p.add_argument("--fps", type=float, default=None, help="video fps (default: from the input, 30 for a camera)")
     p.add_argument("--gamma", default="srgb", help="SaddleTag set_gamma: srgb (default), rec709, a number or none")
     p.add_argument("--no-apriltag", action="store_true", help="do not run AprilTag (it needs pupil_apriltags)")
@@ -196,9 +198,12 @@ def main(argv=None):
         calib = common.load_calib(a.calib) if a.calib else None
     except ValueError as e:
         p.error(str(e))
+    size = (calib or {}).get("size") or (1280, 720)          # open the camera at the calibrated size
+    width = a.width if a.width is not None else int(size[0])
+    height = a.height if a.height is not None else int(size[1])
     try:
         n, hit, saved = run(source, out, calib, a.size_mm, a.headless, a.save, gamma, not a.no_apriltag,
-                            a.width, a.height, a.fps, a.raw)
+                            width, height, a.fps, a.raw)
     except (OSError, FileNotFoundError) as e:
         print(e, file=sys.stderr)
         return 1
