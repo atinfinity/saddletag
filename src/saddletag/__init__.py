@@ -544,11 +544,13 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         if f > 1 and abs(f - k) < 1e-6:
             # whole-number factor: pass the scale, not the size, so cv2.resize keeps its fast integer
             # area path even when a side does not divide (2560x1440 / 3 -> 853x480: 1.2 ms, not 18 ms)
+            # and averages exact k x k boxes (a leftover column or row is dropped): map back by k itself
             small = cv2.resize(gray, None, fx=1.0 / k, fy=1.0 / k, interpolation=cv2.INTER_AREA)
+            fx = fy = float(k)
         else:
             small = cv2.resize(gray, (int(round(w / f)), int(round(h / f))),
                                interpolation=cv2.INTER_AREA if f > 1 else cv2.INTER_CUBIC)
-        fx, fy = w / small.shape[1], h / small.shape[0]
+            fx, fy = w / small.shape[1], h / small.shape[0]
     else:
         small, fx, fy = gray, 1.0, 1.0
     blk = max(15, (min(small.shape) // 12) | 1)

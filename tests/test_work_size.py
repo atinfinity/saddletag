@@ -82,3 +82,15 @@ def test_1440p_whole_factor_keeps_the_fast_path(monkeypatch):
     monkeypatch.setattr(cv2, "resize", rec)
     st.detect(np.full((1440, 2560), 128, np.uint8))
     assert calls[0][0] is None and abs(calls[0][1] - 1 / 3) < 1e-12
+
+
+def test_1440p_corners_map_back_by_the_whole_factor():
+    """853 columns x 3 = 2559: the work image covers exact 3x3 boxes and drops the last column, so corners map
+    back by 3, not 2560/853. Without refinement the corners must match those of the same frame cut to 2559
+    columns (an exact 1/3); mapping back by 2560/853 would move them about 1 px at the right edge."""
+    img, sid = _scene(2560, 1440, 1895.0, 0.6, 10, 3, size=0.08, sid=4)
+    img = np.ascontiguousarray(np.roll(img, 700, axis=1))      # the tag towards the right edge
+    a = [d for d in st.detect(img, refine=False) if d.id == sid]
+    b = [d for d in st.detect(np.ascontiguousarray(img[:, :2559]), refine=False) if d.id == sid]
+    assert a and b and a[0].corners[:, 0].mean() > 1800
+    assert np.abs(a[0].corners - b[0].corners).max() < 1e-3
