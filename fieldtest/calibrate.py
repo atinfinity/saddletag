@@ -158,6 +158,8 @@ def _calibrate(objs, pts, size, model):
 
 def load_folder(folder, pattern):
     """フォルダの画像から交点を探す。戻り値は (名前, 交点) のリストと画像の大きさ (w, h)。"""
+    if not Path(folder).is_dir():
+        raise SystemExit(f"フォルダがありません: {folder}")
     files = sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in EXTS)
     if not files:
         raise SystemExit(f"画像がありません: {folder}")

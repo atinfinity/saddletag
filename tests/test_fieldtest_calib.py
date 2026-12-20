@@ -204,17 +204,33 @@ def test_checkerboard_rejects_bad_numbers(tmp_path, args):
     assert not (tmp_path / "b.pdf").exists()
 
 
-def test_fisheye_failure_is_a_clear_message(tmp_path, monkeypatch):
-    # 8 枚とも同じ交点の並びだと cv2.fisheye.calibrate が cv2.error を投げる
+@pytest.mark.parametrize("model, other", [("fisheye", "brown"), ("brown", "fisheye")])
+def test_calibration_failure_is_a_clear_message(tmp_path, monkeypatch, model, other):
+    # OpenCV が失敗するかどうかは版や CPU で変わるので、校正の関数に cv2.error を投げさせる
+    def fail(*args, **kwargs):
+        raise cv2.error("cv2.error: (-215:Assertion failed) fake failure")
+
+    if model == "fisheye":
+        monkeypatch.setattr(cv2.fisheye, "calibrate", fail)
+    else:
+        monkeypatch.setattr(cv2, "calibrateCamera", fail)
     pts = calibrate.board_points(PATTERN, 20)[:, :2] * 5 + 100
     monkeypatch.setattr(calibrate, "load_folder", lambda folder, pattern: ([(f"v{k}.png", pts) for k in range(8)], (W, H)))
     out = tmp_path / "calib.json"
     with pytest.raises(SystemExit) as e:
-        calibrate.main([str(tmp_path), "--square-mm", "20", "--model", "fisheye", "-o", str(out)])
+        calibrate.main([str(tmp_path), "--square-mm", "20", "--model", model, "-o", str(out)])
     msg = e.value.code
     assert isinstance(msg, str)      # 文字列の SystemExit は終了コード 1 で、トレースバックは出ない
-    assert "fisheye の校正に失敗しました" in msg and "--model brown" in msg and "OpenCV:" in msg
+    assert f"{model} の校正に失敗しました" in msg and f"--model {other}" in msg and "OpenCV:" in msg
     assert not out.exists()
+
+
+def test_calibration_failure_exit_code(tmp_path):
+    # 存在しないフォルダなど、main が文字列で SystemExit するときの終了コードを実際のプロセスで確かめる
+    import subprocess  # noqa: PLC0415
+    r = subprocess.run([sys.executable, str(Path(calibrate.__file__)), str(tmp_path / "none"), "--square-mm", "20"],
+                       capture_output=True, text=True)
+    assert r.returncode == 1 and "Traceback" not in r.stderr and "フォルダがありません" in r.stderr
 
 
 def test_calib_roundtrip_and_validation(tmp_path):
