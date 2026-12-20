@@ -83,6 +83,29 @@ def label(lay, t):
     return f"{t['id']}"
 
 
+def text_width(txt, size):
+    """Width [mm] of `txt` at font size `size` [mm]: the wider of the PDF's Helvetica and the PNG's Hershey font."""
+    (w1, _), _ = cv2.getTextSize(txt, cv2.FONT_HERSHEY_SIMPLEX, 1.0, 1)
+    (_, th), _ = cv2.getTextSize("I", cv2.FONT_HERSHEY_SIMPLEX, 1.0, 1)
+    return max(gen.text_width(txt, size), w1 * 0.72 * size / th)    # same scale as render()
+
+
+def note(lay):
+    """Note above the scale bar, shortened until it fits between the page margins (e.g. on a tablet screen)."""
+    s, q = lay["size_mm"], lay["quiet_mm"]
+    room = lay["page_mm"][0] - 2 * lay["margin_mm"]
+    dims = f"black border {s:g} mm, quiet zone {q:g} mm"
+    for txt in (f"fieldtest sheet   {', '.join(NAMES[k] for k in SYSTEMS)}   {dims}   "
+                f"print at 100% (no scaling), then measure the black border",
+                f"fieldtest sheet   {dims}   print at 100% (no scaling), then measure the black border",
+                f"{dims}   print at 100%, then measure the black border",
+                f"{dims}   measure the black border",
+                dims, f"border {s:g} mm, quiet {q:g} mm"):
+        if text_width(txt, LABEL_MM) <= room:
+            return txt
+    return f"{s:g} mm"
+
+
 def ops(lay):
     """Drawing operations in mm, in the format of saddletag.gen.sheet_ops (one page)."""
     s, q = lay["size_mm"], lay["quiet_mm"]
@@ -96,9 +119,7 @@ def ops(lay):
     w, h = lay["page_mm"]
     mg = lay["margin_mm"]
     fy = h - mg - FOOTER_MM
-    note = (f"fieldtest sheet   {', '.join(NAMES[k] for k in SYSTEMS)}   black border {s:g} mm, "
-            f"quiet zone {q:g} mm   print at 100% (no scaling), then measure the black border")
-    out.append(("text", mg, fy + 4.5, LABEL_MM, note, 0.35))
+    out.append(("text", mg, fy + 4.5, LABEL_MM, note(lay), 0.35))
     bx, by = mg, fy + 8.0
     out.append(("line", bx, by, bx + SCALE_MM, by, 0.3, 0.0, 0))
     for k in range(int(SCALE_MM / 10) + 1):

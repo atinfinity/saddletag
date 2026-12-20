@@ -76,3 +76,17 @@ def test_cli_writes_pdf_png_json(tmp_path):
     assert lay["size_mm"] == 30 and len(lay["tags"]) == 6
     png = cv2.imread(str(tmp_path / "sheet.png"), cv2.IMREAD_GRAYSCALE)
     assert png.shape == (round(210 * 3), round(297 * 3))
+
+
+@pytest.mark.parametrize("page_mm,size_mm,margin_mm", [
+    (None, 40, 10),                    # A4 landscape: the whole note
+    ((115.94, 176.55), 38, 3),         # iPad mini (6th gen.) portrait: shortened
+    ((60, 100), 15, 3),                # very narrow: just the dimensions
+])
+def test_note_fits_between_the_margins(page_mm, size_mm, margin_mm):
+    lay = sheet.layout(size_mm=size_mm, per_system=4 if page_mm is None else 1, page_mm=page_mm,
+                       margin_mm=margin_mm, gap_mm=2)
+    note = sheet.note(lay)
+    assert sheet.text_width(note, sheet.LABEL_MM) <= lay["page_mm"][0] - 2 * margin_mm
+    assert f"black border {size_mm:g} mm" in note
+    assert ("fieldtest sheet" in note) == (page_mm is None)
