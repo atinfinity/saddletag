@@ -648,7 +648,7 @@ def verify(data):
             mine = hits(lambda r: r["d"]["hit"])
             if mine == want:
                 _show(True, f"{key} hits equal results_shake ({want.count('1')}/{n})")
-            else:       # results_shake.json is from before #111/#115/#119/#120; the same images with the src of #59 give its hits
+            else:       # results_shake.json was regenerated with the current detect (it matches); a mismatch means the file is older than the src
                 print(f"NOTE {key}: {mine.count('1')}/{n} now, results_shake.json has {want.count('1')}/{n} (older detect)")
         elif c["weak"] == "円盤ぼけ":
             lv, tilt = key.split(" ")[1], int(key.split(" ")[3])
