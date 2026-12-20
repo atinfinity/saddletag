@@ -105,3 +105,7 @@ Temporary Items
 
 # CI をローカルで回すときの仮想環境 (scripts/ci_local.sh)
 .venv-ci-*/
+
+# fieldtest/calibrate.py の既定の出力（カメラごとの校正結果と、撮ったチェッカーボードの画像）
+/calib.json
+/calib_images/
