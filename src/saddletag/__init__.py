@@ -876,8 +876,9 @@ def _second_pass(gray, small, found, fx, fy, f, limit, kc=None, grow=1.6, up=Non
             continue                                  # same blob (e.g. an inner contour)
         half = (0.5 * max(bw, bh) * grow + 4) * max(fx, fy)
         boxes.append((cx, cy, half))
-        hx = (0.5 * bw * grow + 4) * fx if rect else half
-        hy = (0.5 * bh * grow + 4) * fy if rect else half
+        # at least 8.5 px each side, so that a thin blob in a small image is not dropped by the 16 px test below
+        hx = max((0.5 * bw * grow + 4) * fx, 8.5) if rect else half
+        hy = max((0.5 * bh * grow + 4) * fy, 8.5) if rect else half
         x0, y0 = max(int(cx - hx), 0), max(int(cy - hy), 0)
         x1, y1 = min(int(cx + hx) + 1, w), min(int(cy + hy) + 1, h)
         if x1 - x0 < 16 or y1 - y0 < 16:
