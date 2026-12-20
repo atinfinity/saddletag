@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from calibrate import parse_board  # noqa: E402
+from calibrate import parse_board, positive_float, positive_int  # noqa: E402
 
 PT = 72.0 / 25.4      # PDF の 1 mm
 A4 = (210.0, 297.0)
@@ -81,8 +81,8 @@ def board_pdf(pattern, square_mm, scale_mm=100.0):
 def main(argv=None):
     p = argparse.ArgumentParser(description="校正用のチェッカーボード（PDF か PNG）を作る")
     p.add_argument("--board", type=parse_board, default=(9, 6), help="内側の交点の数 横x縦（既定: 9x6）")
-    p.add_argument("--square-mm", type=float, default=25.0, help="1 マスの実寸 mm（既定: 25）")
-    p.add_argument("--dpi", type=int, default=300, help="PNG の解像度（既定: 300）")
+    p.add_argument("--square-mm", type=positive_float, default=25.0, help="1 マスの実寸 mm（既定: 25）")
+    p.add_argument("--dpi", type=positive_int, default=300, help="PNG の解像度（既定: 300）")
     p.add_argument("-o", "--out", default="checkerboard.pdf", help="出力（.pdf か .png、既定: checkerboard.pdf）")
     a = p.parse_args(argv)
     out = Path(a.out)

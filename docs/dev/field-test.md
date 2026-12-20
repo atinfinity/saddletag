@@ -66,7 +66,7 @@ uv run python fieldtest/calibrate.py calib_imgs/ --board 9x6 --square-mm 24.8 -o
 uv run python fieldtest/calibrate.py calib_imgs/ --board 9x6 --square-mm 24.8 --model fisheye -o calib.json
 ```
 
-カメラから直接撮るときは `--camera 0` を付けます。映像にボードの交点が重なって見えているときにスペースで 1 枚撮り、q か Esc で終えると校正します。撮った画像は `--save-dir`（既定 `calib_images`）に保存されるので、あとでフォルダを指定してやり直せます。
+カメラから直接撮るときは `--camera 0` を付けます。映像にボードの交点が重なって見えているときにスペースで 1 枚撮り、q か Esc で終えると校正します。プレビューの交点は縮小した映像で軽く探したもので、スペースを押した瞬間に元の解像度で探し直して詰めます。そこで見つからなければ撮らずに知らせるので、ボードを止めてもう一度押します。撮った画像は `--save-dir`（既定 `calib_images`）に保存されるので、あとでフォルダを指定してやり直せます。
 
 ```sh
 uv run python fieldtest/calibrate.py --camera 0 --save-dir calib_images --square-mm 24.8 -o calib.json
@@ -75,6 +75,7 @@ uv run python fieldtest/calibrate.py --camera 0 --save-dir calib_images --square
 - **モデル**: 普通のカメラ（スマホ、Web カメラ）は `brown`（既定、`cv2.calibrateCamera`）、画角がおよそ 120° を超える魚眼は `fisheye`（`cv2.fisheye.calibrate`）を使います。迷ったら両方試し、再投影誤差の小さい方を使います。
 - **表示**: 使った枚数、再投影誤差（RMS、px）、画像ごとの誤差（大きい順）、`K` と歪み係数が出ます。
 - **目安**: RMS が 0.5 px 以下なら良好、1 px を超えたら撮り直しを考えます。1 枚だけ誤差が飛び抜けている画像は、ブレか取り違えです。`--max-err 1.0` のように付けると、その値を超える画像を外して校正し直します。
+- **失敗したとき**: 画像の組が悪いと（とくに `fisheye` で）校正の計算が失敗し、理由と次に試すこと（傾けた画像や端と隅の画像を足す、`--model brown` を試すなど）を出して終わります（終了コード 1）。
 - 交点は `cv2.findChessboardCornersSB` で探し（見つからなければ `cv2.findChessboardCorners`）、`cv2.cornerSubPix` で詰めます。
 
 校正ファイルは次の形の JSON です。`fieldtest/calib.py` の `load_calib` で読むと、`K` と `dist` が numpy の配列で返ります。
