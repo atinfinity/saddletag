@@ -33,7 +33,7 @@ Only numpy + OpenCV are required. Print with a white quiet zone of at least 1 mo
 """
 
 # release-please rewrites this line together with pyproject.toml and uv.lock (python strategy + release-please-config.json)
-__version__ = "0.1.0"  # x-release-please-version
+__version__ = "0.1.1"  # x-release-please-version
 
 import importlib
 import itertools

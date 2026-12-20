@@ -1,6 +1,6 @@
 [project]
 name = "saddletag"
-version = "0.1.0"
+version = "0.1.1"
 description = "Square fiducial marker whose data bits are saddle points, with a detector"
 readme = "README.md"
 license = "Apache-2.0"

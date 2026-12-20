@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.1](https://github.com/atinfinity/saddletag/compare/v0.1.0...v0.1.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* 校正ツールのプレビューを軽くし、エラーをわかるメッセージにする ([#101](https://github.com/atinfinity/saddletag/issues/101)) ([e62f032](https://github.com/atinfinity/saddletag/commit/e62f032800787066116e18c509659370889385eb))
+
+
+### Documentation
+
+* PyPI 公開済みに合わせてインストールの説明を直す ([#96](https://github.com/atinfinity/saddletag/issues/96)) ([a22782d](https://github.com/atinfinity/saddletag/commit/a22782d069388bb798cbc3fdcacdf954a9257a46))
+* README に対応プラットフォームを書く ([#98](https://github.com/atinfinity/saddletag/issues/98)) ([26abd9a](https://github.com/atinfinity/saddletag/commit/26abd9a3a481a12603fa42c297412823599b2a4a))
+* 著作権者の表示と NOTICE を足す ([#99](https://github.com/atinfinity/saddletag/issues/99)) ([9cc4255](https://github.com/atinfinity/saddletag/commit/9cc42550712495d56d153bc9bf1defd891ecbf83))
+
 ## 0.1.0 (2026-12-19)
 
 
