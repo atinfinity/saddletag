@@ -847,15 +847,22 @@ def _tilt_candidate(cnt, img, min_std, cands):
     tag seen at a flat angle: thin, a convex hull with four corners, a textured middle."""
     if len(cnt) < 4 * M:
         return
-    (_, (rw, rh), _) = cv2.minAreaRect(cnt)
-    s, l = min(rw, rh), max(rw, rh)
-    if not (TILT_SHORT[0] <= s < TILT_SHORT[1] and l >= TILT_ASPECT * s):
-        return
+    # Cheap necessary conditions first, so the convex hull (the costly part of minAreaRect) is only built for
+    # outlines that can still pass. All of them are conditions the checks further down require anyway.
     bx, by, bw, bh = cv2.boundingRect(cnt)
     inner = img[by + bh // 4:by + bh - bh // 4, bx + bw // 4:bx + bw - bw // 4]
     if not inner.size or cv2.meanStdDev(inner)[1][0, 0] <= min_std:
+        return                                   # textured middle is required below
+    # The short side s of the min-area rectangle is at least the minimum width w of the outline. For the convex
+    # hull (area H >= the outline's area A, diameter D <= the bounding box diagonal) w >= H / D >= A / D, so
+    # A / D >= TILT_SHORT[1] cannot give s < TILT_SHORT[1]. (The pixel-centre outline spans bw - 1 by bh - 1.)
+    if abs(cv2.contourArea(cnt)) >= TILT_SHORT[1] * math.hypot(bw - 1, bh - 1):
         return
     hull = cv2.convexHull(cnt)
+    (_, (rw, rh), _) = cv2.minAreaRect(hull)    # same rectangle as for cnt (minAreaRect takes the hull first)
+    s, l = min(rw, rh), max(rw, rh)
+    if not (TILT_SHORT[0] <= s < TILT_SHORT[1] and l >= TILT_ASPECT * s):
+        return
     if len(cv2.approxPolyDP(hull, 0.03 * cv2.arcLength(hull, True), True)) != 4:
         return
     cands.append((cv2.contourArea(hull), (bx, by, bw, bh)))
