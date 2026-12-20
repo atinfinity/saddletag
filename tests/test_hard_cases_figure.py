@@ -17,14 +17,17 @@ def test_hard_cases_figure(tmp_path):
     mod = _load()
     out = tmp_path / "fig.png"
     _, stats = mod.main(out)
-    assert len(stats) == 6
+    assert len(stats) == 7
     for name, v in stats.items():
+        if name == "tilt 75, tilted=True":      # 75 deg from the line of sight: tilted=True 20/20, default 19/20
+            assert v[2] and v[0] >= 18 and v[3] >= 16
+            continue
         assert v[2], f"{name}: first image not detected"
         if name == "2.5 m":
             assert v[0] >= 10 and v[3] >= 18
         else:
             assert v[0] >= 18, f"{name}: {v[0]}/{v[1]}"
-    assert cv2.imread(str(out)).shape == (2 * mod.TILE, 3 * mod.TILE, 3)
+    assert cv2.imread(str(out)).shape == (2 * mod.TILE, 4 * mod.TILE, 3)
 
 
 def test_judge_rejects_shifted_corners():
