@@ -201,7 +201,7 @@ def _narrow(pts):
     return float(min(cv2.minAreaRect(np.asarray(pts, np.float32).reshape(-1, 1, 2))[1]))
 
 
-def relook(gray, dets, lens, work_size=640, **kw):
+def relook(gray, dets, lens, work_size=None, **kw):
     """Second look through `lens` (see the module docstring). `dets` are the normal detections of `gray`;
     `kw` are passed on to `detect` for the crops. A crop keeps only a detection whose centre lies within half the
     candidate's diagonal of the candidate's centre, and only one with `hamming <= MAX_HAMMING`. Returns the merged list: a crop detection replaces a normal one
@@ -212,6 +212,8 @@ def relook(gray, dets, lens, work_size=640, **kw):
     least-squares homography from `obj_modules` to the mapped saddles (an approximation: under a distorting lens
     no homography is exact); `blur`, `score`, `iso` and `fit` refer to the crop."""
     import saddletag as st
+    if work_size is None:
+        work_size = st.auto_work_size(*gray.shape[:2])
     thin = st.M * st.MIN_MODULE_PX
     cands = [(_center(d), _diag(d)) for d in dets if _narrow(d.corners) >= thin]
     blobs = []

@@ -87,7 +87,7 @@ flowchart TB
 
 ### 作業画像
 
-長辺が `work_size`（既定 640）になる倍率 $f = \max(0.5,\ \max(h, w) / \mathrm{work\_size})$ で縮小します（`INTER_AREA`）。画像が `work_size` より小さければ最大 2 倍まで拡大します（`INTER_CUBIC`）。四角形の検出は、この作業画像だけで行います。
+長辺が `work_size` になる倍率 $f = \max(0.5,\ \max(h, w) / \mathrm{work\_size})$ で縮小します（`INTER_AREA`）。画像が `work_size` より小さければ最大 2 倍まで拡大します（`INTER_CUBIC`）。四角形の検出は、この作業画像だけで行います。`work_size=None`（既定）のときは `auto_work_size(h, w)` で決めます。画像の長辺 $L$ を整数 $k = \lceil L / 960 \rceil$ で割った $L / k$ を、640 以上に切り上げた値です（1280×720 は 640、1920×1080 は 960、3840×2160 は 960）。整数で割るのは、`INTER_AREA` の整数倍の縮小（箱平均）が速いからです。
 
 ### 暗い画像のしきい値
 
