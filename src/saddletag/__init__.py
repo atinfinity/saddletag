@@ -290,6 +290,18 @@ SMALL_TAGS = "auto"    # default for detect(small_tags=...): "off", "auto" or "t
 SMALL_COMPACT = 0.45
 SMALL_MAX = 4          # "auto": at most this many regions get a second look per frame
 SMALL_BELOW = 3.5      # a blob counts as small when a tag of that size would have modules below this (work px)
+SMALL_CROSS = 10       # "auto": a small blob needs at least this many black/white changes along 2 rows + 2 columns of its box
+
+SMALL_CROSS_HOLE = 18  # ... a hole (the outline runs the other way round) needs this many: its box edge is always dark
+
+
+def _crossings(binary, bx, by, bw, bh):
+    """Black/white changes of the binary image along the rows and columns at 1/3 and 2/3 of a bounding box."""
+    t = 0
+    for r in (binary[by + bh // 3, bx:bx + bw], binary[by + 2 * bh // 3, bx:bx + bw],
+              binary[by:by + bh, bx + bw // 3], binary[by:by + bh, bx + 2 * bw // 3]):
+        t += int(np.count_nonzero(r[1:] != r[:-1]))
+    return t
 
 
 def _shift(d, x0, y0):
@@ -573,7 +585,9 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     work image (they are re-examined in a crop at 2x finer scale):
       "off"      - never; fastest, for tags that always appear large (roughly > 40 px wide
                    in the work image)
-      "auto"     - at most SMALL_MAX regions per frame (default)
+      "auto"     - at most SMALL_MAX regions per frame (default); only outer outlines of dark
+                   blobs whose pattern changes black/white at least SMALL_CROSS times along
+                   four lines through the box (holes: SMALL_CROSS_HOLE; plain letters are skipped)
       "thorough" - every such region; for scenes with many small tags, slower in clutter
 
     occluded=True also tries to rebuild the frame of a tag that a finger or object cuts into
@@ -655,19 +669,25 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     small = []                                   # (compactness, bounding box) of undecoded small blobs
     tilt = []                                    # (hull area, bounding box) of thin blobs (tilted=True)
     second = small_tags != "off" and f > 0.5
+    strict = small_tags == "auto"                # "auto": a busy pattern is required (holes need more changes)
+    lo, hi = 4 * M, 4 * M * SMALL_BELOW
     for cnt in contours:
         n = len(cnt)
         is_small = False
-        if second and 4 * M <= n < 4 * M * SMALL_BELOW:
+        if second and lo <= n < hi:
             # small blob with a compact, convex outline and a textured interior (a solid patch is not a tag)
-            area = cv2.contourArea(cnt)
+            area = cv2.contourArea(cnt, True)    # signed: negative for the outer outline of a dark blob, positive for a hole
+            need = SMALL_CROSS if area < 0 else SMALL_CROSS_HOLE
+            area = abs(area)
             comp = area / (n / 4.0) ** 2
             if comp > SMALL_COMPACT:
                 bx, by, bw, bh = cv2.boundingRect(cnt)
-                inner = small_img[by + bh // 4:by + bh - bh // 4, bx + bw // 4:bx + bw - bw // 4]
-                if inner.size and float(inner.std()) > min_std and area > 0.85 * cv2.contourArea(cv2.convexHull(cnt)):
-                    small.append((comp, (bx, by, bw, bh)))
-                    is_small = True
+                if area > 0.85 * cv2.contourArea(cv2.convexHull(cnt)):
+                    inner = small_img[by + bh // 4:by + bh - bh // 4, bx + bw // 4:bx + bw - bw // 4]
+                    if (inner.size and cv2.meanStdDev(inner)[1][0, 0] > min_std
+                            and (not strict or _crossings(binary, bx, by, bw, bh) >= need)):
+                        small.append((comp, (bx, by, bw, bh)))
+                        is_small = True
         if n < 4 * M * MIN_MODULE_PX:
             if tilted and n >= 4 * M and not is_small:
                 _tilt_candidate(cnt, small_img, min_std, tilt)
@@ -830,7 +850,7 @@ def _tilt_candidate(cnt, img, min_std, cands):
         return
     bx, by, bw, bh = cv2.boundingRect(cnt)
     inner = img[by + bh // 4:by + bh - bh // 4, bx + bw // 4:bx + bw - bw // 4]
-    if not inner.size or float(inner.std()) <= min_std:
+    if not inner.size or cv2.meanStdDev(inner)[1][0, 0] <= min_std:
         return
     hull = cv2.convexHull(cnt)
     if len(cv2.approxPolyDP(hull, 0.03 * cv2.arcLength(hull, True), True)) != 4:
