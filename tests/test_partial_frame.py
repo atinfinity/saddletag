@@ -7,7 +7,6 @@ import numpy as np
 import pytest
 
 import saddletag as st
-from saddletag import render as rd
 from test_occluded_frame import _image
 
 # mid-gray object over the white quiet zone along one side: the ring of the quiet zone fails, the black frame is intact
@@ -38,7 +37,7 @@ BAD = {4: (0, 6), 17: (2, 5)}
 
 @pytest.mark.parametrize("sid,seed,occ", CASES)
 def test_quiet_zone_limit_is_exact(sid, seed, occ, monkeypatch):
-    img, (bad_ring, bad_quiet) = _image(seed, sid, occ), BAD[sid]
+    img, (_bad_ring, bad_quiet) = _image(seed, sid, occ), BAD[sid]
     monkeypatch.setattr(st, "PART_BAD", (10, bad_quiet))
     assert [d.id for d in st.detect(img)] == [sid]
     monkeypatch.setattr(st, "PART_BAD", (10, bad_quiet - 1))
