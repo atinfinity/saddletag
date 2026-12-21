@@ -1,5 +1,6 @@
 """detect(tilted=True) (#114): a tag seen at 75 degrees, 1.0 m, on the images of benchmarks/eval_uneven.py (the first
-20 of the condition "ideal 1.0 m 75"). Synthetic only; the default must stay as it is."""
+20 of the condition "ideal 1.0 m 75"). Synthetic only. Since #142 the default (tilted=None) adds a limited texture look to a frame with no detection;
+tilted=False is the old default."""
 import pathlib
 import sys
 
@@ -29,7 +30,7 @@ def _ids(ds):
 def test_tilted_finds_at_least_the_default_and_the_floor(images):
     base = tilt = 0
     for sid, img in images:
-        b, t = _ids(st.detect(img)), _ids(st.detect(img, tilted=True))
+        b, t = _ids(st.detect(img, tilted=False)), _ids(st.detect(img, tilted=True))
         assert b <= {sid} and t <= {sid}, "no other ID"
         base += sid in b
         tilt += sid in t
@@ -37,11 +38,63 @@ def test_tilted_finds_at_least_the_default_and_the_floor(images):
     assert tilt >= max(base, MIN_TILTED)
 
 
-def test_default_is_the_same_as_without_the_argument(images):
+def _key(ds):
+    return [(d.id, np.round(d.corners, 6).tolist()) for d in ds]
+
+
+def test_default_is_the_same_as_tilted_none(images):
     for _, img in images[:8]:
-        a = st.detect(img)
+        assert _key(st.detect(img)) == _key(st.detect(img, tilted=None))
+
+
+def test_default_equals_tilted_false_when_something_is_found(images, glare_images):
+    """A frame in which the first pass finds a tag gets no extra look: identical to tilted=False."""
+    n = 0
+    for _, img in images + glare_images:
         b = st.detect(img, tilted=False)
-        assert [(d.id, np.round(d.corners, 6).tolist()) for d in a] == [(d.id, np.round(d.corners, 6).tolist()) for d in b]
+        if b:
+            n += 1
+            assert _key(st.detect(img)) == _key(b)
+    assert n >= 5
+
+
+def test_default_finds_a_steeply_tilted_tag_that_tilted_false_misses(glare_images):
+    """lcd+glare 1.0 m 70: tilted=False finds about 1 of 20, the automatic look about 15 (11 -> 78 % on 100)."""
+    base = auto = 0
+    for sid, img in glare_images:
+        b, a = _ids(st.detect(img, tilted=False)), _ids(st.detect(img))
+        assert a <= {sid}, "no other ID"
+        assert sid in a or sid not in b
+        base += sid in b
+        auto += sid in a
+    assert auto >= max(base + 6, MIN_AUTO)
+
+
+def test_auto_look_runs_only_on_an_empty_frame_with_limits(glare_images, monkeypatch):
+    calls = []
+    real = st._tilt_texture
+    monkeypatch.setattr(st, "_tilt_texture", lambda im, long_max=140: calls.append(long_max) or real(im, long_max))
+    found = next(img for _, img in glare_images if st.detect(img, tilted=False))
+    empty = next(img for _, img in glare_images if not st.detect(img, tilted=False))
+    calls.clear()
+    st.detect(found)
+    assert calls == []
+    st.detect(empty, tilted=False)
+    st.detect(empty, small_tags="off")
+    assert calls == []
+    st.detect(empty)
+    assert calls == [80]
+    seen = []
+    monkeypatch.setattr(st, "_second_pass", lambda g, c, o, fx, fy, f, limit, *a, **k: seen.append(limit) or [])
+    st.detect(empty)
+    assert seen[-1] == st.TILT_AUTO_MAX == 2
+
+
+def test_tilt_texture_long_side_limit():
+    rng = np.random.default_rng(0)
+    img = np.full((300, 400), 128, np.uint8)
+    img[60:100, 100:200] = rng.integers(0, 255, (40, 100))
+    assert st._tilt_texture(img) and st._tilt_texture(img, 80) == []
 
 
 def test_no_detection_without_a_tag():
@@ -53,6 +106,7 @@ def test_no_detection_without_a_tag():
 
 
 # ---- #123: places of dense fine texture get a 2x look (tilted=True only) ----
+MIN_AUTO = 10       # of 20 for the automatic look on the same images (about 15 measured)
 MIN_TEXTURE = 12    # of 20: 15 measured on "lcd+glare 1.0 m 70" (the default finds 1, the outline-only tilted 6)
 
 
@@ -65,7 +119,7 @@ def glare_images():
 def test_texture_candidates_on_a_screen_with_glare(glare_images):
     base = tilt = 0
     for sid, img in glare_images:
-        b, t = _ids(st.detect(img)), _ids(st.detect(img, tilted=True))
+        b, t = _ids(st.detect(img, tilted=False)), _ids(st.detect(img, tilted=True))
         assert b <= {sid} and t <= {sid}, "no other ID"
         base += sid in b
         tilt += sid in t
@@ -75,17 +129,16 @@ def test_texture_candidates_on_a_screen_with_glare(glare_images):
 def test_tilted_keeps_every_default_detection(glare_images):
     """The default path is not touched: whatever it finds, tilted=True finds too (same ID, same corners)."""
     for _, img in glare_images[:10]:
-        base = {d.id: d.corners for d in st.detect(img)}
+        base = {d.id: d.corners for d in st.detect(img, tilted=False)}
         tilt = {d.id: d.corners for d in st.detect(img, tilted=True)}
         for k, c in base.items():
             assert k in tilt and np.allclose(tilt[k], c, atol=0.5)
 
 
-def test_default_does_not_call_tilt_texture(glare_images, monkeypatch):
-    def boom(_):
+def test_tilted_false_does_not_call_tilt_texture(glare_images, monkeypatch):
+    def boom(*a):
         raise AssertionError("_tilt_texture called")
     monkeypatch.setattr(st, "_tilt_texture", boom)
-    st.detect(glare_images[0][1])
     st.detect(glare_images[0][1], tilted=False)
 
 

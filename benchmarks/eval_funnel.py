@@ -459,7 +459,7 @@ def conditions():
         for d in (2.0, 2.5):
             add(f"small {d} m bg{seed}", "背景の中の小さいタグ", f"{d} m 背景 {seed} ({tag})", 60,
                 lambda n, seed=seed, d=d: gen_small(seed, d, n), {}, small)
-    tl = {"tilted": dict(tilted=True), "work1920": dict(work_size=1920)}
+    tl = {"tilted": dict(tilted=True), "work1920": dict(work_size=1920, tilted=False)}
     for photo, dist, tilt in (("ideal", 1.0, 60), ("ideal", 1.0, 70), ("ideal", 1.0, 75), ("ideal", 0.5, 80)):
         add(f"paper {dist} m {tilt}", "高解像度の傾き", f"紙 {dist} m {tilt}°", 100,
             lambda n, a=(photo, dist, tilt): gen_uneven(*a, n), {}, tl)

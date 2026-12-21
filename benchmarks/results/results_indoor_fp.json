@@ -1,6 +1,6 @@
 {
  "env": {
-  "date": "2026-12-20",
+  "date": "2026-12-21",
   "python": "3.12.13",
   "platform": "macOS-26.6.2-arm64-arm-64bit",
   "machine": "arm64",
@@ -102,13 +102,13 @@
   },
   "nofloor": {
    "views": 6130,
-   "detections": 4,
-   "views_with_detection": 4,
+   "detections": 5,
+   "views_with_detection": 5,
    "by_view": {
     "full": {
      "views": 613,
-     "detections": 2,
-     "views_with_detection": 2
+     "detections": 3,
+     "views_with_detection": 3
     },
     "full_dim": {
      "views": 613,
@@ -129,13 +129,13 @@
   },
   "nofloor_occluded": {
    "views": 6130,
-   "detections": 4,
-   "views_with_detection": 4,
+   "detections": 5,
+   "views_with_detection": 5,
    "by_view": {
     "full": {
      "views": 613,
-     "detections": 2,
-     "views_with_detection": 2
+     "detections": 3,
+     "views_with_detection": 3
     },
     "full_dim": {
      "views": 613,
@@ -157,23 +157,23 @@
  },
  "distribution": {
   "nofloor": {
-   "candidates": 4,
-   "images": 4,
+   "candidates": 5,
+   "images": 5,
    "score": {
-    "n": 4,
+    "n": 5,
     "min": 0.5232648300404281,
-    "p10": 0.5276827317869226,
-    "median": 0.5712168320042273,
-    "p90": 0.6523354943030247,
-    "max": 0.672861065513016
+    "p10": 0.5291553657024207,
+    "median": 0.604442494813045,
+    "p90": 0.7095419123971771,
+    "max": 0.7339958103199512
    },
    "inner": {
-    "n": 4,
+    "n": 5,
     "min": 0.03717762604355812,
-    "p10": 0.04981487952172756,
-    "median": 0.15526851266622543,
-    "p90": 0.23999382853507994,
-    "max": 0.2437475174665451
+    "p10": 0.05402729734778404,
+    "median": 0.23123522102832794,
+    "p90": 0.30801926255226136,
+    "max": 0.3508670926094055
    },
    "score_hist": [
     0,
@@ -193,7 +193,7 @@
     0,
     2,
     2,
-    0,
+    1,
     0,
     0
    ],
@@ -211,7 +211,7 @@
     2,
     0,
     2,
-    0,
+    1,
     0,
     0,
     0,
@@ -250,27 +250,27 @@
    "by_hamming": {
     "0": 0,
     "1": 0,
-    "2": 4
+    "2": 5
    }
   },
   "nofloor_occluded": {
-   "candidates": 4,
-   "images": 4,
+   "candidates": 5,
+   "images": 5,
    "score": {
-    "n": 4,
+    "n": 5,
     "min": 0.5232648300404281,
-    "p10": 0.5276827317869226,
-    "median": 0.5712168320042273,
-    "p90": 0.6523354943030247,
-    "max": 0.672861065513016
+    "p10": 0.5291553657024207,
+    "median": 0.604442494813045,
+    "p90": 0.7095419123971771,
+    "max": 0.7339958103199512
    },
    "inner": {
-    "n": 4,
+    "n": 5,
     "min": 0.03717762604355812,
-    "p10": 0.04981487952172756,
-    "median": 0.15526851266622543,
-    "p90": 0.23999382853507994,
-    "max": 0.2437475174665451
+    "p10": 0.05402729734778404,
+    "median": 0.23123522102832794,
+    "p90": 0.30801926255226136,
+    "max": 0.3508670926094055
    },
    "score_hist": [
     0,
@@ -290,7 +290,7 @@
     0,
     2,
     2,
-    0,
+    1,
     0,
     0
    ],
@@ -308,7 +308,7 @@
     2,
     0,
     2,
-    0,
+    1,
     0,
     0,
     0,
@@ -347,7 +347,7 @@
    "by_hamming": {
     "0": 0,
     "1": 0,
-    "2": 4
+    "2": 5
    }
   }
  },
@@ -409,6 +409,36 @@
    "fit": null,
    "blur": null,
    "side_px": 63.5,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor",
+   "image": "0337_Part_of_keyboard.jpg",
+   "i": 337,
+   "view": "full",
+   "id": 23,
+   "hamming": 2,
+   "score": 0.7339958103199512,
+   "inner": 0.3508670926094055,
+   "fit": null,
+   "blur": null,
+   "side_px": 22.6,
+   "passes_score": false,
+   "passes_inner": false
+  },
+  {
+   "config": "nofloor_occluded",
+   "image": "0337_Part_of_keyboard.jpg",
+   "i": 337,
+   "view": "full",
+   "id": 23,
+   "hamming": 2,
+   "score": 0.7339958103199512,
+   "inner": 0.3508670926094055,
+   "fit": null,
+   "blur": null,
+   "side_px": 22.6,
    "passes_score": false,
    "passes_inner": false
   },
