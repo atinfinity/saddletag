@@ -7,16 +7,25 @@ import saddletag as st
 from test_strong_motion_blur import K, _blurred
 
 
-def test_24px_blur_is_found_by_second_look(monkeypatch):
+def test_24px_blur_is_found_only_with_strong_blur(monkeypatch):
     img, t = _blurred(7, 20, 40, 5, 90, L=24.0, seed=0)
-    monkeypatch.setattr(st, "_strong_motion", lambda *a, **k: [])
-    assert st.detect(img) == []                      # 1 回目の四隅の段では取れない
-    monkeypatch.undo()
-    dets = st.detect(img)
+    assert st.detect(img) == []                      # 既定では取らない（1 回目の四隅の段では取れない）
+    dets = st.detect(img, strong_blur=True)
     assert [d.id for d in dets] == [7]
     assert dets[0].fit >= st._BLURDEC_MIN_FIT and dets[0].blur[1] > 0.5
     _, tt = dets[0].pose(K, None, 0.1)
     assert np.linalg.norm(tt.ravel() - t) < 0.02
+
+
+def test_default_never_calls_the_second_look(monkeypatch):
+    called = []
+    monkeypatch.setattr(st, "_strong_motion", lambda *a, **k: called.append(1) or [])
+    st.detect(np.full((240, 320), 128, np.uint8))
+    img, _ = _blurred(7, 20, 40, 5, 90, L=24.0, seed=0)
+    st.detect(img)
+    assert not called
+    st.detect(np.full((240, 320), 128, np.uint8), strong_blur=True)
+    assert called                                    # 指定すると、何もないフレームで 1 回走る
 
 
 def test_not_run_when_something_was_found(monkeypatch):
@@ -26,16 +35,23 @@ def test_not_run_when_something_was_found(monkeypatch):
         raise AssertionError("second look must not run")
 
     monkeypatch.setattr(st, "_strong_motion", boom)
-    assert [d.id for d in st.detect(img)] == [5]
+    assert [d.id for d in st.detect(img, strong_blur=True)] == [5]
 
 
 def test_not_run_without_refine(monkeypatch):
     called = []
     monkeypatch.setattr(st, "_strong_motion", lambda *a, **k: called.append(1) or [])
-    st.detect(np.full((240, 320), 128, np.uint8), refine=False)
+    st.detect(np.full((240, 320), 128, np.uint8), refine=False, strong_blur=True)
     assert not called
-    st.detect(np.full((240, 320), 128, np.uint8))
-    assert called                                    # 何もないフレームでは 1 回走る
+
+
+def test_tracker_passes_strong_blur_on(monkeypatch):
+    seen = []
+    real = st.detect
+    monkeypatch.setattr(st, "detect", lambda g, *a, **k: seen.append(k.get("strong_blur")) or real(g, *a, **k))
+    st.Tracker(strong_blur=True).update(np.full((240, 320), 128, np.uint8))
+    st.Tracker().update(np.full((240, 320), 128, np.uint8))
+    assert seen[0] is True and seen[1] is False
 
 
 class _D:

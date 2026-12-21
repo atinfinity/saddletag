@@ -745,7 +745,7 @@ def auto_work_size(h, w):
     return max(float(WORK_MIN), L / math.ceil(L / WORK_MAX))
 
 
-def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None, _quads=None):
+def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None, strong_blur=False, _quads=None):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
 
     small_tags controls the second look at small quad-like blobs that did not decode in the
@@ -770,12 +770,13 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     (4 of 65 added detections in the synthetic test, see docs/user/limitations.md). The templates are
     built on first use.
 
-    With refine=True, a frame in which nothing at all was found gets one more look for strong straight blur
-    (about 2 modules long or more): the dark side of the binary image is thickened once (3x3), which closes the
+    strong_blur=True (needs refine=True): a frame in which nothing at all was found gets one more look for strong
+    straight blur (about 2 modules long or more): the dark side of the binary image is thickened once (3x3), which closes the
     cuts that the blur makes in the thin side of the black frame, and each new outline with a convex hull of four
     corners and straight sides becomes a quad for the normal decoding. Such a read must correlate at least
     _BLURDEC_MIN_FIT in the dense fit and fit a straight blur (d.blur[1] > 0.5). Frames without any tag pay for
-    it (thickening, outlines, a few candidates; see docs/user/limitations.md); frames with a detection do not.
+    it (thickening, outlines, a few candidates; about +30 to 45 % per frame, see docs/user/limitations.md);
+    frames with a detection do not. Off by default: results and speed are then those of the plain call.
 
     A candidate that fails the frame check is still kept (with refine=True) when its word is exact (no
     corrected bit), at most PART_BAD[0] of the 36 black-ring modules and PART_BAD[1] of the 44 quiet-zone
@@ -987,11 +988,11 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     elif tilted is None and not out and _k is None and small_tags != "off":
         out += _second_pass(gray, _tilt_texture(small_img, TILT_AUTO_LONG), out, fx, fy, f, TILT_AUTO_MAX, kc,
                              grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2)
-    if refine and not out and _quads is None and _k is None: out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy)
+    if strong_blur and refine and not out and _quads is None and _k is None: out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy)
     if lens is not None:
         from .lens import relook
         out = relook(gray, _dedupe(out), lens, work_size=work_size, refine=refine, small_tags=small_tags,
-                     occluded=occluded)
+                     occluded=occluded, strong_blur=strong_blur)
     return _dedupe(out)
 
 
@@ -1797,6 +1798,9 @@ class Tracker:
     picked up too, but that is not guaranteed). A tag that was tracked and lost is looked for
     again with full-frame detections 1, 2, 4, ... frames apart (at most 32 apart, for as long as
     it stays lost), so it is picked up again after at most min(frames it was gone, 32) - 1 frames.
+    With `strong_blur=True`, `detect(..., strong_blur=True)` is used for the full-frame detections and for the
+    second look in the crop (see `detect`).
+
     With `occluded=True`, a tracked tag that is not found in its region is looked for once more in
     the same crop with `detect(..., occluded=True)` before falling back to a full-frame detection
     (if the rescue succeeds, a finger over the frame no longer costs the track; if it fails, the tag is
@@ -1810,8 +1814,9 @@ class Tracker:
     video, not always: it can replace a correct first solution with a wrong one."""
 
     def __init__(self, work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=False,
-                 K=None, dist=None, size=None):
+                 K=None, dist=None, size=None, strong_blur=False):
         self.occluded = occluded
+        self.strong_blur = strong_blur
         self.K, self.dist, self.size = K, dist, size
         self._mem, self._pose = {}, {}        # id -> (prev solutions, vote history); id(detection) -> (rvec, tvec)
         self.work_size, self.margin, self.redetect_every = work_size, margin, redetect_every
@@ -1833,8 +1838,9 @@ class Tracker:
         crop, ws = gray[y0:y1, x0:x1], max(x1 - x0, y1 - y0) / f
         ds = [d for d in detect(crop, work_size=ws, small_tags="off", tilted=False)
               if d.id == prev.id]   # the crop is already scaled to the tag: no second look needed
-        if not ds and self.occluded:
-            ds = [d for d in detect(crop, work_size=ws, small_tags="off", occluded=True, tilted=False) if d.id == prev.id]
+        if not ds and (self.occluded or self.strong_blur):
+            ds = [d for d in detect(crop, work_size=ws, small_tags="off", occluded=self.occluded, tilted=False,
+                                    strong_blur=self.strong_blur) if d.id == prev.id]
         if not ds:
             return None
         return _shift(ds[0], x0, y0)
@@ -1852,7 +1858,7 @@ class Tracker:
                 out.append(d)
         if full:
             self.full_frames += 1
-            out = detect(gray, self.work_size, small_tags=self.small_tags)
+            out = detect(gray, self.work_size, small_tags=self.small_tags, strong_blur=self.strong_blur)
             if not self.redetect_every:
                 seen = {d.id for d in out}
                 gone = {p.id for p in self.tracks} - seen
