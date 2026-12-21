@@ -90,15 +90,14 @@ def test_default_never_calls_the_rescue(monkeypatch):
         assert st.detect(_image(4, 1, occ)) == []
 
 
-def test_three_sided_candidates_are_capped():
-    # a zig-zag outline made of many equal straight runs offers many (A, B, C) triples
-    pts = []
-    for k in range(30):
-        x = 40 * k
-        pts += [(x, 0), (x, 60), (x + 20, 60), (x + 20, 0)]
-    cnt = np.array(pts, np.int32).reshape(-1, 1, 2)
-    out = st._rescue_u_quads(cnt)
-    assert len(out) <= 3 * st._RESCUE_U_MAX
+def test_three_sided_candidates_are_capped(monkeypatch):
+    # a 40 px square outline: every side can be the base run B, and each gives a candidate
+    cnt = np.array([[0, 0], [40, 0], [40, 40], [0, 40]], np.int32).reshape(-1, 1, 2)
+    full = st._rescue_u_quads(cnt)
+    assert 3 <= len(full) <= 3 * st._RESCUE_U_MAX
+    monkeypatch.setattr(st, "_RESCUE_U_MAX", 2)
+    capped = st._rescue_u_quads(cnt)
+    assert len(capped) == 2 < len(full)
 
 
 def test_tag_free_image_gives_nothing_when_occluded():

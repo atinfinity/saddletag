@@ -633,8 +633,10 @@ def _rescue_u_quads(cnt):
         if L[e] >= _RESCUE_U_DMIN and turn[e] * sg > 0 and ang[e]: ds.append(_rescue_line(poly[e], poly[(e + 1) % m]))
         e = (a - 1) % m                                       # run before A
         if L[e] >= _RESCUE_U_DMIN and turn[a] * sg > 0 and ang[a]: ds.append(_rescue_line(poly[e], poly[a]))
+        seen = []
         for lD in ds:
-            if lD is None: continue
+            if lD is None or any(abs(lD[0] * k[1] - lD[1] * k[0]) < 1e-6 and abs((lD[2] - k[2]) * k[1] - (lD[3] - k[3]) * k[0]) < 1e-6 for k in seen): continue
+            seen.append(lD)
             pts = [_isect(lD, lA), _isect(lA, lB), _isect(lB, lC), _isect(lC, lD)]
             if not _rescue_quad_ok(pts) or cv2.contourArea(np.float32(pts)) < 0.5 * (M * MIN_MODULE_PX) ** 2: continue   # too small: detect() drops it anyway
             q = _rescue_refit(c, pts)
