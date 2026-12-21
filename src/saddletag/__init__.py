@@ -586,13 +586,16 @@ def _rescue_quad_ok(pts):
 
 def _rescue_refit(c, pts):
     """Refit each side to the outline points near it (a side with too few points is kept)."""
+    P = np.float32(pts); D = np.roll(P, -1, 0) - P; Ls = np.hypot(D[:, 0], D[:, 1]); U = D / Ls[:, None]
+    r = c[None] - P[:, None]                                          # (4, n, 2)
+    s_ = r[..., 0] * U[:, None, 0] + r[..., 1] * U[:, None, 1]
+    dist = np.abs(r[..., 0] * U[:, None, 1] - r[..., 1] * U[:, None, 0])
+    sel_all = (dist < _RESCUE_TOL) & (s_ > 0.1 * Ls[:, None]) & (s_ < 0.9 * Ls[:, None])
+    cnts = sel_all.sum(1)
     fl = []
     for a in range(4):
-        p0 = np.float32(pts[a]); d = np.float32(pts[(a + 1) % 4]) - p0; L = float(np.hypot(*d)); u = d / L
-        r = c - p0; s = r @ u; dist = np.abs(r[:, 0] * u[1] - r[:, 1] * u[0])
-        sel = (dist < _RESCUE_TOL) & (s > 0.1 * L) & (s < 0.9 * L)
-        if sel.sum() >= max(6, 0.25 * L): fl.append(tuple(cv2.fitLine(c[sel], cv2.DIST_L2, 0, 0.01, 0.01).ravel()))
-        else: fl.append((u[0], u[1], p0[0], p0[1]))
+        if cnts[a] >= max(6, 0.25 * Ls[a]): fl.append(tuple(cv2.fitLine(c[sel_all[a]], cv2.DIST_L2, 0, 0.01, 0.01).ravel()))
+        else: fl.append((U[a, 0], U[a, 1], P[a, 0], P[a, 1]))
     q = [_isect(fl[a - 1], fl[a]) for a in range(4)]
     return q if _rescue_quad_ok(q) else None
 
@@ -600,34 +603,40 @@ def _rescue_refit(c, pts):
 def _rescue_u_quads(cnt):
     """Candidate quads from three consecutive straight runs (A, B, C) of the outline: two corners stay visible,
     the 4th line is the line through the far ends of A and C, the run after C, or the run before A."""
+    if min(cv2.boundingRect(cnt)[2:]) < _RESCUE_BB_MIN: return []
     poly = cv2.approxPolyDP(cnt, _RESCUE_U_EPS, True).reshape(-1, 2).astype(np.float64)
     m = len(poly)
     if m < 4: return []
     v = np.roll(poly, -1, 0) - poly; L = np.hypot(v[:, 0], v[:, 1])
     vp = np.roll(v, 1, 0); Lp = np.roll(L, 1)                                                # run before vertex i
     turn = vp[:, 0] * v[:, 1] - vp[:, 1] * v[:, 0]                                           # at vertex i
-    ang = np.degrees(np.arccos(np.clip(-(vp * v).sum(1) / np.maximum(Lp * L, 1e-9), -1, 1)))
-    c = cnt.reshape(-1, 2).astype(np.float32)
+    cosa = -(vp * v).sum(1) / np.maximum(Lp * L, 1e-9)         # cos of the interior angle at vertex i
     lo, hi = _RESCUE_U_SIDE; a0, a1 = _RESCUE_U_ANG
+    c1, c0 = math.cos(math.radians(a1)), math.cos(math.radians(a0))
+    ang = (cosa > c1) & (cosa < c0)                            # turn between a0 and a1 degrees
+    Lm, Ln = np.roll(L, 1), np.roll(L, -1)                    # runs A (before) and C (after) of each run B
+    turn_n, ang_n = np.roll(turn, -1), np.roll(ang, -1)       # turn / angle ok at the far end of B
+    ok = ((L >= _RESCUE_SEG_MIN) & (Lm >= lo * L) & (Lm <= hi * L) & (Ln >= lo * L) & (Ln <= hi * L)
+          & (turn * turn_n > 0) & ang & ang_n)
+    js = np.flatnonzero(ok)
+    if len(js) == 0: return []
+    c = cnt.reshape(-1, 2).astype(np.float32)
     out = []
-    for j in sorted(range(m), key=lambda i: -L[i])[:4 * _RESCUE_U_MAX]:
-        if len(out) >= 3 * _RESCUE_U_MAX or L[j] < _RESCUE_SEG_MIN: break
+    for j in js[np.argsort(-L[js])][:_RESCUE_U_MAX].tolist():
         a, b = (j - 1) % m, (j + 1) % m                       # runs A = a, B = j, C = b
-        if not (lo * L[j] <= L[a] <= hi * L[j] and lo * L[j] <= L[b] <= hi * L[j]): continue
-        if turn[j] * turn[b] <= 0 or not (a0 < ang[j] < a1 and a0 < ang[b] < a1): continue
         sg = 1 if turn[j] > 0 else -1
         pa, p1, p2, pc = poly[a], poly[j], poly[b], poly[(b + 1) % m]
         lA, lB, lC = _rescue_line(pa, p1), _rescue_line(p1, p2), _rescue_line(p2, pc)
         if lA is None or lB is None or lC is None: continue
         ds = [_rescue_line(pc, pa)]
         e = (b + 1) % m                                       # run after C
-        if L[e] >= _RESCUE_U_DMIN and turn[e] * sg > 0 and a0 < ang[e] < a1: ds.append(_rescue_line(poly[e], poly[(e + 1) % m]))
+        if L[e] >= _RESCUE_U_DMIN and turn[e] * sg > 0 and ang[e]: ds.append(_rescue_line(poly[e], poly[(e + 1) % m]))
         e = (a - 1) % m                                       # run before A
-        if L[e] >= _RESCUE_U_DMIN and turn[a] * sg > 0 and a0 < ang[a] < a1: ds.append(_rescue_line(poly[e], poly[a]))
+        if L[e] >= _RESCUE_U_DMIN and turn[a] * sg > 0 and ang[a]: ds.append(_rescue_line(poly[e], poly[a]))
         for lD in ds:
             if lD is None: continue
             pts = [_isect(lD, lA), _isect(lA, lB), _isect(lB, lC), _isect(lC, lD)]
-            if not _rescue_quad_ok(pts): continue
+            if not _rescue_quad_ok(pts) or cv2.contourArea(np.float32(pts)) < 0.5 * (M * MIN_MODULE_PX) ** 2: continue   # too small: detect() drops it anyway
             q = _rescue_refit(c, pts)
             if q is not None: out.append(np.float32(q))
     return out
