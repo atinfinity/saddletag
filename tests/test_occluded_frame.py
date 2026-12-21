@@ -104,3 +104,33 @@ def test_tag_free_image_gives_nothing_when_occluded():
     rng = np.random.default_rng(3)
     bg = rd.background(W, H, rng)
     assert st.detect(bg, occluded=True) == []
+
+
+def test_gate_passes_a_patterned_outline_and_drops_smooth_ones():
+    # a tag-like blob: black frame with a checker pattern inside; the box lines cross it many times
+    binary = np.zeros((120, 120), np.uint8)
+    binary[20:80, 20:80] = 255
+    for i in range(24, 76, 8):
+        binary[i:i + 4, 24:76] = 0
+        binary[24:76, i:i + 4] = 255 - binary[24:76, i:i + 4]
+    cnt = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0][0]
+    assert st._rescue_gate(binary, cnt)
+    # a smooth filled blob and a thin bar cross the box lines at most twice each
+    for rect in ((20, 20, 80, 80), (10, 50, 110, 56)):
+        smooth = np.zeros((120, 120), np.uint8)
+        cv2.rectangle(smooth, rect[:2], rect[2:], 255, -1)
+        c = cv2.findContours(smooth, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0][0]
+        assert not st._rescue_gate(smooth, c)
+
+
+def test_gate_stops_the_rescue_for_a_smooth_outline(monkeypatch):
+    calls = []
+    real = st._rescue_pick
+    monkeypatch.setattr(st, "_rescue_pick", lambda *a: calls.append(1) or real(*a))
+    img = np.full((240, 320), 200, np.uint8)
+    cv2.fillPoly(img, [np.array([[60, 60], [220, 60], [220, 100], [100, 100], [100, 180], [60, 180]])], 20)  # smooth L-shape
+    st.detect(img, occluded=True)
+    assert calls == []
+    monkeypatch.setattr(st, "_RESCUE_GATE_CROSS", 0)
+    st.detect(img, occluded=True)
+    assert calls

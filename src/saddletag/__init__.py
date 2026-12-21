@@ -480,6 +480,7 @@ _RESCUE_U_EPS = 1.5       # polygon tolerance (work px), fixed so that a long me
 _RESCUE_U_SIDE = (0.35, 2.5)   # side run length / base run length
 _RESCUE_U_ANG = (40.0, 140.0)  # turn at both visible corners
 _RESCUE_U_DMIN = 6.0      # shortest run (work px) that gives the direction of the 4th line
+_RESCUE_GATE_CROSS = 16   # fewest black/white changes along the 4 lines through the outline's box (#148; 0.8 x the lowest of 440 rescued outlines)
 _RESCUE_U_MAX = 4         # base runs tried per outline (longest first); at most 3 candidates each
 
 
@@ -681,6 +682,13 @@ def _rescue_u_quads(cnt):
     return out
 
 
+def _rescue_gate(binary, cnt):
+    """Cheap test before _rescue_pick: a frame with a tag inside has a busy pattern along the lines through its
+    box; smooth blobs (hands, edges, shadows) do not. Never true for something the rescue would have accepted
+    in the golden set (lowest rescued outline: 21 changes, limit 16)."""
+    return _crossings(binary, *cv2.boundingRect(cnt)) >= _RESCUE_GATE_CROSS
+
+
 def _rescue_pick(cnt, gray, fx, fy, min_contrast):
     """occluded=True: the first candidate quad (the classic one, then the three-sided ones) whose sampled bits pass
     the rescue rule. Falls back to the classic quad (or None) when none does, so the caller rejects it as before."""
@@ -843,7 +851,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         approx = cv2.approxPolyDP(cnt, 0.03 * len(cnt), True)
         resc = None
         if len(approx) != 4 or not cv2.isContourConvex(approx):
-            resc = _rescue_pick(cnt, gray, fx, fy, min_contrast) if (occluded and refine and n >= _RESCUE_MIN_N) else None
+            resc = (_rescue_pick(cnt, gray, fx, fy, min_contrast)
+                    if (occluded and refine and n >= _RESCUE_MIN_N and _rescue_gate(binary, cnt)) else None)
             if resc is None:
                 if tilted and n >= 4 * M and not is_small:
                     _tilt_candidate(cnt, small_img, min_std, tilt)
