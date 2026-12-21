@@ -64,3 +64,38 @@ def test_detect_strong_disc_defocus(tid):
 
 def test_detect_no_tag_stays_empty():
     assert st.detect(np.full((300, 300), 128, np.uint8)) == []
+
+
+def _count_calls(monkeypatch):
+    calls = []
+    orig = st._diskdec
+    monkeypatch.setattr(st, "_diskdec", lambda *a, **k: (calls.append(1), orig(*a, **k))[1])
+    return calls
+
+
+def test_detect_takes_diskdec_path(monkeypatch):
+    calls = _count_calls(monkeypatch)
+    [d] = st.detect(_image(24, 1.0))
+    assert calls and d.hamming == 0 and d.score >= st._DISKDEC_MIN_SCORE
+    [ref] = st.detect(_image(24, 0.0))            # the same tag, sharp: same corners in the same order (rotation k right)
+    assert np.abs(d.corners - ref.corners).max() < 4.0
+
+
+def test_low_score_is_dropped(monkeypatch):
+    monkeypatch.setattr(st, "_DISKDEC_MIN_SCORE", 1.1)
+    assert st.detect(_image(24, 1.0)) == []
+
+
+def test_refine_false_does_not_reassign(monkeypatch):
+    calls = _count_calls(monkeypatch)
+    assert st.detect(_image(24, 1.0), refine=False) == []
+    assert not calls
+
+
+def test_weak_frame_does_not_reassign(monkeypatch):
+    calls = _count_calls(monkeypatch)
+    img = _image(24, 1.0)
+    img[:, :] = np.where(img > 120, 90, img)         # no white quiet zone: the frame check fails
+    st.detect(img)
+    assert not calls
+

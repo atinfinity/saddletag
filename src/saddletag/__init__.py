@@ -231,7 +231,9 @@ _CRIT = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 0.01)
 class Detection:
     """`hamming` = bits of the 16 that differ from the dictionary word: <= MAX_CORR, or 3-4 when erased (covered) blocks were filled in.
     A detection read by the straight-blur templates (strong blur, frame check failed, no dictionary word) is also reported
-    as `hamming` 0, and so gets the looser `MIN_SCORE[0]`; its ID was chosen by correlation, not by bit distance."""
+    as `hamming` 0, and so gets the looser `MIN_SCORE[0]`; its ID was chosen by correlation, not by bit distance.
+    The same holds for one read by the disc/Gaussian templates (`_diskdec`; frame check passed, strong disc defocus, #145),
+    which must also reach `_DISKDEC_MIN_SCORE`."""
     __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak")
 
     def pose(self, K, dist, size):
@@ -453,15 +455,21 @@ def _kcheck_tables():
     return tb
 
 
-def _kernel_check(modq, tid):
-    """True when ID `tid` correlates with the sampled modules (`modq`, 12 x 12) at least _KCHECK_MARGIN better than every
-    other ID, over all blur kernels and rotations."""
+def _kcheck_corr(modq):
+    """Per word (128), the best correlation of the sampled modules (`modq`, 12 x 12) over all blur kernels above."""
     tb = _kcheck_tables()
     o = modq[2:-2, 2:-2].ravel().astype(np.float32)
     o = o - o.mean()
     o /= (np.linalg.norm(o) + 1e-9)
-    c = (tb["T"] @ o).max(0)
-    own = tb["ids"] == tid
+    return (tb["T"] @ o).max(0)
+
+
+def _kernel_check(modq, tid, c=None):
+    """True when ID `tid` correlates with the sampled modules (`modq`, 12 x 12) at least _KCHECK_MARGIN better than every
+    other ID, over all blur kernels and rotations. `c` = _kcheck_corr(modq) when already computed."""
+    if c is None:
+        c = _kcheck_corr(modq)
+    own = _kcheck_tables()["ids"] == tid
     return float(c[own].max()) - float(c[~own].max()) >= _KCHECK_MARGIN
 
 
@@ -472,14 +480,13 @@ _DISKDEC_MARGIN = 0.08     # ... and it beats the best other ID by this much
 _DISKDEC_MIN_SCORE = 0.95  # the dense fit afterwards (d.score) must correlate at least this well
 
 
-def _diskdec(modq):
+def _diskdec(modq, c=None):
     """Decode a candidate from its sampled modules (`modq`, 12 x 12) as the best of the _kcheck_tables templates.
-    Returns (id, rotation), or (-1, 0) when the best correlation or its margin over the other IDs is too small."""
+    Returns (id, rotation), or (-1, 0) when the best correlation or its margin over the other IDs is too small.
+    `c` = _kcheck_corr(modq) when already computed."""
     tb = _kcheck_tables()
-    o = modq[2:-2, 2:-2].ravel().astype(np.float32)
-    o = o - o.mean()
-    o /= (np.linalg.norm(o) + 1e-9)
-    c = (tb["T"] @ o).max(0)
+    if c is None:
+        c = _kcheck_corr(modq)
     j = int(c.argmax())
     tid = int(tb["ids"][j])
     if float(c[j]) < _DISKDEC_MIN_CORR or float(c[j]) - float(c[tb["ids"] != tid].max()) < _DISKDEC_MARGIN:
@@ -958,9 +965,10 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         diskdec = False
         kok = None
         if resc is None and not blurdec and not weak and refine:
-            kok = tid >= 0 and _kernel_check(modq, tid)
+            kcorr = _kcheck_corr(modq)
+            kok = tid >= 0 and _kernel_check(modq, tid, kcorr)
             if not kok:
-                t2, k2 = _diskdec(modq)
+                t2, k2 = _diskdec(modq, kcorr)
                 if t2 >= 0:
                     tid, k, diskdec = t2, k2, True
         if tid < 0:
