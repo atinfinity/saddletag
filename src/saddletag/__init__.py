@@ -231,7 +231,9 @@ _CRIT = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 0.01)
 class Detection:
     """`hamming` = bits of the 16 that differ from the dictionary word: <= MAX_CORR, or 3-4 when erased (covered) blocks were filled in.
     A detection read by the straight-blur templates (strong blur, frame check failed, no dictionary word) is also reported
-    as `hamming` 0, and so gets the looser `MIN_SCORE[0]`; its ID was chosen by correlation, not by bit distance."""
+    as `hamming` 0, and so gets the looser `MIN_SCORE[0]`; its ID was chosen by correlation, not by bit distance.
+    The same holds for one read by the disc/Gaussian templates (`_diskdec`; frame check passed, strong disc defocus, #145),
+    which must also reach `_DISKDEC_MIN_SCORE`."""
     __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak")
 
     def pose(self, K, dist, size):
@@ -438,7 +440,7 @@ def _kcheck_tables():
     global _KCHECK
     if _KCHECK:
         return _KCHECK
-    ids, _, x = _template_inputs()
+    ids, ks, x = _template_inputs()
     kers = []
     for s in _KCHECK_GAUSS:
         if s <= 0:
@@ -448,21 +450,48 @@ def _kcheck_tables():
             g = cv2.getGaussianKernel(2 * rad + 1, s * _BLURDEC_Q, cv2.CV_32F)
             kers.append((g @ g.T).astype(np.float32))
     kers += [_disk_kernel(r) for r in _KCHECK_DISK]
-    tb = {"T": np.array([_kernel_templates(x, k) for k in kers], np.float32), "ids": np.array(ids)}
+    tb = {"T": np.array([_kernel_templates(x, k) for k in kers], np.float32), "ids": np.array(ids), "ks": ks}
     _KCHECK = tb
     return tb
 
 
-def _kernel_check(modq, tid):
-    """True when ID `tid` correlates with the sampled modules (`modq`, 12 x 12) at least _KCHECK_MARGIN better than every
-    other ID, over all blur kernels and rotations."""
+def _kcheck_corr(modq):
+    """Per word (128), the best correlation of the sampled modules (`modq`, 12 x 12) over all blur kernels above."""
     tb = _kcheck_tables()
     o = modq[2:-2, 2:-2].ravel().astype(np.float32)
     o = o - o.mean()
     o /= (np.linalg.norm(o) + 1e-9)
-    c = (tb["T"] @ o).max(0)
-    own = tb["ids"] == tid
+    return (tb["T"] @ o).max(0)
+
+
+def _kernel_check(modq, tid, c=None):
+    """True when ID `tid` correlates with the sampled modules (`modq`, 12 x 12) at least _KCHECK_MARGIN better than every
+    other ID, over all blur kernels and rotations. `c` = _kcheck_corr(modq) when already computed."""
+    if c is None:
+        c = _kcheck_corr(modq)
+    own = _kcheck_tables()["ids"] == tid
     return float(c[own].max()) - float(c[~own].max()) >= _KCHECK_MARGIN
+
+
+# --- decoding by the same disc/Gaussian templates (#145): strong disc defocus (radius about 1 module) flips bits, so the exact
+# word is wrong or fails the check above although the frame is fine. Constants fixed before measuring.
+_DISKDEC_MIN_CORR = 0.75   # best word's normalised correlation at least this
+_DISKDEC_MARGIN = 0.08     # ... and it beats the best other ID by this much
+_DISKDEC_MIN_SCORE = 0.95  # the dense fit afterwards (d.score) must correlate at least this well
+
+
+def _diskdec(modq, c=None):
+    """Decode a candidate from its sampled modules (`modq`, 12 x 12) as the best of the _kcheck_tables templates.
+    Returns (id, rotation), or (-1, 0) when the best correlation or its margin over the other IDs is too small.
+    `c` = _kcheck_corr(modq) when already computed."""
+    tb = _kcheck_tables()
+    if c is None:
+        c = _kcheck_corr(modq)
+    j = int(c.argmax())
+    tid = int(tb["ids"][j])
+    if float(c[j]) < _DISKDEC_MIN_CORR or float(c[j]) - float(c[tb["ids"] != tid].max()) < _DISKDEC_MARGIN:
+        return -1, 0
+    return tid, tb["ks"][j]
 
 
 # --- occluded frame rescue (detect(..., occluded=True)); constants were fixed before measuring
@@ -933,6 +962,15 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
             t2, k2 = _blurdec(modq)
             if t2 >= 0:
                 tid, k, blurdec = t2, k2, True
+        diskdec = False
+        kok = None
+        if resc is None and not blurdec and not weak and refine:
+            kcorr = _kcheck_corr(modq)
+            kok = tid >= 0 and _kernel_check(modq, tid, kcorr)
+            if not kok:
+                t2, k2 = _diskdec(modq, kcorr)
+                if t2 >= 0:
+                    tid, k, diskdec = t2, k2, True
         if tid < 0:
             continue
         if resc is not None:
@@ -944,14 +982,16 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
             bad_quiet = 44 - int((modq[_QRING] > mid).sum())
         elif weak and not blurdec and int(_POP[word ^ _ROTS[tid][k]]) > 0:
             continue        # a failed frame check never gets corrected bits
-        if not blurdec and not _kernel_check(modq, tid):
+        if kok is None and not blurdec:
+            kok = _kernel_check(modq, tid)
+        if not blurdec and not diskdec and not kok:
             continue        # the sampled modules fit another ID better under some blur (disc defocus flips bits)
         for _ in range(k):
             H = H @ _ROTM
         d = Detection()
         d.id = tid
         d._weak = bool(weak) and resc is None    # frame check failed (kept for a strong straight blur or by the PART_* rule)
-        d.hamming = 0 if blurdec else int(_POP[word ^ _ROTS[tid][k]])
+        d.hamming = 0 if blurdec or diskdec else int(_POP[word ^ _ROTS[tid][k]])
         d.obj_modules = _SADDLES[tid]
         d.H = H
         d.blur = None
@@ -962,6 +1002,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
             _refine(gray, d)
             # 16 bits alone are a weak check: also require the whole pattern to correlate with the image
             if d.score is not None and d.score < MIN_SCORE[min(d.hamming, 1)]:
+                continue
+            if diskdec and (d.score is None or d.score < _DISKDEC_MIN_SCORE):
                 continue
             if resc is not None:
                 if bad_ring > _RESCUE_BAD[0] or bad_quiet > _RESCUE_BAD[1] or d.score is None or d.score < MIN_SCORE[1]:

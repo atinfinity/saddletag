@@ -176,6 +176,9 @@ _REPLACE = [
     ("            if d.score is not None and d.score < MIN_SCORE[min(d.hamming, 1)]:\n                continue\n",
      "            if d.score is not None and d.score < MIN_SCORE[min(d.hamming, 1)]:\n"
      "                _REC('C3', cnt, fx, fy, quad, tid, resc is not None, blurdec)\n                continue\n"),
+    ("            if diskdec and (d.score is None or d.score < _DISKDEC_MIN_SCORE):\n                continue\n",
+     "            if diskdec and (d.score is None or d.score < _DISKDEC_MIN_SCORE):\n"
+     "                _REC('C3', cnt, fx, fy, quad, tid)\n                continue\n"),
     ("d.score < MIN_SCORE[1]:\n                    continue\n",
      "d.score < MIN_SCORE[1]:\n                    _REC('C1', cnt, fx, fy, quad, tid, True)\n                    continue\n"),
     ("d.blur[1] <= 0.5):\n                continue    # frame check failed: only a strong linear blur (dense fit with a line) explains it\n",
