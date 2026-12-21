@@ -42,7 +42,8 @@ TILTS = (0, 50, 60, 70, 75, 80)
 WORKS = (1920, None)
 # the columns: (key, work_size, tilted). "auto+tilted" is the default work size with detect(tilted=True) (#114)
 # "1920" is work_size=1920 alone (tilted=False, no automatic look, #142); "auto" is the default (tilted=None)
-RUNS = (("1920", 1920, False), ("auto", None, None), ("auto+tilted", None, True))
+# "off" is the default work size with tilted=False: the default before #142 (no automatic look)
+RUNS = (("1920", 1920, False), ("off", None, False), ("auto", None, None), ("auto+tilted", None, True))
 NNONE = 60
 
 

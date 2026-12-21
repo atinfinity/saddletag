@@ -90,6 +90,26 @@ def test_auto_look_runs_only_on_an_empty_frame_with_limits(glare_images, monkeyp
     assert seen[-1] == st.TILT_AUTO_MAX == 2
 
 
+def test_no_auto_look_inside_a_lens_relook_or_a_nested_call(glare_images, monkeypatch):
+    """lens.relook and the nested crop calls (_k) pass tilted=False / _k: the automatic look runs once per frame, at the top."""
+    from saddletag import lens as sl
+    seen = []
+    real = st.detect
+    monkeypatch.setattr(st, "detect", lambda g, *a, **k: seen.append((k.get("tilted"), k.get("_k") is not None)) or real(g, *a, **k))
+    h, w = 360, 640
+    K = np.array([[300.0, 0, w / 2], [0, 300.0, h / 2], [0, 0, 1]])
+    img = np.random.default_rng(3).integers(60, 200, (h, w)).astype(np.uint8)
+    sl.relook(img, [], sl.Fisheye(K))
+    assert seen and all(t is False for t, _ in seen), seen
+    empty = next(img for _, img in glare_images if not st.detect(img, tilted=False))
+    calls = []
+    real_tex = st._tilt_texture
+    monkeypatch.setattr(st, "_tilt_texture", lambda im, long_max=140: calls.append(long_max) or real_tex(im, long_max))
+    seen.clear()
+    real(empty)
+    assert calls == [80]                    # nested crop calls (_k set) never start another look
+
+
 def test_tilt_texture_long_side_limit():
     rng = np.random.default_rng(0)
     img = np.full((300, 400), 128, np.uint8)
