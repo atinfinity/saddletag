@@ -965,7 +965,7 @@ def _fail_tile(img, outline_px, det, ok, name, count, n, extra=""):
 
 def fig_failures(n=N):
     tiles, stats = [], {}
-    # occlusion of one edge, 20 %: same images with default and occluded=True
+    # occlusion of one edge, 30 %: same images with default and occluded=True
     rng = np.random.default_rng([FAIL_SEED, 0])
     cv2.setRNGSeed(FAIL_SEED)
     bg = rd.background(W, H, rng, clutter=True)
@@ -974,7 +974,7 @@ def fig_failures(n=N):
     for j in range(n):
         R, t = rd.pose_from(0.75, rng.uniform(0, 50), rng.uniform(0, 360), rng.uniform(0, 360),
                             (rng.uniform(-.18, .18), rng.uniform(-.09, .09)))
-        occ = edge_occluder(rng, 0.20)
+        occ = edge_occluder(rng, 0.30)
         tid = int(rng.integers(0, len(st.CODES)))
         img, Hc = rd.render(st.module_matrix(tid), SIZE, K, R, t, bg, rng, occ=occ)
         res = {}
@@ -987,7 +987,7 @@ def fig_failures(n=N):
         if j == 0:
             first = (img, Hc, res)
     img, Hc, res = first
-    for key, name in (("default", "edge 20% hidden"), ("occluded", "same, occluded=True")):
+    for key, name in (("default", "edge 30% hidden"), ("occluded", "same, occluded=True")):
         tiles.append(_fail_tile(img, corners_of(Hc), res[key][1], res[key][0], name, cnt[key], n))
         stats[name] = (cnt[key], n, res[key][0])
     # strong motion blur, small tag in clutter: same generator as make_hard_cases_figure

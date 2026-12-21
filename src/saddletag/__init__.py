@@ -475,6 +475,12 @@ _RESCUE_COL_ANG, _RESCUE_COL_OFF = 4.0, 2.0
 _RESCUE_SUP, _RESCUE_COVER, _RESCUE_TOL = 0.35, 0.6, 1.5
 _RESCUE_BAD = (9, 11)     # max bad ring modules (of 36) / quiet-zone modules (of 44)
 _RESCUE_MAX_ERASED = 1
+# three-sided ("U") rescue: the 4th line is guessed from three consecutive straight runs of the outline
+_RESCUE_U_EPS = 1.5       # polygon tolerance (work px), fixed so that a long merged outline does not round the corners
+_RESCUE_U_SIDE = (0.35, 2.5)   # side run length / base run length
+_RESCUE_U_ANG = (40.0, 140.0)  # turn at both visible corners
+_RESCUE_U_DMIN = 6.0      # shortest run (work px) that gives the direction of the 4th line
+_RESCUE_U_MAX = 4         # base runs tried per outline (longest first); at most 3 candidates each
 
 
 def _isect(l1, l2):
@@ -565,6 +571,107 @@ def _rescue_quad(cnt):
     return q
 
 
+def _rescue_line(p, q):
+    L = math.hypot(q[0] - p[0], q[1] - p[1])
+    return ((q[0] - p[0]) / L, (q[1] - p[1]) / L, p[0], p[1]) if L > 1e-6 else None
+
+
+def _rescue_quad_ok(pts):
+    if any(p is None for p in pts): return False
+    sd = [math.hypot(pts[(a + 1) % 4][0] - pts[a][0], pts[(a + 1) % 4][1] - pts[a][1]) for a in range(4)]
+    if min(sd) < _RESCUE_SEG_MIN or max(sd) > 3.0 * min(sd): return False
+    if max(sd[0] / sd[2], sd[2] / sd[0], sd[1] / sd[3], sd[3] / sd[1]) > 2.0: return False
+    return bool(cv2.isContourConvex(np.float32(pts).reshape(-1, 1, 2)))
+
+
+def _rescue_refit(c, pts):
+    """Refit each side to the outline points near it (a side with too few points is kept)."""
+    P = np.float32(pts); D = np.roll(P, -1, 0) - P; Ls = np.hypot(D[:, 0], D[:, 1]); U = D / Ls[:, None]
+    r = c[None] - P[:, None]                                          # (4, n, 2)
+    s_ = r[..., 0] * U[:, None, 0] + r[..., 1] * U[:, None, 1]
+    dist = np.abs(r[..., 0] * U[:, None, 1] - r[..., 1] * U[:, None, 0])
+    sel_all = (dist < _RESCUE_TOL) & (s_ > 0.1 * Ls[:, None]) & (s_ < 0.9 * Ls[:, None])
+    cnts = sel_all.sum(1)
+    fl = []
+    for a in range(4):
+        if cnts[a] >= max(6, 0.25 * Ls[a]): fl.append(tuple(cv2.fitLine(c[sel_all[a]], cv2.DIST_L2, 0, 0.01, 0.01).ravel()))
+        else: fl.append((U[a, 0], U[a, 1], P[a, 0], P[a, 1]))
+    q = [_isect(fl[a - 1], fl[a]) for a in range(4)]
+    return q if _rescue_quad_ok(q) else None
+
+
+def _rescue_u_quads(cnt):
+    """Candidate quads from three consecutive straight runs (A, B, C) of the outline: two corners stay visible,
+    the 4th line is the line through the far ends of A and C, the run after C, or the run before A."""
+    if min(cv2.boundingRect(cnt)[2:]) < _RESCUE_BB_MIN: return []
+    poly = cv2.approxPolyDP(cnt, _RESCUE_U_EPS, True).reshape(-1, 2).astype(np.float64)
+    m = len(poly)
+    if m < 4: return []
+    v = np.roll(poly, -1, 0) - poly; L = np.hypot(v[:, 0], v[:, 1])
+    vp = np.roll(v, 1, 0); Lp = np.roll(L, 1)                                                # run before vertex i
+    turn = vp[:, 0] * v[:, 1] - vp[:, 1] * v[:, 0]                                           # at vertex i
+    cosa = -(vp * v).sum(1) / np.maximum(Lp * L, 1e-9)         # cos of the interior angle at vertex i
+    lo, hi = _RESCUE_U_SIDE; a0, a1 = _RESCUE_U_ANG
+    c1, c0 = math.cos(math.radians(a1)), math.cos(math.radians(a0))
+    ang = (cosa > c1) & (cosa < c0)                            # turn between a0 and a1 degrees
+    Lm, Ln = np.roll(L, 1), np.roll(L, -1)                    # runs A (before) and C (after) of each run B
+    turn_n, ang_n = np.roll(turn, -1), np.roll(ang, -1)       # turn / angle ok at the far end of B
+    ok = ((L >= _RESCUE_SEG_MIN) & (Lm >= lo * L) & (Lm <= hi * L) & (Ln >= lo * L) & (Ln <= hi * L)
+          & (turn * turn_n > 0) & ang & ang_n)
+    js = np.flatnonzero(ok)
+    if len(js) == 0: return []
+    c = cnt.reshape(-1, 2).astype(np.float32)
+    out = []
+    for j in js[np.argsort(-L[js])][:_RESCUE_U_MAX].tolist():
+        a, b = (j - 1) % m, (j + 1) % m                       # runs A = a, B = j, C = b
+        sg = 1 if turn[j] > 0 else -1
+        pa, p1, p2, pc = poly[a], poly[j], poly[b], poly[(b + 1) % m]
+        lA, lB, lC = _rescue_line(pa, p1), _rescue_line(p1, p2), _rescue_line(p2, pc)
+        if lA is None or lB is None or lC is None: continue
+        ds = [_rescue_line(pc, pa)]
+        e = (b + 1) % m                                       # run after C
+        if L[e] >= _RESCUE_U_DMIN and turn[e] * sg > 0 and ang[e]: ds.append(_rescue_line(poly[e], poly[(e + 1) % m]))
+        e = (a - 1) % m                                       # run before A
+        if L[e] >= _RESCUE_U_DMIN and turn[a] * sg > 0 and ang[a]: ds.append(_rescue_line(poly[e], poly[a]))
+        seen = []
+        for lD in ds:
+            if lD is None or any(abs(lD[0] * k[1] - lD[1] * k[0]) < 1e-6 and abs((lD[2] - k[2]) * k[1] - (lD[3] - k[3]) * k[0]) < 1e-6 for k in seen): continue
+            seen.append(lD)
+            pts = [_isect(lD, lA), _isect(lA, lB), _isect(lB, lC), _isect(lC, lD)]
+            if not _rescue_quad_ok(pts) or cv2.contourArea(np.float32(pts)) < 0.5 * (M * MIN_MODULE_PX) ** 2: continue   # too small: detect() drops it anyway
+            q = _rescue_refit(c, pts)
+            if q is not None: out.append(np.float32(q))
+    return out
+
+
+def _rescue_pick(cnt, gray, fx, fy, min_contrast):
+    """occluded=True: the first candidate quad (the classic one, then the three-sided ones) whose sampled bits pass
+    the rescue rule. Falls back to the classic quad (or None) when none does, so the caller rejects it as before."""
+    q0 = _rescue_quad(cnt)
+    cands = ([q0] if q0 is not None else []) + _rescue_u_quads(cnt)
+    for q in cands:
+        quad = q[::-1].copy() if cv2.contourArea(q.reshape(4, 1, 2), True) < 0 else q.copy()   # clockwise
+        quad[:, 0] = (quad[:, 0] + 0.5) * fx - 0.5; quad[:, 1] = (quad[:, 1] + 0.5) * fy - 0.5
+        H = cv2.getPerspectiveTransform(_SRC_SQ, quad)
+        patch = cv2.warpPerspective(gray, H @ _CAN, (_MQ * _Q, _MQ * _Q),
+                                    flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+        modq = patch.reshape(_MQ, _Q, _MQ, _Q)[:, 1:3, :, 1:3].astype(np.float32).mean((1, 3))
+        mod = modq[1:-1, 1:-1]; inner = mod[1:-1, 1:-1].reshape(N, 2, N, 2)
+        diag = inner[:, 0, :, 0] + inner[:, 1, :, 1]; anti = inner[:, 0, :, 1] + inner[:, 1, :, 0]
+        v = (diag - anti) * 0.5
+        white = np.maximum(diag, anti).mean() * 0.5; black = np.minimum(diag, anti).mean() * 0.5; mid = 0.5 * (white + black)
+        if white - black < min_contrast: continue
+        er_m = np.abs(v) < ERASED_BELOW * (white - black)
+        word = _to_word(v > 0); tid, k = _decode(word, er_m)
+        if tid < 0: continue
+        er = _to_word(er_m)
+        if int(_POP[(word ^ _ROTS[tid][k]) & (~er & 0xFFFF)]) > 0 or int(_POP[er]) > _RESCUE_MAX_ERASED: continue
+        if (36 - int((mod[_RING] < mid).sum()) <= _RESCUE_BAD[0]
+                and 44 - int((modq[_QRING] > mid).sum()) <= _RESCUE_BAD[1]):
+            return q
+    return q0
+
+
 WORK_MIN, WORK_MAX = 640, 960   # auto work size: never below WORK_MIN, divide the long side by an integer to get <= WORK_MAX
 
 
@@ -594,7 +701,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     occluded=True also tries to rebuild the frame of a tag that a finger or object cuts into
     (the outline is rebuilt from its long straight edges; needs refine=True). It accepts such a
     tag only if every readable bit matches, at most one bit is unreadable, and the frame and score
-    checks pass. Costs about +2 ms per frame (720p); off by default.
+    checks pass. Costs about +4 ms per frame (720p: 6.7 ms with a tag, 6.1 ms without, vs 2.4 / 1.8 ms by default); off by default.
 
     With refine=True, a candidate that fails the frame check and has no exact dictionary word is also
     tried against templates of the 128 words under straight blur (strong motion blur, about 2 modules
@@ -696,7 +803,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         approx = cv2.approxPolyDP(cnt, 0.03 * len(cnt), True)
         resc = None
         if len(approx) != 4 or not cv2.isContourConvex(approx):
-            resc = _rescue_quad(cnt) if (occluded and refine and n >= _RESCUE_MIN_N) else None
+            resc = _rescue_pick(cnt, gray, fx, fy, min_contrast) if (occluded and refine and n >= _RESCUE_MIN_N) else None
             if resc is None:
                 if tilted and n >= 4 * M and not is_small:
                     _tilt_candidate(cnt, small_img, min_std, tilt)

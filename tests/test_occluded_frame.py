@@ -1,6 +1,6 @@
 """#6: a finger or object over part of the black frame breaks the outline, so the tag was not found.
 detect(..., occluded=True) rebuilds the frame from the long straight edges that remain. It is off by default
-(it costs about +2 ms per frame), so the default result must not change."""
+(it costs about +4 ms per frame), so the default result must not change."""
 import cv2
 import numpy as np
 import pytest
@@ -68,3 +68,39 @@ def test_tracker_keeps_the_id_through_a_finger(sid, seed, occ):
     ids = [[d.id for d in plain.update(img)] for img in frames]
     assert ids[:4] == [[sid]] * 4
     assert ids[4:] == [[]] * 8        # default: the tag is lost for as long as the finger is there
+
+
+# #143: an object over ~20 % of one edge leaves three sides (a "U") of the outline; the 4th is rebuilt from them
+U_BRIGHT = (0.2, -0.2, 0.8, 0.15, 230)
+U_DARK = (0.2, -0.2, 0.8, 0.15, 40)
+
+
+@pytest.mark.parametrize("sid,seed,occ", [(4, 1, U_BRIGHT), (17, 2, U_BRIGHT), (4, 1, U_DARK), (31, 7, U_DARK)])
+def test_three_sided_frame_is_found_only_when_asked(sid, seed, occ):
+    img = _image(seed, sid, occ)
+    assert st.detect(img) == []
+    assert [d.id for d in st.detect(img, occluded=True)] == [sid]
+
+
+def test_default_never_calls_the_rescue(monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("rescue called without occluded=True")
+    monkeypatch.setattr(st, "_rescue_pick", boom)
+    for occ in (U_BRIGHT, U_DARK):
+        assert st.detect(_image(4, 1, occ)) == []
+
+
+def test_three_sided_candidates_are_capped(monkeypatch):
+    # a 40 px square outline: every side can be the base run B, and each gives a candidate
+    cnt = np.array([[0, 0], [40, 0], [40, 40], [0, 40]], np.int32).reshape(-1, 1, 2)
+    full = st._rescue_u_quads(cnt)
+    assert 3 <= len(full) <= 3 * st._RESCUE_U_MAX
+    monkeypatch.setattr(st, "_RESCUE_U_MAX", 2)
+    capped = st._rescue_u_quads(cnt)
+    assert len(capped) == 2 < len(full)
+
+
+def test_tag_free_image_gives_nothing_when_occluded():
+    rng = np.random.default_rng(3)
+    bg = rd.background(W, H, rng)
+    assert st.detect(bg, occluded=True) == []
