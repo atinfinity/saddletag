@@ -2,10 +2,13 @@
 import cv2
 import numpy as np
 import pytest
+import sys
+from pathlib import Path
 
 import saddletag as st
 from saddletag import render as rd
 
+sys.path.insert(0, str(Path(__file__).parent))
 W, H, F = 1280, 720, 920.0
 K = np.array([[F, 0, W / 2 - 0.5], [0, F, H / 2 - 0.5], [0, 0, 1]])
 
@@ -51,9 +54,59 @@ def test_reuse_not_used_for_other_line_or_finer_sigma():
     assert np.array_equal(m._model(1.5, 8.0), _rebuilt(m, 1.5, 8.0))   # other L: rebuilt
 
 
-def _rebuilt(m, s, L=None):
+def _rebuilt(m, s, L=None, theta=None):
     lb, m._lbase = m._lbase, None
     try:
-        return m._model(s, L)
+        return m._model(s, L, theta)
     finally:
         m._lbase = lb
+
+
+def test_theta_only_difference_rebuilds():
+    m, _ = _model()
+    m.L, m.theta = 12.0, 0.5
+    m.set_line_base(1.2)
+    assert np.array_equal(m._model(1.5, None, 0.9), _rebuilt(m, 1.5, None, 0.9))
+
+
+def test_short_line_has_no_base():
+    m, _ = _model()
+    m.L, m.theta = 0.4, 0.5
+    m.set_line_base(1.2)
+    assert m._lbase is None
+
+
+def test_base_is_read_only():
+    m, _ = _model()
+    m.L, m.theta = 12.0, 0.5
+    m.set_line_base(1.2)
+    assert not m._lbase[3].flags.writeable
+
+
+def _frame():
+    from test_strong_motion_blur import _blurred
+    return _blurred(5, 0, 0, 0, 20, L=12.0)
+
+
+def test_failed_second_round_falls_back_to_fine_first_round(monkeypatch):
+    """P1 の粗い 1 回目の後で 2 回目の align が失敗しても、元の大きさでの 1 回目の結果に戻る。"""
+    img, _ = _frame()
+    ref = st.detect(img)
+    assert [d.id for d in ref] == [5] and ref[0].blur[1] > 0.5
+    calls = {"n": 0, "fine": 0}
+    real_align, real_fine = st._Model.align, st._dense_fine_first
+
+    def align(self, s):
+        calls["n"] += 1
+        return None if calls["n"] == 2 else real_align(self, s)
+
+    def fine(*a):
+        calls["fine"] += 1
+        return real_fine(*a)
+
+    monkeypatch.setattr(st._Model, "align", align)
+    monkeypatch.setattr(st, "_dense_fine_first", fine)
+    out = st.detect(img)
+    assert calls["fine"] == 1
+    assert [d.id for d in out] == [5]
+    assert np.abs(out[0].corners - ref[0].corners).max() < 0.3
