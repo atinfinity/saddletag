@@ -493,7 +493,7 @@ def _isect(l1, l2):
     return (x1 + s * vx1, y1 + s * vy1)
 
 _RESCUE_ORDERS = {n: np.array([[c[o] for o in od] for c in itertools.combinations(range(n), 4)
-                               for od in ((0, 1, 2, 3), (0, 1, 3, 2), (0, 2, 1, 3))], np.intp) for n in (4, 5, 6)}
+                               for od in ((0, 1, 2, 3), (0, 1, 3, 2), (0, 2, 1, 3))], np.intp) for n in range(4, _RESCUE_NLINES + 1)}
 
 
 _R1, _R3 = [3, 0, 1, 2], [1, 2, 3, 0]          # roll by +1 / -1 along the 4 corners
