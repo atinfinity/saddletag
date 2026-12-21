@@ -745,7 +745,7 @@ def auto_work_size(h, w):
     return max(float(WORK_MIN), L / math.ceil(L / WORK_MAX))
 
 
-def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None):
+def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None, strong_blur=False, _quads=None):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
 
     small_tags controls the second look at small quad-like blobs that did not decode in the
@@ -769,6 +769,14 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     detection can be off by more than 10 degrees in rotation more often than other detections
     (4 of 65 added detections in the synthetic test, see docs/user/limitations.md). The templates are
     built on first use.
+
+    strong_blur=True (needs refine=True): a frame in which nothing at all was found gets one more look for strong
+    straight blur (about 2 modules long or more): the dark side of the binary image is thickened once (3x3), which closes the
+    cuts that the blur makes in the thin side of the black frame, and each new outline with a convex hull of four
+    corners and straight sides becomes a quad for the normal decoding. Such a read must correlate at least
+    _BLURDEC_MIN_FIT in the dense fit and fit a straight blur (d.blur[1] > 0.5). Frames without any tag pay for
+    it (thickening, outlines, a few candidates; about +30 to 44 % per frame, see docs/user/limitations.md);
+    frames with a detection do not. Off by default: results and speed are then those of the plain call.
 
     A candidate that fails the frame check is still kept (with refine=True) when its word is exact (no
     corrected bit), at most PART_BAD[0] of the 36 black-ring modules and PART_BAD[1] of the 44 quiet-zone
@@ -805,7 +813,9 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     if work_size is None:
         work_size = auto_work_size(h, w)
     f = max(0.5, max(h, w) / float(work_size))     # work_size > image size up-samples (up to 2x): tiny tags
-    if abs(f - 1.0) > 1e-3:
+    if _quads is not None:
+        small, fx, fy = _quads[1:4]       # strong-motion second look: the work image of the first look
+    elif abs(f - 1.0) > 1e-3:
         k = round(f)
         if f > 1 and abs(f - k) < 1e-6:
             # whole-number factor: pass the scale, not the size, so cv2.resize keeps its fast integer
@@ -826,13 +836,13 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         src = cv2.blur(small, (3, 3))
     else:
         adapt_c, min_contrast, min_std, src = ADAPT_C, MIN_CONTRAST, 14, small
-    binary = cv2.adaptiveThreshold(src, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, blk, adapt_c)
-    if DESPECKLE:
+    binary = _quads[4] if _quads is not None else cv2.adaptiveThreshold(src, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, blk, adapt_c)
+    if DESPECKLE and _quads is None:
         if DESPECKLE == 'median':
             binary = cv2.medianBlur(binary, 3)
         else:   # drop pixels with fewer than 2 set neighbours (noise specks): cheaper contour tracing
             binary = cv2.bitwise_and(binary, cv2.threshold(cv2.blur(binary, (3, 3)), 255 * 2.5 / 9, 255, cv2.THRESH_BINARY)[1])
-    contours, _ = cv2.findContours(binary, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+    contours = _quads[0] if _quads is not None else cv2.findContours(binary, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]
     small_img = small
 
     out = []
@@ -978,11 +988,109 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     elif tilted is None and not out and _k is None and small_tags != "off":
         out += _second_pass(gray, _tilt_texture(small_img, TILT_AUTO_LONG), out, fx, fy, f, TILT_AUTO_MAX, kc,
                              grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2)
+    if strong_blur and refine and not out and _quads is None and _k is None: out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy)
     if lens is not None:
         from .lens import relook
         out = relook(gray, _dedupe(out), lens, work_size=work_size, refine=refine, small_tags=small_tags,
-                     occluded=occluded)
+                     occluded=occluded, strong_blur=strong_blur)
     return _dedupe(out)
+
+
+BLUR_MIN_LEN, BLUR_MAX_LEN = 100, 2000   # strong motion blur: outline length (work px) range of a candidate
+BLUR_ASPECT = 3.0      # ... bounding box long side at most this many times the short side
+BLUR_FILL = 0.35       # ... outline area / bounding box area at least this
+BLUR_SOLID = 0.75      # ... outline area / convex hull area at least this
+BLUR_TOL = 1.5         # ... a point is on an edge line when within this many px of it
+
+
+def _blur_quad(cnt, img, min_std):
+    """Quad (work-image coordinates, float32 (4, 2)) from a thickened outline whose frame was cut by strong
+    straight blur: convex hull with four corners and a straight line along each side, or None.
+    Cheap necessary conditions first; the thickening is taken back (1 px per side) at the end."""
+    n = len(cnt)
+    if n < BLUR_MIN_LEN or n > BLUR_MAX_LEN:
+        return None
+    bx, by, bw, bh = cv2.boundingRect(cnt)
+    if max(bw, bh) > BLUR_ASPECT * min(bw, bh):
+        return None
+    ca = abs(cv2.contourArea(cnt))
+    if ca < BLUR_FILL * bw * bh:
+        return None
+    inner = img[by + bh // 4:by + bh - bh // 4, bx + bw // 4:bx + bw - bw // 4]
+    if not inner.size or cv2.meanStdDev(inner)[1][0, 0] <= min_std:
+        return None
+    hull = cv2.convexHull(cnt)
+    ha = cv2.contourArea(hull)
+    if ha < 1e-6 or ca < BLUR_SOLID * ha:
+        return None
+    ap = cv2.approxPolyDP(hull, 0.03 * cv2.arcLength(hull, True), True)
+    if len(ap) != 4:
+        return None
+    ap = ap.reshape(4, 2).astype(np.float32)
+    pts = cnt.reshape(-1, 2).astype(np.float32)
+    lines = []
+    for a in range(4):
+        p0, p1 = ap[a], ap[(a + 1) % 4]
+        dv = p1 - p0
+        ln = float(np.hypot(dv[0], dv[1]))
+        if ln < 6:
+            return None
+        u = dv / ln
+        rel = pts - p0
+        s = rel @ u
+        dist = np.abs(rel[:, 0] * u[1] - rel[:, 1] * u[0])
+        sel = (s > 0.15 * ln) & (s < 0.85 * ln) & (dist < BLUR_TOL)
+        if sel.sum() < 6:
+            return None
+        lines.append(cv2.fitLine(pts[sel], cv2.DIST_L2, 0, 0.01, 0.01).ravel())
+    q = np.empty((4, 2), np.float32)
+    for a in range(4):
+        p = _isect(lines[a - 1], lines[a])
+        if p is None:
+            return None
+        q[a] = p
+    if not cv2.isContourConvex(q.reshape(-1, 1, 2)):
+        return None
+    ctr = q.mean(0)
+    lines = []
+    for a in range(4):
+        p0, p1 = q[a], q[(a + 1) % 4]
+        dv = p1 - p0
+        u = dv / np.hypot(dv[0], dv[1])
+        nrm = np.array([u[1], -u[0]], np.float32)
+        if (p0 - ctr) @ nrm < 0:
+            nrm = -nrm
+        lines.append((u[0], u[1], p0[0] - nrm[0], p0[1] - nrm[1]))
+    out = np.empty((4, 2), np.float32)
+    for a in range(4):
+        p = _isect(lines[a - 1], lines[a])
+        if p is None:
+            return None
+        out[a] = p
+    return out
+
+
+def _quad_outline(q):
+    """Outline of quad q (4, 2), traced in 1 px steps, as findContours returns it ((n, 1, 2) int32)."""
+    p1 = np.roll(q, -1, axis=0)
+    m = np.maximum(2, np.hypot(*(p1 - q).T).astype(np.int32))
+    t = np.concatenate([np.arange(k) / k for k in m])
+    a = np.repeat(np.arange(4), m)
+    pts = q[a] + (p1 - q)[a] * t[:, None]
+    return np.round(pts).astype(np.int32).reshape(-1, 1, 2)
+
+
+def _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy):
+    """Nothing was found: a strong straight blur cuts the thin side of the black frame, so the outline is no
+    quad. Thicken the dark side of the binary image once (3x3), take the outlines again and turn each into a
+    quad by its convex hull (_blur_quad); those go through the normal decoding. Such a read must also fit a
+    straight blur densely (d.fit >= _BLURDEC_MIN_FIT, d.blur[1] > 0.5), by whichever way it was decoded."""
+    cs = cv2.findContours(cv2.dilate(binary, np.ones((3, 3), np.uint8)), cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]
+    quads = [_quad_outline(q) for q in (_blur_quad(c, small_img, min_std) for c in cs if BLUR_MIN_LEN <= len(c) <= BLUR_MAX_LEN) if q is not None]
+    if not quads:
+        return []
+    return [d for d in detect(gray, work_size=work_size, small_tags="off", tilted=False, _k=kc, _quads=(quads, small_img, fx, fy, binary))
+            if d.fit is not None and d.fit >= _BLURDEC_MIN_FIT and d.blur is not None and d.blur[1] > 0.5]
 
 
 PART_BAD = (10, 11)    # frame check failed: still accepted with at most this many bad ring (of 36) / quiet-zone (of 44) modules
@@ -1690,6 +1798,9 @@ class Tracker:
     picked up too, but that is not guaranteed). A tag that was tracked and lost is looked for
     again with full-frame detections 1, 2, 4, ... frames apart (at most 32 apart, for as long as
     it stays lost), so it is picked up again after at most min(frames it was gone, 32) - 1 frames.
+    With `strong_blur=True`, `detect(..., strong_blur=True)` is used for the full-frame detections and for the
+    second look in the crop (see `detect`).
+
     With `occluded=True`, a tracked tag that is not found in its region is looked for once more in
     the same crop with `detect(..., occluded=True)` before falling back to a full-frame detection
     (if the rescue succeeds, a finger over the frame no longer costs the track; if it fails, the tag is
@@ -1703,8 +1814,9 @@ class Tracker:
     video, not always: it can replace a correct first solution with a wrong one."""
 
     def __init__(self, work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=False,
-                 K=None, dist=None, size=None):
+                 K=None, dist=None, size=None, strong_blur=False):
         self.occluded = occluded
+        self.strong_blur = strong_blur
         self.K, self.dist, self.size = K, dist, size
         self._mem, self._pose = {}, {}        # id -> (prev solutions, vote history); id(detection) -> (rvec, tvec)
         self.work_size, self.margin, self.redetect_every = work_size, margin, redetect_every
@@ -1726,8 +1838,9 @@ class Tracker:
         crop, ws = gray[y0:y1, x0:x1], max(x1 - x0, y1 - y0) / f
         ds = [d for d in detect(crop, work_size=ws, small_tags="off", tilted=False)
               if d.id == prev.id]   # the crop is already scaled to the tag: no second look needed
-        if not ds and self.occluded:
-            ds = [d for d in detect(crop, work_size=ws, small_tags="off", occluded=True, tilted=False) if d.id == prev.id]
+        if not ds and (self.occluded or self.strong_blur):
+            ds = [d for d in detect(crop, work_size=ws, small_tags="off", occluded=self.occluded, tilted=False,
+                                    strong_blur=self.strong_blur) if d.id == prev.id]
         if not ds:
             return None
         return _shift(ds[0], x0, y0)
@@ -1745,7 +1858,7 @@ class Tracker:
                 out.append(d)
         if full:
             self.full_frames += 1
-            out = detect(gray, self.work_size, small_tags=self.small_tags)
+            out = detect(gray, self.work_size, small_tags=self.small_tags, strong_blur=self.strong_blur)
             if not self.redetect_every:
                 seen = {d.id for d in out}
                 gone = {p.id for p in self.tracks} - seen

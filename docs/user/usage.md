@@ -92,7 +92,7 @@ for d in st.detect(gray):
 ## 検出 detect
 
 ```python
-st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=False, lens=None, tilted=None)
+st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=False, lens=None, tilted=None, strong_blur=False)
 ```
 
 `gray` は 8 ビットのグレースケール画像（2 次元の `uint8` 配列）です。戻り値は `Detection` のリストです。
@@ -104,6 +104,7 @@ st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=False, le
 | `small_tags` | `None`（= `st.SMALL_TAGS`、既定 `"auto"`） | 作業画像で復号できなかった小さな四角形らしい領域を、2 倍細かい倍率の切り出しで見直すか。`"off"`、`"auto"`、`"thorough"` のどれか |
 | `occluded` | `False` | 指や物が黒枠の一部にかかって輪郭が欠けたタグも探す |
 | `tilted` | `None`（= 自動） | 70° 前後以上に大きく傾いた細長いタグを探す。`None` は、検出が 1 つもなかったフレームだけ軽く見直す。`True` は毎フレーム広く探し、`False` は見直さない（[tilted](#tilted)） |
+| `strong_blur` | `False` | 強い直線ブレ（24 px 前後）のタグも探す。指定すると、検出が 1 つもなかったフレームだけ 2 回目の見直しが走るので、タグが写らないフレームは約 +30〜44% 遅くなる（[strong_blur](#strong_blur)） |
 | `lens` | `None` | 補正していない魚眼・広角画像を読むためのレンズモデル（上級。[lens=](#上級-魚眼広角レンズを補正せずに使う-lens) を参照） |
 
 ### work_size の自動
@@ -141,6 +142,12 @@ st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=False, le
 ### occluded
 
 - `detect(gray, occluded=True)` で、指や物が黒枠の一部にかかって輪郭が欠けたタグも探す（既定は `False`）。輪郭に残った長い直線 4 本、または連続する 3 辺から 4 本目を作って、枠を組み直し、読めるビットが全部一致し、読めないビットが 1 個以下で、枠と全体の相関の検査にも通ったものだけを採用します。1 フレームあたり、既定より約 +1.9 ms（1280×720 の鮮明な画像で、既定はタグありが 2.4 ms、タグなしが 2.3 ms、`occluded=True` はタグありもタグなしも 4.3 ms です。`occluded=True` の以前の値は、#143 の前が 3.9 ms と 3.6 ms、#148 の最初の変更の前が 6.7 ms と 6.6 ms、#148 の続き（輪郭の足切りと 3 辺の候補の事前検査）の前が 5.8 ms と 5.7 ms で、いずれもタグあり、タグなしの順です。1080p、ぼけ、ブレは測り直していません）。ふつうの画像では既定と同じ結果です。`refine=False` と一緒に指定すると効きません（無視されます）。
+
+### strong_blur
+
+- `detect(gray, strong_blur=True)` で、ブレの長さがモジュールの約 2 倍（24 px 前後）の強い直線ブレのタグも探す（既定は `False`。指定しないときは出力も速度も変わらない）。ブレが黒枠の細い側を切って輪郭が四角形にならないので、1 回目に何も検出できなかったフレームだけ、二値の暗い側を 3×3 で 1 回太らせて輪郭を取り直し、凸包の四角形を今の読み取りに通す。採用するのは、合わせ込みの相関（`d.fit`）が 0.95 以上で、直線ブレが合う（`d.blur[1]` が 0.5 より大きい）検出だけ。`refine=False` と一緒に指定すると効かない（無視される）。
+- いつ使うか: 手持ちで動かして強い直線ブレが出る画像（カメラやタグが速く動く場面）を読みたいとき。合成画像で 24 px の検出率が 65% から 91% になる（`Tracker` では 96 フレーム中 59 が 85。レンズつきでも同様）。ブレのない画像には効果がない。
+- 代償: **タグが写っていないフレームは約 +30〜44% 遅くなる**（1280×720 の込み入った背景で 1.85 ms が 2.67 ms、1080p で 3.17 ms が 4.22 ms、何もない画面で約 +9%。タグが写っているフレームは変わらない）。増えた検出は、位置の誤差が既定で検出したものより大きいことがある。数字の詳細は [既知の弱点](limitations.md#強い直線ブレ)。
 
 ## 戻り値 Detection
 
@@ -183,7 +190,7 @@ sols = d.poses(K, dist, size)               # [(rvec, tvec, rms_px), (rvec, tvec
 ## 動画 Tracker
 
 ```python
-st.Tracker(work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=False, K=None, dist=None, size=None)
+st.Tracker(work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=False, K=None, dist=None, size=None, strong_blur=False)
 ```
 
 `trk.update(gray)` が、そのフレームの `Detection` のリストを返します。一度見つけたタグは、前フレームの位置から等速で予測した位置のまわりだけを探すので、1 フレームの費用が画像の解像度によらなくなります。全画面の検出は、追跡中のタグを見失ったとき、何も追跡していないとき、`redetect_every` フレームごと（新しいタグを拾うため）に走ります。`trk.full_frames` は全画面の検出を走らせた回数です。
@@ -195,6 +202,7 @@ st.Tracker(work_size=None, margin=0.6, redetect_every=30, small_tags=None, occlu
 | `redetect_every` | `30` | 周期的な全画面検出の間隔（フレーム）。`0` で止める |
 | `small_tags` | `None` | 全画面の検出だけに使う（切り出しの検出は `"off"`） |
 | `occluded` | `False` | 切り出しで見つからないとき、`occluded=True` でもう 1 回試す |
+| `strong_blur` | `False` | 全画面の検出と、切り出しでの 2 回目の試しに `detect(strong_blur=True)` を使う |
 | `K`, `dist`, `size` | `None` | 渡すと `trk.pose(d)` が使える |
 
 - `st.Tracker(redetect_every=0)` は周期的な全画面検出を止める。新しいタグを探すことはしない（見失ったタグを探す全画面検出のときに、たまたま写っている新しいタグは拾うが、保証はない）。追跡中に見失ったタグは、間隔を 1, 2, 4, … 32 フレームと空けながら全画面で探し直す（戻らない間も、32 フレームに 1 回は全画面検出が走る）。
