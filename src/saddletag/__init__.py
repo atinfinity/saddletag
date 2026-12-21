@@ -775,7 +775,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     cuts that the blur makes in the thin side of the black frame, and each new outline with a convex hull of four
     corners and straight sides becomes a quad for the normal decoding. Such a read must correlate at least
     _BLURDEC_MIN_FIT in the dense fit and fit a straight blur (d.blur[1] > 0.5). Frames without any tag pay for
-    it (thickening, outlines, a few candidates; about +30 to 45 % per frame, see docs/user/limitations.md);
+    it (thickening, outlines, a few candidates; about +30 to 44 % per frame, see docs/user/limitations.md);
     frames with a detection do not. Off by default: results and speed are then those of the plain call.
 
     A candidate that fails the frame check is still kept (with refine=True) when its word is exact (no

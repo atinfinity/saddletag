@@ -184,8 +184,8 @@ _REPLACE = [
      "            elif blurdec and d.fit < _BLURDEC_MIN_FIT:\n                _REC('C3', cnt, fx, fy, quad, tid, False, True)\n                continue\n"),
     ("        out.append(d)\n",
      "        _REC('D', cnt, fx, fy, quad, tid, resc is not None, blurdec)\n        out.append(d)\n"),
-    ("contours, _ = cv2.findContours(binary, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)\n",
-     "contours, _ = _FC(binary, fx, fy)\n"),
+    ("contours = _quads[0] if _quads is not None else cv2.findContours(binary, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]\n",
+     "contours = _quads[0] if _quads is not None else _FC(binary, fx, fy)[0]\n"),
     ("quad = _fit_quad(cnt, approx)\n", "quad = _FQ(cnt, approx, fx, fy)\n"),
 ]
 _TRACED = None

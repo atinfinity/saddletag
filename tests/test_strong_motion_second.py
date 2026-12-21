@@ -93,3 +93,57 @@ def test_blur_quad_square_yes_thin_sliver_no():
     find = lambda b: cv2.findContours(b, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]
     assert any(st._blur_quad(c, img, 14) is not None for c in find(sq))
     assert all(st._blur_quad(c, img, 14) is None for c in find(thin))
+
+
+def _record_detect(monkeypatch):
+    seen = []
+    real = st.detect
+    monkeypatch.setattr(st, "detect", lambda g, *a, **k: seen.append(k) or real(g, *a, **k))
+    return seen
+
+
+def test_tracker_crop_gets_the_second_look(monkeypatch):
+    img, _ = _blurred(7, 20, 40, 5, 90, L=24.0, seed=0)
+    trk = st.Tracker(strong_blur=True)
+    assert [d.id for d in trk.update(img)] == [7]    # 全画面の 1 回目で見つかる
+    seen = _record_detect(monkeypatch)
+    assert [d.id for d in trk.update(img)] == [7]    # 次は切り出しだけ（1 回目で落ち、2 回目で拾う）
+    crops = [k for k in seen if k.get("small_tags") == "off" and "_k" not in k and "_quads" not in k]
+    assert [k.get("strong_blur", False) for k in crops] == [False, True]
+    assert all(k["tilted"] is False for k in crops)
+
+
+def test_tracker_crop_without_strong_blur_is_unchanged(monkeypatch):
+    img, _ = _blurred(7, 20, 40, 5, 90, L=24.0, seed=0)
+    trk = st.Tracker(strong_blur=True)
+    trk.update(img)
+    seen = _record_detect(monkeypatch)
+    plain = st.Tracker(occluded=True)
+    plain.tracks, plain.vel, plain.n = trk.tracks, {}, 1
+    plain.update(img)
+    crops = [k for k in seen if k.get("small_tags") == "off" and "_k" not in k and "_quads" not in k]
+    assert crops and all(not k.get("strong_blur", False) for k in crops)
+    assert crops[-1].get("occluded") is True        # occluded の 2 回目は以前のまま
+
+
+def test_lens_relook_receives_strong_blur(monkeypatch):
+    import saddletag.lens as sl
+    got = {}
+    monkeypatch.setattr(sl, "relook", lambda gray, dets, lens, **kw: got.update(kw) or dets)
+    st.detect(np.full((240, 320), 128, np.uint8), lens=sl.Brown(K, np.zeros(5)), strong_blur=True)
+    assert got["strong_blur"] is True
+    st.detect(np.full((240, 320), 128, np.uint8), lens=sl.Brown(K, np.zeros(5)))
+    assert got["strong_blur"] is False
+
+
+def test_strong_blur_finds_nothing_in_blurred_tagless_images():
+    rng = np.random.default_rng(3)
+    for i in range(12):
+        base = cv2.resize(rng.integers(0, 256, (12, 16), dtype=np.uint8), (640, 480), interpolation=cv2.INTER_NEAREST)
+        n = 25
+        ker = np.zeros((n, n), np.float32)
+        ker[n // 2, :] = 1.0 / n                    # 25 px の横ブレ
+        if i % 2:
+            ker = ker.T.copy()
+        img = cv2.filter2D(base, -1, ker)
+        assert st.detect(img, strong_blur=True) == []
