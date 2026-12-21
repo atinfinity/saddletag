@@ -6,8 +6,8 @@ camera): the tag is 54 x 18 px at 1.0 m 70 deg. Three looks per condition:
   lcd        off-axis loss of an IPS screen (assumed): contrast 1 - 0.5 (tilt / 80)^2, the black rises more than
              the white falls
   lcd+glare  lcd plus a smooth reflection over the screen, up to +45 gray levels
-Every condition is run at work_size 1920 (no shrinking), at the default (auto, 960) and at the default with
-detect(tilted=True) ("auto+tilted", #114), on the same N images. Tilts 0-80 deg.
+Every condition is run at work_size 1920 (no shrinking, tilted=False), at the default (auto, 960; since #142 with the
+automatic look of tilted=None) and at the default with detect(tilted=True) ("auto+tilted", #114), on the same N images. Tilts 0-80 deg.
 60 images without a tag (different backgrounds) count the false detections.
 
   --stages      where a missed tag is lost (binarisation / quad candidate / bits / frame check ...), at work 1920
@@ -41,7 +41,9 @@ DISTS = (0.5, 1.0)
 TILTS = (0, 50, 60, 70, 75, 80)
 WORKS = (1920, None)
 # the columns: (key, work_size, tilted). "auto+tilted" is the default work size with detect(tilted=True) (#114)
-RUNS = tuple((str(w or "auto"), w, False) for w in WORKS) + (("auto+tilted", None, True),)
+# "1920" is work_size=1920 alone (tilted=False, no automatic look, #142); "auto" is the default (tilted=None)
+# "off" is the default work size with tilted=False: the default before #142 (no automatic look)
+RUNS = (("1920", 1920, False), ("off", None, False), ("auto", None, None), ("auto+tilted", None, True))
 NNONE = 60
 
 
@@ -193,7 +195,7 @@ def main():
                 base = {"ArUco": [], "AprilTag": []}
                 for sid, img, Hc, R, t, gd in condition_images(bg, photo, dist, tilt, n):
                     for k, w, tl in RUNS:
-                        ds = st.detect(img, work_size=w, tilted=tl) if tl else st.detect(img, work_size=w)
+                        ds = st.detect(img, work_size=w, tilted=tl)
                         hits[k].append(int(any(d.id == sid for d in ds)))
                         wrong[k] += any(d.id != sid for d in ds)
                     if stages:
@@ -224,7 +226,7 @@ def main():
             bgi = rd.background(W, H, rng)
             img = np.clip(bgi + rng.normal(0, 2.0, bgi.shape), 0, 255).astype(np.uint8)
             for k, w, tl in RUNS:
-                none[k] += len(st.detect(img, work_size=w, tilted=tl) if tl else st.detect(img, work_size=w))
+                none[k] += len(st.detect(img, work_size=w, tilted=tl))
         print("no tag,", NNONE, "images: detections", none, flush=True)
     keep = [r for r in prev.get("rows", []) if (r["photo"], r["dist"], r["tilt"]) not in {(x["photo"], x["dist"], x["tilt"]) for x in rows}]
     rows = keep + rows

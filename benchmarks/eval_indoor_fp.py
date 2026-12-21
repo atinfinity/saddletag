@@ -91,7 +91,7 @@ def run_chunk(args):
                 st.MIN_SCORE = (-1.0, -1.0) if nofloor else floor
                 st.SMALL_MIN_SCORE2 = 0.0 if nofloor else floor2      # #132: the second-look floor is removed too
                 try:
-                    ds = st.detect(img, occluded=occ, tilted=tilted)
+                    ds = st.detect(img, occluded=occ, **({"tilted": True} if tilted else {}))
                 finally:
                     st.MIN_SCORE, st.SMALL_MIN_SCORE2 = floor, floor2
                 c = counts.setdefault(cname, {}).setdefault(kind, [0, 0, 0])   # views, detections, views with any

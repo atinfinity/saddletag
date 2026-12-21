@@ -231,7 +231,7 @@ def relook(gray, dets, lens, work_size=None, **kw):
         if v is None:
             continue
         crop = render_view(gray, lens, v)
-        for d in st.detect(crop, work_size=max(crop.shape), **kw):
+        for d in st.detect(crop, work_size=max(crop.shape), tilted=False, **kw):
             if d.hamming > MAX_HAMMING:
                 continue
             sad = to_image(lens, v, d.saddles)

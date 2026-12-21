@@ -686,7 +686,7 @@ def auto_work_size(h, w):
     return max(float(WORK_MIN), L / math.ceil(L / WORK_MAX))
 
 
-def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=False):
+def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
 
     small_tags controls the second look at small quad-like blobs that did not decode in the
@@ -729,7 +729,10 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     look in a crop, like the small blobs. Besides that, up to TILT_TEX_MAX places where the fine texture
     (|image - blur|) is dense get a look in a crop up-sampled 2x: this finds a tag whose black frame broke
     into pieces and so has no outline of its own (the crop fits the blob's bounding rectangle).
-    Off by default, results unchanged (cost: see docs/user/limitations.md).
+    Default None (automatic): only a frame in which nothing at all was found gets the fine-texture look, for
+    at most TILT_AUTO_MAX places whose long side is at most TILT_AUTO_LONG work px; a frame with a detection
+    is unchanged; a read with 2 corrected bits needs SMALL_MIN_SCORE2 as in the small-tag look. False: never (the result before this automatic look); True: the full look above. Cost: a
+    frame without any tag takes longer (see docs/user/limitations.md).
 
     work_size: long side (px) of the work image. Default None: `auto_work_size(h, w)`.
     """
@@ -912,6 +915,9 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     if tilted:
         out += _second_pass(gray, _tilt_texture(small_img), out, fx, fy, f, TILT_TEX_MAX, kc, grow=1.1, up=2.0,
                              rect=True)
+    elif tilted is None and not out and _k is None and small_tags != "off":
+        out += _second_pass(gray, _tilt_texture(small_img, TILT_AUTO_LONG), out, fx, fy, f, TILT_AUTO_MAX, kc,
+                             grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2)
     if lens is not None:
         from .lens import relook
         out = relook(gray, _dedupe(out), lens, work_size=work_size, refine=refine, small_tags=small_tags,
@@ -927,9 +933,11 @@ TILT_SHORT = (4, M * SMALL_BELOW)   # ... and whose short side (work px) lies in
 TILT_TEX_MAX = 4       # tilted=True: at most this many fine-texture blobs get a 2x look per frame
 TILT_TEX_T = 9         # ... where the smoothed fine-texture strength (grey levels) exceeds this
 TILT_TEX_DIM = (6, 140)  # ... and whose bounding box short side is at least / long side at most this (work px)
+TILT_AUTO_MAX = 2      # tilted=None: a frame with no detection gets the texture look for at most this many places
+TILT_AUTO_LONG = 80    # ... whose bounding box long side is at most this (work px)
 
 
-def _tilt_texture(img):
+def _tilt_texture(img, long_max=TILT_TEX_DIM[1]):
     """Where is fine texture dense? (strength, bounding box) of blobs of |img - blur(img)|, found on a
     half-size map, in work-image px. Needs no outline, so it also works when the tag's black frame is broken."""
     if min(img.shape[:2]) < 4:
@@ -940,7 +948,7 @@ def _tilt_texture(img):
     n, lab, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
     s = stats[1:]
     lo, hi = np.minimum(s[:, 2], s[:, 3]) * 2, np.maximum(s[:, 2], s[:, 3]) * 2
-    keep = np.nonzero((lo >= TILT_TEX_DIM[0]) & (hi <= TILT_TEX_DIM[1]) & (s[:, 4] * 4 >= 40))[0]
+    keep = np.nonzero((lo >= TILT_TEX_DIM[0]) & (hi <= long_max) & (s[:, 4] * 4 >= 40))[0]
     res = []
     for i in keep:
         x, y, bw, bh = (int(v) for v in s[i, :4])
@@ -1656,10 +1664,10 @@ class Tracker:
             return None
         f = max(side / 64.0, 0.5)                                  # tag ~64 px wide in the work image
         crop, ws = gray[y0:y1, x0:x1], max(x1 - x0, y1 - y0) / f
-        ds = [d for d in detect(crop, work_size=ws, small_tags="off")
+        ds = [d for d in detect(crop, work_size=ws, small_tags="off", tilted=False)
               if d.id == prev.id]   # the crop is already scaled to the tag: no second look needed
         if not ds and self.occluded:
-            ds = [d for d in detect(crop, work_size=ws, small_tags="off", occluded=True) if d.id == prev.id]
+            ds = [d for d in detect(crop, work_size=ws, small_tags="off", occluded=True, tilted=False) if d.id == prev.id]
         if not ds:
             return None
         return _shift(ds[0], x0, y0)
