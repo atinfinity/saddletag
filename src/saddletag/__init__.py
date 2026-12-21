@@ -762,7 +762,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     occluded=True also tries to rebuild the frame of a tag that a finger or object cuts into
     (the outline is rebuilt from its long straight edges; needs refine=True). It accepts such a
     tag only if every readable bit matches, at most one bit is unreadable, and the frame and score
-    checks pass. Costs about +3.5 ms per frame (720p: 5.9 ms with or without a tag, vs 2.4 / 2.3 ms by default); off by default.
+    checks pass. Costs about +1.8 ms per frame (720p: 4.2 ms with or without a tag, vs 2.4 / 2.3 ms by default); off by default.
 
     With refine=True, a candidate that fails the frame check and has no exact dictionary word is also
     tried against templates of the 128 words under straight blur (strong motion blur, about 2 modules
