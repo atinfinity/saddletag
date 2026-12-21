@@ -492,6 +492,38 @@ def _isect(l1, l2):
     s = ((x2 - x1) * vy2 - (y2 - y1) * vx2) / det
     return (x1 + s * vx1, y1 + s * vy1)
 
+_RESCUE_ORDERS = {n: np.array([[c[o] for o in od] for c in itertools.combinations(range(n), 4)
+                               for od in ((0, 1, 2, 3), (0, 1, 3, 2), (0, 2, 1, 3))], np.intp) for n in range(4, _RESCUE_NLINES + 1)}
+
+
+_R1, _R3 = [3, 0, 1, 2], [1, 2, 3, 0]          # roll by +1 / -1 along the 4 corners
+
+
+def _rescue_orders(lines):
+    """The (combination, order) line indices of _rescue_quad that can still pass its shape tests, in the original order.
+    A numpy pre-test with margins wider than float error; the exact tests then run on the survivors only."""
+    n = len(lines)
+    IX = _RESCUE_ORDERS[n]
+    A = np.array([ln[:4] for ln in lines], np.float64)                  # vx, vy, x, y
+    vx, vy, px, py = A[:, 0], A[:, 1], A[:, 2], A[:, 3]
+    det = vx[:, None] * vy[None] - vy[:, None] * vx[None]               # [i, j] = isect(line i, line j)
+    ok = np.abs(det) >= 1e-6 * (1 - 1e-6)
+    sv = np.where(ok, ((px[None] - px[:, None]) * vy[None] - (py[None] - py[:, None]) * vx[None]) / np.where(ok, det, 1.0), 0.0)
+    X = px[:, None] + sv * vx[:, None]; Y = py[:, None] + sv * vy[:, None]
+    P = IX; Q = IX[:, _R1]                                       # corner a = isect(line[a - 1], line[a])
+    cx, cy, cok = X[Q, P], Y[Q, P], ok[Q, P]
+    dx = cx[:, _R3] - cx; dy = cy[:, _R3] - cy
+    sd = np.hypot(dx, dy)
+    mn = sd.min(1)
+    keep = cok.all(1) & (mn >= _RESCUE_SEG_MIN * (1 - 1e-6)) & (sd.max(1) <= 3.0 * mn * (1 + 1e-6))
+    with np.errstate(all="ignore"):
+        keep &= (np.maximum(sd[:, 0] / sd[:, 2], sd[:, 2] / sd[:, 0]) <= 2.0 * (1 + 1e-6)) & \
+                (np.maximum(sd[:, 1] / sd[:, 3], sd[:, 3] / sd[:, 1]) <= 2.0 * (1 + 1e-6))
+    cr = dx * dy[:, _R3] - dy * dx[:, _R3]
+    keep &= (cr > -1e-6).all(1) | (cr < 1e-6).all(1)
+    return IX[keep].tolist()
+
+
 def _rescue_quad(cnt):
     """Rebuild a quad from the long straight runs left on a contour whose 4-corner approximation
     failed (a finger or object cut into or merged with the frame). Returns 4 points or None."""
@@ -531,28 +563,32 @@ def _rescue_quad(cnt):
         Lg = math.hypot(b[1] - a[1], b[2] - a[2])
         lines.append(((b[1] - a[1]) / Lg, (b[2] - a[2]) / Lg, a[1], a[2], g[4]))
     best = None
-    for comb in itertools.combinations(range(len(lines)), 4):
-        for order in ((0, 1, 2, 3), (0, 1, 3, 2), (0, 2, 1, 3)):
-            ls = [lines[comb[o]] for o in order]
-            pts = [_isect(ls[a - 1][:4], ls[a][:4]) for a in range(4)]
-            if any(q is None for q in pts): continue
-            sd = [math.hypot(pts[(a + 1) % 4][0] - pts[a][0], pts[(a + 1) % 4][1] - pts[a][1]) for a in range(4)]
-            if min(sd) < _RESCUE_SEG_MIN or max(sd) > 3.0 * min(sd): continue
-            if max(sd[0] / sd[2], sd[2] / sd[0], sd[1] / sd[3], sd[3] / sd[1]) > 2.0: continue
-            cr = [(pts[(a + 1) % 4][0] - pts[a][0]) * (pts[(a + 2) % 4][1] - pts[(a + 1) % 4][1]) -
-                  (pts[(a + 1) % 4][1] - pts[a][1]) * (pts[(a + 2) % 4][0] - pts[(a + 1) % 4][0]) for a in range(4)]
-            if not (all(c > 0 for c in cr) or all(c < 0 for c in cr)): continue
-            tot = 0.0; ok = True
-            for a in range(4):                    # 辺 a の上にある支え = まとめた辺の区間と [0, sd] の重なり
-                ux, uy = (pts[(a + 1) % 4][0] - pts[a][0]) / sd[a], (pts[(a + 1) % 4][1] - pts[a][1]) / sd[a]
-                sp = 0.0
-                for (L, x0, y0, x1, y1) in ls[a][4]:
-                    s0 = (x0 - pts[a][0]) * ux + (y0 - pts[a][1]) * uy; s1 = (x1 - pts[a][0]) * ux + (y1 - pts[a][1]) * uy
-                    sp += max(0.0, min(max(s0, s1), sd[a]) - max(min(s0, s1), 0.0))
-                if sp < _RESCUE_SUP * sd[a]: ok = False; break
-                tot += sp
-            if not ok or tot < _RESCUE_COVER * sum(sd): continue
-            if best is None or tot > best[0]: best = (tot, pts, sd)
+    xs = {}                                       # 直線の組 (i, j) の交点は、組み合わせをまたいで同じなので 1 度だけ求める
+    for ix in _rescue_orders(lines):
+        ls = [lines[o] for o in ix]
+        pts = []
+        for a in range(4):
+            k = (ix[a - 1], ix[a])
+            if k not in xs: xs[k] = _isect(ls[a - 1][:4], ls[a][:4])
+            pts.append(xs[k])
+        if any(q is None for q in pts): continue
+        sd = [math.hypot(pts[(a + 1) % 4][0] - pts[a][0], pts[(a + 1) % 4][1] - pts[a][1]) for a in range(4)]
+        if min(sd) < _RESCUE_SEG_MIN or max(sd) > 3.0 * min(sd): continue
+        if max(sd[0] / sd[2], sd[2] / sd[0], sd[1] / sd[3], sd[3] / sd[1]) > 2.0: continue
+        cr = [(pts[(a + 1) % 4][0] - pts[a][0]) * (pts[(a + 2) % 4][1] - pts[(a + 1) % 4][1]) -
+              (pts[(a + 1) % 4][1] - pts[a][1]) * (pts[(a + 2) % 4][0] - pts[(a + 1) % 4][0]) for a in range(4)]
+        if not (all(c > 0 for c in cr) or all(c < 0 for c in cr)): continue
+        tot = 0.0; ok = True
+        for a in range(4):                    # 辺 a の上にある支え = まとめた辺の区間と [0, sd] の重なり
+            ux, uy = (pts[(a + 1) % 4][0] - pts[a][0]) / sd[a], (pts[(a + 1) % 4][1] - pts[a][1]) / sd[a]
+            sp = 0.0
+            for (L, x0, y0, x1, y1) in ls[a][4]:
+                s0 = (x0 - pts[a][0]) * ux + (y0 - pts[a][1]) * uy; s1 = (x1 - pts[a][0]) * ux + (y1 - pts[a][1]) * uy
+                sp += max(0.0, min(max(s0, s1), sd[a]) - max(min(s0, s1), 0.0))
+            if sp < _RESCUE_SUP * sd[a]: ok = False; break
+            tot += sp
+        if not ok or tot < _RESCUE_COVER * sum(sd): continue
+        if best is None or tot > best[0]: best = (tot, pts, sd)
     if best is None: return None
     _, pts, sd = best
     c = cnt.reshape(-1, 2).astype(np.float32)
@@ -587,9 +623,9 @@ def _rescue_quad_ok(pts):
 def _rescue_refit(c, pts):
     """Refit each side to the outline points near it (a side with too few points is kept)."""
     P = np.float32(pts); D = np.roll(P, -1, 0) - P; Ls = np.hypot(D[:, 0], D[:, 1]); U = D / Ls[:, None]
-    r = c[None] - P[:, None]                                          # (4, n, 2)
-    s_ = r[..., 0] * U[:, None, 0] + r[..., 1] * U[:, None, 1]
-    dist = np.abs(r[..., 0] * U[:, None, 1] - r[..., 1] * U[:, None, 0])
+    r0 = c[:, 0][None] - P[:, 0:1]; r1 = c[:, 1][None] - P[:, 1:2]    # (4, n) offsets from each side's start
+    s_ = r0 * U[:, 0:1] + r1 * U[:, 1:2]
+    dist = np.abs(r0 * U[:, 1:2] - r1 * U[:, 0:1])
     sel_all = (dist < _RESCUE_TOL) & (s_ > 0.1 * Ls[:, None]) & (s_ < 0.9 * Ls[:, None])
     cnts = sel_all.sum(1)
     fl = []
@@ -607,15 +643,16 @@ def _rescue_u_quads(cnt):
     poly = cv2.approxPolyDP(cnt, _RESCUE_U_EPS, True).reshape(-1, 2).astype(np.float64)
     m = len(poly)
     if m < 4: return []
-    v = np.roll(poly, -1, 0) - poly; L = np.hypot(v[:, 0], v[:, 1])
-    vp = np.roll(v, 1, 0); Lp = np.roll(L, 1)                                                # run before vertex i
+    nx = np.arange(1, m + 1); nx[-1] = 0; pv = np.arange(-1, m - 1)                          # next / previous index (cheaper than np.roll)
+    v = poly[nx] - poly; L = np.hypot(v[:, 0], v[:, 1])
+    vp = v[pv]; Lp = L[pv]                                                                   # run before vertex i
     turn = vp[:, 0] * v[:, 1] - vp[:, 1] * v[:, 0]                                           # at vertex i
     cosa = -(vp * v).sum(1) / np.maximum(Lp * L, 1e-9)         # cos of the interior angle at vertex i
     lo, hi = _RESCUE_U_SIDE; a0, a1 = _RESCUE_U_ANG
     c1, c0 = math.cos(math.radians(a1)), math.cos(math.radians(a0))
     ang = (cosa > c1) & (cosa < c0)                            # turn between a0 and a1 degrees
-    Lm, Ln = np.roll(L, 1), np.roll(L, -1)                    # runs A (before) and C (after) of each run B
-    turn_n, ang_n = np.roll(turn, -1), np.roll(ang, -1)       # turn / angle ok at the far end of B
+    Lm, Ln = Lp, L[nx]                                        # runs A (before) and C (after) of each run B
+    turn_n, ang_n = turn[nx], ang[nx]                         # turn / angle ok at the far end of B
     ok = ((L >= _RESCUE_SEG_MIN) & (Lm >= lo * L) & (Lm <= hi * L) & (Ln >= lo * L) & (Ln <= hi * L)
           & (turn * turn_n > 0) & ang & ang_n)
     js = np.flatnonzero(ok)
@@ -701,7 +738,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     occluded=True also tries to rebuild the frame of a tag that a finger or object cuts into
     (the outline is rebuilt from its long straight edges; needs refine=True). It accepts such a
     tag only if every readable bit matches, at most one bit is unreadable, and the frame and score
-    checks pass. Costs about +4 ms per frame (720p: 6.7 ms with a tag, 6.1 ms without, vs 2.4 / 1.8 ms by default); off by default.
+    checks pass. Costs about +3.5 ms per frame (720p: 5.9 ms with or without a tag, vs 2.4 / 2.3 ms by default); off by default.
 
     With refine=True, a candidate that fails the frame check and has no exact dictionary word is also
     tried against templates of the 128 words under straight blur (strong motion blur, about 2 modules
