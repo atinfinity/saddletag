@@ -12,25 +12,25 @@
  },
  "1280x720 sharp": {
   "SaddleTag": 2.11,
-  "SaddleTag tilted=True": 4.11,
+  "SaddleTag tilted=True": 3.93,
   "ArUco": 4.95,
   "AprilTag": 8.5
  },
  "1920x1080 sharp": {
   "SaddleTag": 3.98,
-  "SaddleTag tilted=True": 6.31,
+  "SaddleTag tilted=True": 5.98,
   "ArUco": 7.78,
   "AprilTag": 26.01
  },
  "1280x720 gaussian blur 2.5px": {
   "SaddleTag": 4.43,
-  "SaddleTag tilted=True": 6.51,
+  "SaddleTag tilted=True": 6.15,
   "ArUco": 4.9,
   "AprilTag": 8.5
  },
  "1280x720 motion blur 12px": {
   "SaddleTag": 4.41,
-  "SaddleTag tilted=True": 6.66,
+  "SaddleTag tilted=True": 6.55,
   "ArUco": 4.33,
   "AprilTag": 7.79
  }

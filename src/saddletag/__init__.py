@@ -983,7 +983,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     if tilt:
         out += _second_pass(gray, tilt, out, fx, fy, f, TILT_MAX, kc)
     if tilted:
-        out += _second_pass(gray, _tilt_texture(small_img), out, fx, fy, f, TILT_TEX_MAX, kc, grow=1.1, up=2.0,
+        out += _second_pass(gray, _tilt_texture(small_img), out, fx, fy, f, TILT_TEX_MAX, kc, grow=1.1, up=TILT_TEX_UP,
                              rect=True)
     elif tilted is None and not out and _k is None and small_tags != "off":
         out += _second_pass(gray, _tilt_texture(small_img, TILT_AUTO_LONG), out, fx, fy, f, TILT_AUTO_MAX, kc,
@@ -1100,6 +1100,7 @@ TILT_ASPECT = 1.8      # ... whose long side is at least this many times the sho
 TILT_SHORT = (4, M * SMALL_BELOW)   # ... and whose short side (work px) lies in this range
 TILT_TEX_MAX = 4       # tilted=True: at most this many fine-texture blobs get a 2x look per frame
 TILT_TEX_T = 9         # ... where the smoothed fine-texture strength (grey levels) exceeds this
+TILT_TEX_UP = 1.75     # ... and are re-read with this much up-sampling (#146)
 TILT_TEX_DIM = (6, 140)  # ... and whose bounding box short side is at least / long side at most this (work px)
 TILT_AUTO_MAX = 2      # tilted=None: a frame with no detection gets the texture look for at most this many places
 TILT_AUTO_LONG = 80    # ... whose bounding box long side is at most this (work px)
