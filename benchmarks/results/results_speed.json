@@ -29,9 +29,9 @@
   "AprilTag": 8.5
  },
  "1280x720 motion blur 12px": {
-  "SaddleTag": 5.69,
-  "SaddleTag tilted=True": 7.99,
-  "ArUco": 4.35,
-  "AprilTag": 7.82
+  "SaddleTag": 4.41,
+  "SaddleTag tilted=True": 6.66,
+  "ArUco": 4.33,
+  "AprilTag": 7.79
  }
 }

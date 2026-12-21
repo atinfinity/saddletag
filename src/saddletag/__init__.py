@@ -1066,6 +1066,8 @@ class _Model:
         clip(a * blur(sharp) + b),   blur = Gaussian(sigma) [* line(length, theta)]
     Blur parameters are in model pixels (image px * scale)."""
 
+    _lbase = None                                                    # (sigma, L, theta, model): see set_line_base
+
     def __init__(self, gray, tag_id, H, mpx, scale=1.0):
         self.ok = False
         c = cv2.perspectiveTransform(_SRC_SQ.reshape(-1, 1, 2).astype(np.float64), H).reshape(4, 2)
@@ -1123,21 +1125,38 @@ class _Model:
         L = self.L if L is None else L
         theta = self.theta if theta is None else theta
         s = max(sigma, 0.3)
-        gc = self._gcache                                            # reuse the last Gaussian (never modified in place)
-        if gc is not None and gc[0] == s:
-            v = gc[1]
+        lb = self._lbase
+        if lb is not None and L > 0.5 and L == lb[1] and theta == lb[2] and s >= lb[0]:
+            # line and Gaussian commute: G(s) * line = G(sqrt(s^2 - sb^2)) * [line * G(sb)]
+            v = lb[3]
+            if s > lb[0] * (1 + 1e-9):
+                v = cv2.GaussianBlur(v, (0, 0), float(np.sqrt(s * s - lb[0] * lb[0])))
         else:
-            v = cv2.GaussianBlur(self.sharpf, (0, 0), s)
-            v.setflags(write=False)
-            self._gcache = (s, v)
-        if L > 0.5:
-            v = _line_blur(v, L, theta, s)
+            gc = self._gcache                                        # reuse the last Gaussian (never modified in place)
+            if gc is not None and gc[0] == s:
+                v = gc[1]
+            else:
+                v = cv2.GaussianBlur(self.sharpf, (0, 0), s)
+                v.setflags(write=False)
+                self._gcache = (s, v)
+            if L > 0.5:
+                v = _line_blur(v, L, theta, s)
         if self.clipped:                                             # gain/offset from unsaturated pixels, then clip
             x, y = v.ravel()[self.unsat], self.realf[self.unsat]
             xm, ym = x.mean(), y.mean()
             a = float(((x - xm) @ (y - ym)) / (((x - xm) @ (x - xm)) + 1e-6))
             v = cv2.min(a * v + (ym - a * xm), self.top)
         return v
+
+    def set_line_base(self, sigma):
+        """Build the line blur once (on a Gaussian of `sigma`); `_model(s)` for s >= sigma with the same
+        L and theta then only adds the missing Gaussian instead of redoing the long line."""
+        self._lbase = None
+        if self.L > 0.5:
+            sb = max(sigma, 0.3)
+            v = _line_blur(cv2.GaussianBlur(self.sharpf, (0, 0), sb), self.L, self.theta, sb)
+            v.setflags(write=False)
+            self._lbase = (sb, self.L, self.theta, v)
 
     def score(self, sigma, L=None, theta=None):
         v = self._model(sigma, L, theta)
@@ -1275,6 +1294,18 @@ def _ic_align(tmpl, real, mask, iters=10):
     return P
 
 
+def _dense_fine_first(gray, tag_id, H, mpx, sd, sigma, L, theta):
+    """Round 0 at the full crop size (what the coarse-first shortcut skipped). Used when round 1 fails after a
+    round 0 on the coarse gate model, so that the result is never less precise than without the shortcut.
+    Returns the refined H, or the original H if this fails too."""
+    m = _Model(gray, tag_id, H, mpx, sd)
+    if not m.ok:
+        return H
+    m.L, m.theta = L * m.scale, theta
+    H2 = m.align(sigma * m.scale)
+    return H if H2 is None else H2
+
+
 def _dense(gray, d, H, mpx):
     """Pattern check, blur gate and - only for blurred or tiny tags - dense refinement.
     Saddle points drift under heavy blur because neighbouring modules bleed into the window; once
@@ -1301,16 +1332,23 @@ def _dense(gray, d, H, mpx):
     sigma, L = sigma / sg, L / sg                                # image px from here on
     sd = min(1.0, DEC_SIGMA / sigma)                             # a blurred image can be decimated
     H1, fit = H, sc
+    sigma0 = sigma
+    coarse_first = False                                         # round 0 was done on the coarse gate model
     for it in range(ROUNDS):
-        if it == 0 and abs(sd / sg - 1.0) < 0.1 and (sd >= 0.8) == (sg >= 0.8):
-            m = g                                                # same resolution as the gate: reuse it
+        same_res = abs(sd / sg - 1.0) < 0.1 and (sd >= 0.8) == (sg >= 0.8)
+        if it == 0 and ((L > 0 and sg < sd) or same_res):
+            m = g              # same resolution as the gate, or (line blur only) the gate is coarser: reuse it
+            coarse_first = not same_res
         else:
             m = _Model(gray, d.id, H1, mpx, sd)
         if not m.ok:
+            if it > 0 and coarse_first:
+                H1 = _dense_fine_first(gray, d.id, H, mpx, sd, sigma0, L, theta)
             break
         m.L, m.theta = L * m.scale, theta
         s = sigma * m.scale
         if it > 0:                                               # blur and pose refine each other
+            m.set_line_base(0.8 * s)                             # one long line for all the sigmas below
             s, fit = m.blur_sigma(0.8 * s, 1.25 * s, 3)
             sigma = s / m.scale
             # a blur this wide (std >= BLUR_WIDE modules) erases the data modules, so the frame alone would carry
@@ -1319,6 +1357,8 @@ def _dense(gray, d, H, mpx):
                 d.score = max(d.score, fit)
         H2 = m.align(s)
         if H2 is None:
+            if it > 0 and coarse_first:
+                H1 = _dense_fine_first(gray, d.id, H, mpx, sd, sigma0, L, theta)
             break
         H1 = H2
     if H1 is H or fit < DENSE_MIN_FIT:      # e.g. a shadow edge or an occluder: the model does not explain
