@@ -1,6 +1,6 @@
 """#6: a finger or object over part of the black frame breaks the outline, so the tag was not found.
 detect(..., occluded=True) rebuilds the frame from the long straight edges that remain. It is off by default
-(it costs about +4 ms per frame), so the default result must not change."""
+(it costs about +1.8 ms per frame), so the default result must not change."""
 import cv2
 import numpy as np
 import pytest
@@ -147,3 +147,13 @@ def test_three_sided_pre_test_drops_candidates_before_the_refit(monkeypatch):
     monkeypatch.setattr(st, "_rescue_refit", lambda *a: refits.append(1) or real(*a))
     st._rescue_u_quads(cnt, lambda pts: False)
     assert refits == []
+
+
+@pytest.mark.parametrize("sid,seed,occ", [(4, 1, DARK), (17, 6, DARK), (4, 1, BRIGHT)])
+def test_gate_passes_the_outline_that_rescues_an_occluded_tag(monkeypatch, sid, seed, occ):
+    img = _image(seed, sid, occ)
+    assert sid not in [d.id for d in st.detect(img)]            # only the rescue can find it
+    real, seen = st._rescue_gate, []
+    monkeypatch.setattr(st, "_rescue_gate", lambda b, c: seen.append(real(b, c)) or seen[-1])
+    assert sid in [d.id for d in st.detect(img, occluded=True)]
+    assert any(seen)

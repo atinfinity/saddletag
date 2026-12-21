@@ -481,7 +481,6 @@ _RESCUE_U_SIDE = (0.35, 2.5)   # side run length / base run length
 _RESCUE_U_ANG = (40.0, 140.0)  # turn at both visible corners
 _RESCUE_U_DMIN = 6.0      # shortest run (work px) that gives the direction of the 4th line
 _RESCUE_GATE_CROSS = 16   # fewest black/white changes along the 4 lines through the outline's box (#148; 0.8 x the lowest of 440 rescued outlines)
-_RESCUE_PRE_BAD = (12, 14)   # looser ring / quiet-zone limits for a three-sided candidate before its sides are refitted (#148)
 _RESCUE_U_MAX = 4         # base runs tried per outline (longest first); at most 3 candidates each
 
 
@@ -709,12 +708,11 @@ def _rescue_modules(q, gray, fx, fy):
 def _rescue_pick(cnt, gray, fx, fy, min_contrast):
     """occluded=True: the first candidate quad (the classic one, then the three-sided ones) whose sampled bits pass
     the rescue rule. Falls back to the classic quad (or None) when none does, so the caller rejects it as before.
-    A three-sided candidate first gets a looser frame test on its unrefitted corners (contrast, _RESCUE_PRE_BAD)."""
+    A three-sided candidate first gets the contrast test on its unrefitted corners (the frame tests need the refitted sides,
+    and at 2-3 px per module a 1.5 px corner error flips too many ring modules)."""
     def pre(pts):
-        modq, mod, _, _, white, black = _rescue_modules(np.float32(pts), gray, fx, fy)
-        mid = 0.5 * (white + black)
-        return (white - black >= min_contrast and 36 - int((mod[_RING] < mid).sum()) <= _RESCUE_PRE_BAD[0]
-                and 44 - int((modq[_QRING] > mid).sum()) <= _RESCUE_PRE_BAD[1])
+        white, black = _rescue_modules(np.float32(pts), gray, fx, fy)[4:]
+        return white - black >= min_contrast
     q0 = _rescue_quad(cnt)
     cands = ([q0] if q0 is not None else []) + _rescue_u_quads(cnt, pre)
     for q in cands:
@@ -762,7 +760,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     occluded=True also tries to rebuild the frame of a tag that a finger or object cuts into
     (the outline is rebuilt from its long straight edges; needs refine=True). It accepts such a
     tag only if every readable bit matches, at most one bit is unreadable, and the frame and score
-    checks pass. Costs about +1.8 ms per frame (720p: 4.2 ms with or without a tag, vs 2.4 / 2.3 ms by default); off by default.
+    checks pass. Costs about +1.9 ms per frame (720p: 4.3 ms with or without a tag, vs 2.4 / 2.3 ms by default); off by default.
 
     With refine=True, a candidate that fails the frame check and has no exact dictionary word is also
     tried against templates of the 128 words under straight blur (strong motion blur, about 2 modules
