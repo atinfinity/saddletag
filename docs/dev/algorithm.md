@@ -153,7 +153,7 @@ $k_c = \min(1,\ (p_{98} - p_{2}) / \mathrm{CONTRAST\_REF})$（`CONTRAST_REF` = 3
 
 1. 作業画像で $d = |I - \mathrm{blur}_{5\times5}(I)|$ を作り、`INTER_AREA` で 1/2 に縮めて 3×3 でならした $q$ を得る。
 2. $q$ が `TILT_TEX_T`（= 9）を超える画素を 8 連結で塊にし、外接の四角の短辺が 6 px 以上（作業画像の px、2 倍に戻して）、長辺が 140 px 以下、面積が 40 px² 以上のものだけ残す（`TILT_TEX_DIM`）。
-3. 塊の中の $q$ の平均を点数にして、点数の高い順に最大 `TILT_TEX_MAX`（= 4）個（既定の自動では `TILT_AUTO_MAX`（= 2）個、長辺 `TILT_AUTO_LONG`（= 80 px）以下）を、`_second_pass(grow=1.1, up=2.0, rect=True)` で、塊の外接矩形に合わせた長方形に切り出して（輪郭の見直しは長辺に合わせた正方形のまま）2 倍に拡大して `detect`（`tilted=False`）で読み直す。輪郭の候補で拾えたタグの中心にある塊は飛ばす。
+3. 塊の中の $q$ の平均を点数にして、点数の高い順に最大 `TILT_TEX_MAX`（= 4）個（既定の自動では `TILT_AUTO_MAX`（= 2）個、長辺 `TILT_AUTO_LONG`（= 80 px）以下）を、`_second_pass(grow=1.1, up=TILT_TEX_UP, rect=True)` で、塊の外接矩形に合わせた長方形に切り出して（輪郭の見直しは長辺に合わせた正方形のまま）`tilted=True` は 1.75 倍（`TILT_TEX_UP`。2 倍より 1080p で約 0.25 ms 速く、75° の検出率は 3 pt 下がる、#146）、既定の自動は 2 倍に拡大して `detect`（`tilted=False`）で読み直す。輪郭の候補で拾えたタグの中心にある塊は飛ばす。
 
 合成の画面＋映り込み 1.0 m・70° で輪郭の候補だけだと 26% だったのが 81% になります（[段ごとの集計](stage-funnel.md)）。成分ごとの Python の処理は絞り込んだ後だけで、位置出しは約 0.5 ms（1080p、試作の測定）です。
 
@@ -165,7 +165,7 @@ $k_c = \min(1,\ (p_{98} - p_{2}) / \mathrm{CONTRAST\_REF})$（`CONTRAST_REF` = 3
 
 - 1 回目の二値化と窓は変えません。窓を小さくする案は、強いブレのタグを大きく落とすため採りませんでした（#109）。
 - `tilted=False` では、増える処理は分岐だけです。`Tracker` と `lens=` には渡しません（切り出しの中では `tilted=False`）。
-- 費用は、候補の判定が 1 フレームあたり約 0.6 ms（輪郭 500 個ほど）、切り出しは 2〜3 個で数百 µs です。模様の位置出しを足した `tilted=True` は、鮮明な画像で 1280×720 が 2.1 ms から 4.1 ms、1920×1080 が 4.0 ms から 6.3 ms です（`benchmarks/results/results_speed.json`）。
+- 費用は、候補の判定が 1 フレームあたり約 0.6 ms（輪郭 500 個ほど）、切り出しは 2〜3 個で数百 µs です。模様の位置出しを足した `tilted=True` は、鮮明な画像で 1280×720 が 2.1 ms から 3.9 ms、1920×1080 が 4.0 ms から 6.0 ms です（`benchmarks/results/results_speed.json`）。
 
 ## 3. 検査と復号
 
