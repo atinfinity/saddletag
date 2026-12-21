@@ -480,6 +480,7 @@ _RESCUE_U_EPS = 1.5       # polygon tolerance (work px), fixed so that a long me
 _RESCUE_U_SIDE = (0.35, 2.5)   # side run length / base run length
 _RESCUE_U_ANG = (40.0, 140.0)  # turn at both visible corners
 _RESCUE_U_DMIN = 6.0      # shortest run (work px) that gives the direction of the 4th line
+_RESCUE_GATE_CROSS = 16   # fewest black/white changes along the 4 lines through the outline's box (#148; 0.8 x the lowest of 440 rescued outlines)
 _RESCUE_U_MAX = 4         # base runs tried per outline (longest first); at most 3 candidates each
 
 
@@ -636,9 +637,10 @@ def _rescue_refit(c, pts):
     return q if _rescue_quad_ok(q) else None
 
 
-def _rescue_u_quads(cnt):
+def _rescue_u_quads(cnt, pre=None):
     """Candidate quads from three consecutive straight runs (A, B, C) of the outline: two corners stay visible,
-    the 4th line is the line through the far ends of A and C, the run after C, or the run before A."""
+    the 4th line is the line through the far ends of A and C, the run after C, or the run before A.
+    pre(pts), when given, is a cheap test of the corners before the sides are refitted (False drops the candidate)."""
     if min(cv2.boundingRect(cnt)[2:]) < _RESCUE_BB_MIN: return []
     poly = cv2.approxPolyDP(cnt, _RESCUE_U_EPS, True).reshape(-1, 2).astype(np.float64)
     m = len(poly)
@@ -676,27 +678,47 @@ def _rescue_u_quads(cnt):
             seen.append(lD)
             pts = [_isect(lD, lA), _isect(lA, lB), _isect(lB, lC), _isect(lC, lD)]
             if not _rescue_quad_ok(pts) or cv2.contourArea(np.float32(pts)) < 0.5 * (M * MIN_MODULE_PX) ** 2: continue   # too small: detect() drops it anyway
+            if pre is not None and not pre(pts): continue
             q = _rescue_refit(c, pts)
             if q is not None: out.append(np.float32(q))
     return out
 
 
+def _rescue_gate(binary, cnt):
+    """Cheap test before _rescue_pick: a frame with a tag inside has a busy pattern along the lines through its
+    box; smooth blobs (hands, edges, shadows) do not. Never true for something the rescue would have accepted
+    in the golden set (lowest rescued outline: 21 changes, limit 16)."""
+    return _crossings(binary, *cv2.boundingRect(cnt)) >= _RESCUE_GATE_CROSS
+
+
+def _rescue_modules(q, gray, fx, fy):
+    """Sample the 8x8 module grid (and its quiet-zone ring) under the quad q (work px)."""
+    quad = q[::-1].copy() if cv2.contourArea(q.reshape(4, 1, 2), True) < 0 else q.copy()   # clockwise
+    quad[:, 0] = (quad[:, 0] + 0.5) * fx - 0.5; quad[:, 1] = (quad[:, 1] + 0.5) * fy - 0.5
+    H = cv2.getPerspectiveTransform(_SRC_SQ, quad)
+    patch = cv2.warpPerspective(gray, H @ _CAN, (_MQ * _Q, _MQ * _Q),
+                                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+    modq = patch.reshape(_MQ, _Q, _MQ, _Q)[:, 1:3, :, 1:3].astype(np.float32).mean((1, 3))
+    mod = modq[1:-1, 1:-1]; inner = mod[1:-1, 1:-1].reshape(N, 2, N, 2)
+    diag = inner[:, 0, :, 0] + inner[:, 1, :, 1]; anti = inner[:, 0, :, 1] + inner[:, 1, :, 0]
+    white = np.maximum(diag, anti).mean() * 0.5; black = np.minimum(diag, anti).mean() * 0.5
+    return modq, mod, diag, anti, white, black
+
+
 def _rescue_pick(cnt, gray, fx, fy, min_contrast):
     """occluded=True: the first candidate quad (the classic one, then the three-sided ones) whose sampled bits pass
-    the rescue rule. Falls back to the classic quad (or None) when none does, so the caller rejects it as before."""
+    the rescue rule. Falls back to the classic quad (or None) when none does, so the caller rejects it as before.
+    A three-sided candidate first gets the contrast test on its unrefitted corners (the frame tests need the refitted sides,
+    and at 2-3 px per module a 1.5 px corner error flips too many ring modules)."""
+    def pre(pts):
+        white, black = _rescue_modules(np.float32(pts), gray, fx, fy)[4:]
+        return white - black >= min_contrast
     q0 = _rescue_quad(cnt)
-    cands = ([q0] if q0 is not None else []) + _rescue_u_quads(cnt)
+    cands = ([q0] if q0 is not None else []) + _rescue_u_quads(cnt, pre)
     for q in cands:
-        quad = q[::-1].copy() if cv2.contourArea(q.reshape(4, 1, 2), True) < 0 else q.copy()   # clockwise
-        quad[:, 0] = (quad[:, 0] + 0.5) * fx - 0.5; quad[:, 1] = (quad[:, 1] + 0.5) * fy - 0.5
-        H = cv2.getPerspectiveTransform(_SRC_SQ, quad)
-        patch = cv2.warpPerspective(gray, H @ _CAN, (_MQ * _Q, _MQ * _Q),
-                                    flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
-        modq = patch.reshape(_MQ, _Q, _MQ, _Q)[:, 1:3, :, 1:3].astype(np.float32).mean((1, 3))
-        mod = modq[1:-1, 1:-1]; inner = mod[1:-1, 1:-1].reshape(N, 2, N, 2)
-        diag = inner[:, 0, :, 0] + inner[:, 1, :, 1]; anti = inner[:, 0, :, 1] + inner[:, 1, :, 0]
+        modq, mod, diag, anti, white, black = _rescue_modules(q, gray, fx, fy)
+        mid = 0.5 * (white + black)
         v = (diag - anti) * 0.5
-        white = np.maximum(diag, anti).mean() * 0.5; black = np.minimum(diag, anti).mean() * 0.5; mid = 0.5 * (white + black)
         if white - black < min_contrast: continue
         er_m = np.abs(v) < ERASED_BELOW * (white - black)
         word = _to_word(v > 0); tid, k = _decode(word, er_m)
@@ -738,7 +760,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     occluded=True also tries to rebuild the frame of a tag that a finger or object cuts into
     (the outline is rebuilt from its long straight edges; needs refine=True). It accepts such a
     tag only if every readable bit matches, at most one bit is unreadable, and the frame and score
-    checks pass. Costs about +3.5 ms per frame (720p: 5.9 ms with or without a tag, vs 2.4 / 2.3 ms by default); off by default.
+    checks pass. Costs about +1.9 ms per frame (720p: 4.3 ms with or without a tag, vs 2.4 / 2.3 ms by default); off by default.
 
     With refine=True, a candidate that fails the frame check and has no exact dictionary word is also
     tried against templates of the 128 words under straight blur (strong motion blur, about 2 modules
@@ -843,7 +865,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         approx = cv2.approxPolyDP(cnt, 0.03 * len(cnt), True)
         resc = None
         if len(approx) != 4 or not cv2.isContourConvex(approx):
-            resc = _rescue_pick(cnt, gray, fx, fy, min_contrast) if (occluded and refine and n >= _RESCUE_MIN_N) else None
+            resc = (_rescue_pick(cnt, gray, fx, fy, min_contrast)
+                    if (occluded and refine and n >= _RESCUE_MIN_N and _rescue_gate(binary, cnt)) else None)
             if resc is None:
                 if tilted and n >= 4 * M and not is_small:
                     _tilt_candidate(cnt, small_img, min_std, tilt)
