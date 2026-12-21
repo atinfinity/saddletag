@@ -134,3 +134,16 @@ def test_gate_stops_the_rescue_for_a_smooth_outline(monkeypatch):
     monkeypatch.setattr(st, "_RESCUE_GATE_CROSS", 0)
     st.detect(img, occluded=True)
     assert calls
+
+
+def test_three_sided_pre_test_drops_candidates_before_the_refit(monkeypatch):
+    cnt = np.array([[0, 0], [40, 0], [40, 40], [0, 40]], np.int32).reshape(-1, 1, 2)
+    assert st._rescue_u_quads(cnt)
+    seen = []
+    assert st._rescue_u_quads(cnt, lambda pts: seen.append(pts) and False) == []
+    assert seen
+    refits = []
+    real = st._rescue_refit
+    monkeypatch.setattr(st, "_rescue_refit", lambda *a: refits.append(1) or real(*a))
+    st._rescue_u_quads(cnt, lambda pts: False)
+    assert refits == []

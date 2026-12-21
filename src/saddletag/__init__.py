@@ -481,6 +481,7 @@ _RESCUE_U_SIDE = (0.35, 2.5)   # side run length / base run length
 _RESCUE_U_ANG = (40.0, 140.0)  # turn at both visible corners
 _RESCUE_U_DMIN = 6.0      # shortest run (work px) that gives the direction of the 4th line
 _RESCUE_GATE_CROSS = 16   # fewest black/white changes along the 4 lines through the outline's box (#148; 0.8 x the lowest of 440 rescued outlines)
+_RESCUE_PRE_BAD = (12, 14)   # looser ring / quiet-zone limits for a three-sided candidate before its sides are refitted (#148)
 _RESCUE_U_MAX = 4         # base runs tried per outline (longest first); at most 3 candidates each
 
 
@@ -637,9 +638,10 @@ def _rescue_refit(c, pts):
     return q if _rescue_quad_ok(q) else None
 
 
-def _rescue_u_quads(cnt):
+def _rescue_u_quads(cnt, pre=None):
     """Candidate quads from three consecutive straight runs (A, B, C) of the outline: two corners stay visible,
-    the 4th line is the line through the far ends of A and C, the run after C, or the run before A."""
+    the 4th line is the line through the far ends of A and C, the run after C, or the run before A.
+    pre(pts), when given, is a cheap test of the corners before the sides are refitted (False drops the candidate)."""
     if min(cv2.boundingRect(cnt)[2:]) < _RESCUE_BB_MIN: return []
     poly = cv2.approxPolyDP(cnt, _RESCUE_U_EPS, True).reshape(-1, 2).astype(np.float64)
     m = len(poly)
@@ -677,6 +679,7 @@ def _rescue_u_quads(cnt):
             seen.append(lD)
             pts = [_isect(lD, lA), _isect(lA, lB), _isect(lB, lC), _isect(lC, lD)]
             if not _rescue_quad_ok(pts) or cv2.contourArea(np.float32(pts)) < 0.5 * (M * MIN_MODULE_PX) ** 2: continue   # too small: detect() drops it anyway
+            if pre is not None and not pre(pts): continue
             q = _rescue_refit(c, pts)
             if q is not None: out.append(np.float32(q))
     return out
@@ -689,22 +692,35 @@ def _rescue_gate(binary, cnt):
     return _crossings(binary, *cv2.boundingRect(cnt)) >= _RESCUE_GATE_CROSS
 
 
+def _rescue_modules(q, gray, fx, fy):
+    """Sample the 8x8 module grid (and its quiet-zone ring) under the quad q (work px)."""
+    quad = q[::-1].copy() if cv2.contourArea(q.reshape(4, 1, 2), True) < 0 else q.copy()   # clockwise
+    quad[:, 0] = (quad[:, 0] + 0.5) * fx - 0.5; quad[:, 1] = (quad[:, 1] + 0.5) * fy - 0.5
+    H = cv2.getPerspectiveTransform(_SRC_SQ, quad)
+    patch = cv2.warpPerspective(gray, H @ _CAN, (_MQ * _Q, _MQ * _Q),
+                                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+    modq = patch.reshape(_MQ, _Q, _MQ, _Q)[:, 1:3, :, 1:3].astype(np.float32).mean((1, 3))
+    mod = modq[1:-1, 1:-1]; inner = mod[1:-1, 1:-1].reshape(N, 2, N, 2)
+    diag = inner[:, 0, :, 0] + inner[:, 1, :, 1]; anti = inner[:, 0, :, 1] + inner[:, 1, :, 0]
+    white = np.maximum(diag, anti).mean() * 0.5; black = np.minimum(diag, anti).mean() * 0.5
+    return modq, mod, diag, anti, white, black
+
+
 def _rescue_pick(cnt, gray, fx, fy, min_contrast):
     """occluded=True: the first candidate quad (the classic one, then the three-sided ones) whose sampled bits pass
-    the rescue rule. Falls back to the classic quad (or None) when none does, so the caller rejects it as before."""
+    the rescue rule. Falls back to the classic quad (or None) when none does, so the caller rejects it as before.
+    A three-sided candidate first gets a looser frame test on its unrefitted corners (contrast, _RESCUE_PRE_BAD)."""
+    def pre(pts):
+        modq, mod, _, _, white, black = _rescue_modules(np.float32(pts), gray, fx, fy)
+        mid = 0.5 * (white + black)
+        return (white - black >= min_contrast and 36 - int((mod[_RING] < mid).sum()) <= _RESCUE_PRE_BAD[0]
+                and 44 - int((modq[_QRING] > mid).sum()) <= _RESCUE_PRE_BAD[1])
     q0 = _rescue_quad(cnt)
-    cands = ([q0] if q0 is not None else []) + _rescue_u_quads(cnt)
+    cands = ([q0] if q0 is not None else []) + _rescue_u_quads(cnt, pre)
     for q in cands:
-        quad = q[::-1].copy() if cv2.contourArea(q.reshape(4, 1, 2), True) < 0 else q.copy()   # clockwise
-        quad[:, 0] = (quad[:, 0] + 0.5) * fx - 0.5; quad[:, 1] = (quad[:, 1] + 0.5) * fy - 0.5
-        H = cv2.getPerspectiveTransform(_SRC_SQ, quad)
-        patch = cv2.warpPerspective(gray, H @ _CAN, (_MQ * _Q, _MQ * _Q),
-                                    flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
-        modq = patch.reshape(_MQ, _Q, _MQ, _Q)[:, 1:3, :, 1:3].astype(np.float32).mean((1, 3))
-        mod = modq[1:-1, 1:-1]; inner = mod[1:-1, 1:-1].reshape(N, 2, N, 2)
-        diag = inner[:, 0, :, 0] + inner[:, 1, :, 1]; anti = inner[:, 0, :, 1] + inner[:, 1, :, 0]
+        modq, mod, diag, anti, white, black = _rescue_modules(q, gray, fx, fy)
+        mid = 0.5 * (white + black)
         v = (diag - anti) * 0.5
-        white = np.maximum(diag, anti).mean() * 0.5; black = np.minimum(diag, anti).mean() * 0.5; mid = 0.5 * (white + black)
         if white - black < min_contrast: continue
         er_m = np.abs(v) < ERASED_BELOW * (white - black)
         word = _to_word(v > 0); tid, k = _decode(word, er_m)
