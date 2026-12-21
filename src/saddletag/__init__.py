@@ -1088,7 +1088,7 @@ def _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy):
     quads = [_quad_outline(q) for q in (_blur_quad(c, small_img, min_std) for c in cs if BLUR_MIN_LEN <= len(c) <= BLUR_MAX_LEN) if q is not None]
     if not quads:
         return []
-    return [d for d in detect(gray, work_size=work_size, small_tags="off", _k=kc, _quads=(quads, small_img, fx, fy, binary))
+    return [d for d in detect(gray, work_size=work_size, small_tags="off", tilted=False, _k=kc, _quads=(quads, small_img, fx, fy, binary))
             if d.fit is not None and d.fit >= _BLURDEC_MIN_FIT and d.blur is not None and d.blur[1] > 0.5]
 
 
