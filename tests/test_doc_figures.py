@@ -16,10 +16,10 @@ def _load():
 
 
 def test_doc_figures(tmp_path):
-    """All 19 figures are drawn (failure, defocus and uneven figures with 2 images per condition) and stay small."""
+    """All 20 figures are drawn (failure, defocus, uneven and backlight figures with 2 images per condition) and stay small."""
     mod = _load()
     stats = mod.main(tmp_path, n=2)
-    assert sorted(stats) == sorted(mod.FIGURES) and len(stats) == 19
+    assert sorted(stats) == sorted(mod.FIGURES) and len(stats) == 20
     for name, (path, shape, _) in stats.items():
         img = cv2.imread(str(path))
         assert img is not None and img.shape == shape, name
@@ -34,10 +34,10 @@ def test_doc_figures(tmp_path):
     assert s["dense_fit"]["rms1"] < s["dense_fit"]["rms0"]
     assert s["lens_view"]["found"] == 1
     assert s["getting_started"]["frames"] == 30
-    for key in ("failures", "defocus", "uneven"):
+    for key in ("failures", "defocus", "uneven", "backlight"):
         for count, n, _ in s[key].values():
             assert 0 <= count <= n
-    assert len(s["defocus"]) == 8 and len(s["uneven"]) == 8      # 4 conditions x (SaddleTag, ArUco)
+    assert len(s["defocus"]) == 8 and len(s["uneven"]) == 8 and len(s["backlight"]) == 8      # 4 conditions x (SaddleTag, ArUco)
     assert s["pose_points"]["corners"] == 4 and 24 <= s["pose_points"]["saddles"] <= 36
     assert s["threshold_free"]["bits"] == [1, 1, 1]
 
