@@ -6,7 +6,7 @@
 
 ![難しい条件での検出例（合成画像）](https://atinfinity.github.io/saddletag/saddletag_hard_cases.png)
 
-難しい条件での検出例です（合成画像で、実機ではありません）。ぼけ（σ=3 px）、直線ブレ（12 px）、白飛び（×1.7）、内側 20% の遮蔽、2.5 m の遠方、60° の傾き、75° の傾き（`tilted=True`）です。緑が四隅を結ぶ枠、マゼンタが読み取ったサドル点、左下の数字は 20 枚のうち ID と四隅が正しかった枚数です。各条件の 1 枚目をそのまま載せていて、検出できた画像を選んではいません。条件の詳細は [評価](https://atinfinity.github.io/saddletag/user/evaluation/#難しい条件での検出例) にあります。
+難しい条件での検出例です（合成画像で、実機ではありません）。ぼけ（σ=3 px）、直線ブレ（12 px）、白飛び（×1.7）、内側 20% の遮蔽、2.5 m の遠方、60° の傾き、75° の傾き、円盤状の強いピンぼけ（半径 1 モジュール）、辺 10% の遮蔽（`occluded=True`）、24 px の直線ブレ（`strong_blur=True`）です。緑が四隅を結ぶ枠、マゼンタが読み取ったサドル点、左下の数字は 20 枚のうち ID と四隅が正しかった枚数です。各条件の 1 枚目をそのまま載せていて、検出できた画像を選んではいません。条件の詳細は [評価](https://atinfinity.github.io/saddletag/user/evaluation/#難しい条件での検出例) にあります。
 
 ![合成動画での追跡結果](https://atinfinity.github.io/saddletag/saddletag_tracking.gif)
 

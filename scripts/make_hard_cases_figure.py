@@ -1,4 +1,4 @@
-"""Render the "hard conditions" figure of docs/user/evaluation.md: 7 conditions, 20 seeded synthetic images each.
+"""Render the "hard conditions" figure of docs/user/evaluation.md: 10 conditions, 20 seeded synthetic images each.
 
     uv run python scripts/make_hard_cases_figure.py [--out docs/saddletag_hard_cases.png]
 
@@ -33,11 +33,14 @@ CONDITIONS = [
     ("occluded 20%", dict(occ=0.20)),
     ("2.5 m", dict(dist=2.5)),
     ("tilt 60 deg", dict(tilt=60.0)),
-    ("tilt 75, tilted=True", dict(tilt=75.0, tilted=True, los=True)),   # only this one is judged with detect(tilted=True)
+    ("tilt 75 deg", dict(tilt=75.0, los=True)),          # 75 deg from the line of sight, default detect()
+    ("disk defocus r=1.0", dict(disk=1.0, tilt=0.0)),   # disk radius in modules (as benchmarks/eval_defocus.py), facing the camera
+    ("edge 10%, occluded=True", dict(edge=0.10, kw=dict(occluded=True))),     # one outer edge hidden (bench_occlusion "edge")
+    ("motion 24, strong_blur", dict(motion=24.0, kw=dict(strong_blur=True))),
 ]
-COLS = 4
+COLS = 5
 THOROUGH = {"2.5 m"}      # conditions whose same 20 images are also counted with small_tags="thorough" (not drawn)
-DEFAULT_TOO = {"tilt 75, tilted=True"}   # conditions whose same 20 images are also counted with the default detect() (not drawn)
+DEFAULT_TOO = {"edge 10%, occluded=True", "motion 24, strong_blur"}   # also counted with the default detect() (not drawn)
 
 
 def motion_blur(img, rng, motion):
@@ -52,6 +55,16 @@ def motion_blur(img, rng, motion):
     return cv2.filter2D(img, -1, ker / ker.sum())
 
 
+def disk_kernel(r):
+    """Disk of radius r px, edges averaged on an 8x sub-grid (same kernel as benchmarks/eval_defocus.py)."""
+    n = int(np.ceil(r)) + 1
+    ax = np.arange(-n * 8, n * 8 + 1) / 8
+    yy, xx = np.meshgrid(ax, ax, indexing="ij")
+    k = (xx ** 2 + yy ** 2 <= r * r).astype(np.float32)
+    k = cv2.resize(k, (2 * n + 1, 2 * n + 1), interpolation=cv2.INTER_AREA)
+    return k / k.sum()
+
+
 def interior_occluder(rng, frac):
     """Rectangle of area `frac` inside the black border, in tag units (as benchmarks/bench_occlusion.py)."""
     asp = rng.uniform(0.5, 2.0)
@@ -60,6 +73,17 @@ def interior_occluder(rng, frac):
     w, h = min(w, hi - lo), min(h, hi - lo)
     x = rng.uniform(lo, hi - w)
     y = rng.uniform(lo, hi - h)
+    r = [x, y, x + w, y + h]
+    for _ in range(int(rng.integers(0, 4))):
+        r = [1 - r[3], r[0], 1 - r[1], r[2]]
+    return (*r, int(rng.integers(60, 200)))
+
+
+def edge_occluder(rng, frac):
+    """Rectangle of area `frac` centred on the middle part of one outer edge (as benchmarks/bench_occlusion.py)."""
+    asp = rng.uniform(0.5, 2.0)
+    w, h = np.sqrt(frac * asp), np.sqrt(frac / asp)
+    x, y = rng.uniform(0.2, 0.8) - w / 2, -h / 2
     r = [x, y, x + w, y + h]
     for _ in range(int(rng.integers(0, 4))):
         r = [1 - r[3], r[0], 1 - r[1], r[2]]
@@ -80,22 +104,32 @@ def make_image(bg, rng, p):
         ang = np.arctan2(np.linalg.norm(ax), d[2])
         Ra, _ = cv2.Rodrigues(ax / np.linalg.norm(ax) * ang)
         R = Ra @ R
-    occ = interior_occluder(rng, p["occ"]) if "occ" in p else None
+    occ = interior_occluder(rng, p["occ"]) if "occ" in p else edge_occluder(rng, p["edge"]) if "edge" in p else None
     tid = int(rng.integers(0, 32))
     motion = p.get("motion", 0.0)
+    after = bool(motion or "disk" in p)           # blur applied after rendering: add the noise afterwards
     img, Hc = rd.render(st.module_matrix(tid), SIZE, K, R, t, bg, rng, blur=p.get("blur", BLUR),
-                        noise=0 if motion else NOISE, gain=p.get("gain", 1.0), occ=occ)
+                        noise=0 if after else NOISE, gain=p.get("gain", 1.0), occ=occ)
     if motion:
         img = motion_blur(img, rng, motion)
+    if "disk" in p:
+        # whole image defocused by a disk whose radius is p["disk"] modules of the tag (module size from Hc)
+        gt = cv2.perspectiveTransform(np.float64([[[0, 0], [st.M, 0], [st.M, st.M], [0, st.M]]]), Hc)[0]
+        mod = np.mean(np.linalg.norm(gt - np.roll(gt, 1, 0), axis=1)) / st.M
+        img = cv2.filter2D(img.astype(np.float32), -1, disk_kernel(p["disk"] * mod),
+                           borderType=cv2.BORDER_REPLICATE)
+        img = np.clip(np.rint(img), 0, 255).astype(np.uint8)
+    if after:
         n16 = np.empty(img.shape, np.int16)
         cv2.randn(n16, 0, NOISE)
         img = cv2.add(img, n16, dtype=cv2.CV_8U)
     return img, tid, Hc
 
 
-def judge(img, tid, Hc, tol=TOL, small_tags="auto", tilted=False):
-    """(success, detection or None): the right ID, corners within `tol` px on average, and no other ID."""
-    dets = st.detect(img, small_tags=small_tags, tilted=True) if tilted else st.detect(img, small_tags=small_tags)
+def judge(img, tid, Hc, tol=TOL, small_tags="auto", **kw):
+    """(success, detection or None): the right ID, corners within `tol` px on average, and no other ID.
+    `kw` goes to detect() (e.g. occluded=True)."""
+    dets = st.detect(img, small_tags=small_tags, **kw)
     if any(d.id != tid for d in dets):
         return False, None
     mine = [d for d in dets if d.id == tid]
@@ -141,10 +175,10 @@ def build(conditions=CONDITIONS):
         rng = np.random.default_rng([SEED, i])
         cv2.setRNGSeed(SEED + i)
         count, first, thorough, plain = 0, None, 0, 0
-        tilted = p.get("tilted", False)
+        kw = p.get("kw", {})
         for j in range(N):
             img, tid, Hc = make_image(bg, rng, p)
-            ok, det = judge(img, tid, Hc, tilted=tilted)
+            ok, det = judge(img, tid, Hc, **kw)
             count += ok
             if name in THOROUGH:
                 thorough += judge(img, tid, Hc, small_tags="thorough")[0]
