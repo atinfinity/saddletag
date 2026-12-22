@@ -163,7 +163,7 @@ def tile(img, det, ok, name, count, Hc=None):
         sh = (mag - 1) / (2 * mag)        # cv2.resize maps source pixel p to mag * p + (mag - 1) / 2
         base._draw(patch, det, mag, x0 - sh, y0 - sh, label=False)
     base._text(patch, name, (8, 28), 0.7)
-    base._text(patch, f"{count}/{N}" if ok else f"not detected  {count}/{N}", (8, TILE - 10), 0.7)
+    base._text(patch, f"{count} of {N} OK" if ok else f"not detected  ({count} of {N} OK)", (8, TILE - 10), 0.7)
     return patch
 
 
