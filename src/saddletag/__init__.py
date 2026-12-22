@@ -314,6 +314,44 @@ def _shift(d, x0, y0):
     return d
 
 
+SAT_LEVEL = 245       # gray level from which a pixel counts as saturated (a window, a lamp, the sky)
+SAT_FRAC = 0.02       # share of saturated pixels from which the second look at the unlit threshold is taken
+MASK_LEVELS = (245, 160)   # the second look is taken once per level: pixels at or above it stay out of the local mean
+
+
+def _has_glare(img):
+    """True when at least SAT_FRAC of a coarse sample of the work image is saturated."""
+    sub = img[::4, ::4]
+    return cv2.countNonZero(cv2.threshold(sub, SAT_LEVEL - 1, 255, cv2.THRESH_BINARY)[1]) >= SAT_FRAC * sub.size
+
+
+def _adaptive_unlit(src, blk, c, level):
+    """`cv2.adaptiveThreshold(MEAN_C, BINARY_INV)` whose local mean leaves the bright pixels out. A bright window
+    right behind a dim tag lifts the plain mean above the whole tag, so paper and frame merge into one dark blob."""
+    f = src.astype(np.float32)
+    ok = (src < level).astype(np.float32)
+    k = (blk, blk)
+    num = cv2.boxFilter(f * ok, -1, k, borderType=cv2.BORDER_REPLICATE)
+    den = cv2.boxFilter(ok, -1, k, borderType=cv2.BORDER_REPLICATE)
+    mean = np.where(den > 1e-3, num / np.maximum(den, 1e-3), np.float32(255))
+    return (f < mean - c).astype(np.uint8) * 255
+
+
+def _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occluded, refine, small_tags, tilted):
+    """A bright area (window, lamp) covers part of the image: look again at a binary image whose local mean leaves the
+    bright pixels out (a tag in front of a window is dark next to it, but the plain mean lies above all of the tag).
+    The outlines go through the normal decoding; a tag the plain look found comes out twice and `_dedupe` merges it."""
+    out = []
+    for level in MASK_LEVELS:
+        binary = _adaptive_unlit(src, blk, adapt_c, level)
+        if DESPECKLE:
+            binary = cv2.bitwise_and(binary, cv2.threshold(cv2.blur(binary, (3, 3)), 255 * 2.5 / 9, 255, cv2.THRESH_BINARY)[1])
+        contours = cv2.findContours(binary, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]
+        out += detect(gray, work_size=work_size, small_tags=small_tags, tilted=tilted, occluded=occluded, refine=refine,
+                      _k=kc, _quads=(contours, small_img, fx, fy, binary))
+    return out
+
+
 def _contrast_scale(img):
     """1 unless the image is dim (p99.5 < DIM_BELOW); then min(1, (p98 - p2) / CONTRAST_REF)."""
     if CONTRAST_REF <= 0:
@@ -1031,6 +1069,9 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         out += _second_pass(gray, _tilt_texture(small_img, TILT_AUTO_LONG), out, fx, fy, f, TILT_AUTO_MAX, kc,
                              grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2)
     if strong_blur and refine and not out and _quads is None and _k is None: out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy)
+    if _quads is None and _k is None and _has_glare(small_img):
+        out += _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occluded, refine,
+                            small_tags, tilted)
     if lens is not None:
         from .lens import relook
         out = relook(gray, _dedupe(out), lens, work_size=work_size, refine=refine, small_tags=small_tags,
