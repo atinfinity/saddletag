@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/atinfinity/saddletag/compare/v0.2.0...v0.2.1) (2026-12-22)
+
+
+### Documentation
+
+* 難しい条件の例の数字を「18 of 20 OK」と書き、意味を説明に足す ([#157](https://github.com/atinfinity/saddletag/issues/157)) ([46f559e](https://github.com/atinfinity/saddletag/commit/46f559eb6b17a0e2af304bdae5b7486fb133d8c9))
+
 ## [0.2.0](https://github.com/atinfinity/saddletag/compare/v0.1.1...v0.2.0) (2026-12-22)
 
 
