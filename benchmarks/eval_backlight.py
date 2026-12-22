@@ -8,6 +8,7 @@ eval_defocus.py のものを使う（SaddleTag の既定、ArUco、AprilTag 3）
   uv run --group bench python benchmarks/eval_backlight.py run   --out OUT.jsonl [--baselines] [--n 30] [--nfree 50] [--workers 3] [--only SUBSTR]
   uv run --group bench python benchmarks/eval_backlight.py table OUT.jsonl [--write]    # 集計して results/backlight.json にも書く
 
+列は SaddleTag（既定）、SaddleTag backlight=True（同じ画像を `detect(backlight=True)` で読む、#165）、ArUco、AprilTag。
 `run` は何度でも再開できる（OUT.jsonl に終わった条件を足していく）。画像は検出器にもオプションにも依らない
 （`hits` は画像ごとの 0/1 で、ブランチ間で 1 枚ずつ比べられる）。時間は測らない。
 """
@@ -29,7 +30,8 @@ sys.path.insert(0, str(HERE))
 import eval_defocus as ed  # noqa: E402
 
 RESULTS = HERE / "results"
-METHODS = ed.METHODS                  # SaddleTag, ArUco, AprilTag
+BACKLIGHT = "SaddleTag backlight=True"   # 同じ画像・同じ ID を `detect(backlight=True)` で読む列（#165）
+METHODS = (ed.METHODS[0], BACKLIGHT) + ed.METHODS[1:]     # SaddleTag, SaddleTag backlight=True, ArUco, AprilTag
 SIZE = ed.SIZE                        # タグの一辺 [m]
 W0, H0 = 1280, 720
 SIZES = (48, 96)                      # 一辺 [px]（距離 1.9 / 0.96 m）
@@ -200,9 +202,9 @@ def make_image(sc, modules, level, rng_noise):
 def detect_corners(method, img):
     """[(id, corners 4x2)]。AprilTag は hamming ≤ 1、角は +0.5 px の補正（synth_common と同じ）。"""
     out = []
-    if method == "SaddleTag":                  # pupil_apriltags が無くても動く（CI）
+    if method in ("SaddleTag", BACKLIGHT):      # pupil_apriltags が無くても動く（CI）
         import saddletag as st
-        return [(int(d.id), np.asarray(d.corners, float)) for d in st.detect(img)]
+        return [(int(d.id), np.asarray(d.corners, float)) for d in st.detect(img, backlight=method == BACKLIGHT)]
     ds = ed.detectors()
     if method == "ArUco":
         cs, ids, _ = ds["aruco"].detectMarkers(img)
@@ -252,7 +254,7 @@ def run_task(a):
     li, layout, size, tilt, n, baselines, W, H = a
     level = LEVELS[li]
     level = LEVEL[level[0]]
-    methods = METHODS if baselines else METHODS[:1]
+    methods = METHODS if baselines else METHODS[:2]
     if baselines:
         ed.detectors()
     res = {m: dict(ok=0, wrong=0, far=0, loose=0, errs=[]) for m in methods}
@@ -275,10 +277,12 @@ def run_task(a):
     for i in range(n):
         r = np.random.default_rng(np.random.SeedSequence([SEEDS["scene"], lay, size, tilt, i]))
         sc = scene(r, W, H, size, tilt, LAYOUTS[lay])
-        ids = {m: int(r.integers(0, ed.n_ids(m))) for m in METHODS}
+        ids = {m: int(r.integers(0, ed.n_ids(m))) for m in ed.METHODS}
+        ids[BACKLIGHT] = ids["SaddleTag"]
         rn = level_noise_rng("noise", level["name"], lay, size, tilt, i)
         for m in methods:
-            img = make_image(sc, ed.modules_of(m, ids[m]), level, rn)
+            if m != BACKLIGHT:                          # BACKLIGHT は直前の SaddleTag と同じ画像（ノイズの乱数は進めない）
+                img = make_image(sc, ed.modules_of(m, ids[m]), level, rn)
             c = classify(detect_corners(m, img), ids[m], sc["center"], sc["corners"], size)
             e = res[m]
             e["ok"] += c["ok"]

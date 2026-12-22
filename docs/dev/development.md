@@ -90,7 +90,7 @@ CI の matrix と同じく、Python 3.12、3.13、3.14 でテスト、3.12 で l
 | `uv run python fetch_commons_cc0.py OUT_DIR [TARGET]` | `OUT_DIR` の画像と `manifest.csv` | 屋内写真（Wikimedia Commons の CC0）の取得 |
 | `uv run python eval_indoor_fp.py IMAGE_DIR [N_IMAGES] [WORKERS]` | `results_indoor_fp.json` | 屋内写真での誤検出と候補の分布 |
 | `uv run python eval_defocus.py run --out OUT.jsonl [--baselines] [--margins]` と `table OUT.jsonl [BASE.jsonl] --write` | `defocus.json` | 円盤状のピンぼけでの検出率と別の ID（#113）。`run` は途中から再開でき、`ideal` は理想の正面像で反転するブロックを数える |
-| `uv run --group bench python eval_backlight.py run --out OUT.jsonl --baselines` と `table OUT.jsonl --write` | `backlight.json` | 紙のタグの逆光（窓・露出・かぶりを振る合成）での 3 方式の検出率・別の ID・タグなしの誤検出（#162）。`run` は途中から再開できる |
+| `uv run --group bench python eval_backlight.py run --out OUT.jsonl --baselines` と `table OUT.jsonl --write` | `backlight.json` | 紙のタグの逆光（窓・露出・かぶりを振る合成）での 3 方式（SaddleTag は既定と `backlight=True` の 2 列）の検出率・別の ID・タグなしの誤検出（#162）。`run` は途中から再開できる |
 | `uv run python eval_uneven.py [N] [--baselines] [--stages] [--only SUBSTR] [--out NAME]` | `uneven.json` | 画面に出したタグの大きな傾きと映り込み（#109）。`--stages` は見落としがどの段階で落ちたかを数える |
 
 `bench_distortion.py`、`bench_shake.py`、`bench_shake_fakes.py` は `--out` で出力先を変えられます。評価の表は JSON から次のスクリプトで出します（リポジトリ直下から実行）。

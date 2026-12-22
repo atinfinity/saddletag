@@ -92,7 +92,7 @@ for d in st.detect(gray):
 ## 検出 detect
 
 ```python
-st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=False, lens=None, tilted=None, strong_blur=False)
+st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=False, lens=None, tilted=None, strong_blur=False, backlight=False)
 ```
 
 `gray` は 8 ビットのグレースケール画像（2 次元の `uint8` 配列）です。戻り値は `Detection` のリストです。
@@ -105,6 +105,7 @@ st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=False, le
 | `occluded` | `False` | 指や物が黒枠の一部にかかって輪郭が欠けたタグも探す |
 | `tilted` | `None`（= 自動） | 70° 前後以上に大きく傾いた細長いタグを探す。`None` は、検出が 1 つもなかったフレームだけ軽く見直す。`True` は毎フレーム広く探し、`False` は見直さない（[tilted](#tilted)） |
 | `strong_blur` | `False` | 強い直線ブレ（24 px 前後）のタグも探す。指定すると、検出が 1 つもなかったフレームだけ 2 回目の見直しが走るので、タグが写らないフレームは約 +30〜44% 遅くなる（[strong_blur](#strong_blur)） |
+| `backlight` | `False` | 窓や照明を背にして暗く写った紙のタグも探す。指定すると、画面の 2% 以上が飽和した画像だけ二値化を作り直して見直すので、その画像は約 2.5 倍遅くなる（[backlight](#backlight)） |
 | `lens` | `None` | 補正していない魚眼・広角画像を読むためのレンズモデル（上級。[lens=](#上級-魚眼広角レンズを補正せずに使う-lens) を参照） |
 
 ### work_size の自動
@@ -149,6 +150,12 @@ st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=False, le
 - いつ使うか: 手持ちで動かして強い直線ブレが出る画像（カメラやタグが速く動く場面）を読みたいとき。合成画像で 24 px の検出率が 65% から 91% になる（`Tracker` では 96 フレーム中 59 が 85。レンズつきでも同様）。ブレのない画像には効果がない。
 - 代償: **タグが写っていないフレームは約 +30〜44% 遅くなる**（1280×720 の込み入った背景で 1.85 ms が 2.67 ms、1080p で 3.17 ms が 4.22 ms、何もない画面で約 +9%。タグが写っているフレームは変わらない）。増えた検出は、位置の誤差が既定で検出したものより大きいことがある。数字の詳細は [既知の弱点](limitations.md#強い直線ブレ)。
 
+### backlight
+
+- `detect(gray, backlight=True)` で、窓や照明を背にして暗く写った紙のタグも探す（既定は `False`。指定しないときは判定もせず、出力も速度も変わらない）。白飛びした窓が二値化の局所平均を押し上げ、紙の白もタグの黒も平均より暗い 1 つの塊になって四角形が出ないので、作業画像の 2% 以上が飽和している（245 以上）画像だけ、局所平均から明るい画素（245 以上と 160 以上の 2 通り）を除いた二値化でもう一度輪郭を取り、通常の復号に通す。通常の結果と合わせ、重なる検出は 1 つにまとめる。`lens=` の読み直しには使わない。
+- いつ使うか: 紙のタグが窓や明るい照明を背にして暗く写る場面。合成画像で、窓がタグの後ろにあるとき（`behind`）の検出率が、タグの白が 4 段暗く写る EV-4 で 15% から 86%、全体で 49.7% から 86.9% になる（別の ID とタグなしの誤検出は 0 件のまま。[評価](evaluation.md#紙のタグの逆光単位-検出率---別の-id-の件数)）。窓のない画像には効果がない。
+- 代償: **画面の 2% 以上が飽和した画像は検出が約 2.5 倍遅くなる**（手元の室内写真 575 枚のうち 106 枚、18% が該当し、その検出の中央値は 4.4 ms から 11.2 ms。写真全体では中央値 4.3 ms から 4.9 ms）。飽和が 2% 未満の画像は判定の分しか増えない。窓がタグの後ろにあって 6 段暗く写る EV-6 以下は、指定しても読めない。数字の詳細は [既知の弱点](limitations.md#逆光紙のタグ)。
+
 ## 戻り値 Detection
 
 | フィールド | 内容 |
@@ -190,7 +197,7 @@ sols = d.poses(K, dist, size)               # [(rvec, tvec, rms_px), (rvec, tvec
 ## 動画 Tracker
 
 ```python
-st.Tracker(work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=False, K=None, dist=None, size=None, strong_blur=False)
+st.Tracker(work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=False, K=None, dist=None, size=None, strong_blur=False, backlight=False)
 ```
 
 `trk.update(gray)` が、そのフレームの `Detection` のリストを返します。一度見つけたタグは、前フレームの位置から等速で予測した位置のまわりだけを探すので、1 フレームの費用が画像の解像度によらなくなります。全画面の検出は、追跡中のタグを見失ったとき、何も追跡していないとき、`redetect_every` フレームごと（新しいタグを拾うため）に走ります。`trk.full_frames` は全画面の検出を走らせた回数です。
@@ -203,6 +210,7 @@ st.Tracker(work_size=None, margin=0.6, redetect_every=30, small_tags=None, occlu
 | `small_tags` | `None` | 全画面の検出だけに使う（切り出しの検出は `"off"`） |
 | `occluded` | `False` | 切り出しで見つからないとき、`occluded=True` でもう 1 回試す |
 | `strong_blur` | `False` | 全画面の検出と、切り出しでの 2 回目の試しに `detect(strong_blur=True)` を使う |
+| `backlight` | `False` | 全画面の検出に `detect(backlight=True)` を使う（切り出しの検出には使わない） |
 | `K`, `dist`, `size` | `None` | 渡すと `trk.pose(d)` が使える |
 
 - `st.Tracker(redetect_every=0)` は周期的な全画面検出を止める。新しいタグを探すことはしない（見失ったタグを探す全画面検出のときに、たまたま写っている新しいタグは拾うが、保証はない）。追跡中に見失ったタグは、間隔を 1, 2, 4, … 32 フレームと空けながら全画面で探し直す（戻らない間も、32 フレームに 1 回は全画面検出が走る）。

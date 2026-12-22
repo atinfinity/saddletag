@@ -1124,7 +1124,7 @@ def fig_backlight(n=N):
     prm = cv2.aruco.DetectorParameters()
     prm.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX      # as ed.detectors(), without AprilTag (needs the bench group)
     ar_det = cv2.aruco.ArucoDetector(ar, prm)
-    S_, rows, stats = eb.SIZES[1], {m: [] for m in ("SaddleTag", "ArUco")}, {}
+    S_, rows, stats = eb.SIZES[1], {m: [] for m in ("SaddleTag", eb.BACKLIGHT, "ArUco")}, {}
     assert S_ == BACKLIGHT_SIZE
     for name, label in BACKLIGHT_LEVELS:
         level = eb.LEVEL[name]
@@ -1133,15 +1133,17 @@ def fig_backlight(n=N):
         for i in range(n):
             r = np.random.default_rng(np.random.SeedSequence([eb.SEEDS["scene"], BACKLIGHT_LAYOUT, BACKLIGHT_SIZE, BACKLIGHT_TILT, i]))
             sc = eb.scene(r, eb.W0, eb.H0, BACKLIGHT_SIZE, BACKLIGHT_TILT, eb.LAYOUTS[BACKLIGHT_LAYOUT])
-            ids = {m: int(r.integers(0, eb.ed.n_ids(m))) for m in eb.METHODS}
+            ids = {m: int(r.integers(0, eb.ed.n_ids(m))) for m in eb.ed.METHODS}
+            ids[eb.BACKLIGHT] = ids["SaddleTag"]
             rn = eb.level_noise_rng("noise", name, BACKLIGHT_LAYOUT, BACKLIGHT_SIZE, BACKLIGHT_TILT, i)
             for m in rows:
-                mods = st.module_matrix(ids[m]) if m == "SaddleTag" else \
-                    (cv2.aruco.generateImageMarker(ar, ids[m], 8, borderBits=1) > 127).astype(np.uint8)
-                img = eb.make_image(sc, mods, level, rn)
+                if m != eb.BACKLIGHT:                  # the backlight=True row reads the SaddleTag row's image
+                    mods = st.module_matrix(ids[m]) if m == "SaddleTag" else \
+                        (cv2.aruco.generateImageMarker(ar, ids[m], 8, borderBits=1) > 127).astype(np.uint8)
+                    img = eb.make_image(sc, mods, level, rn)
                 found = saddles = None
-                if m == "SaddleTag":
-                    ds = [(int(d.id), np.asarray(d.corners, float), d) for d in st.detect(img)]
+                if m in ("SaddleTag", eb.BACKLIGHT):
+                    ds = [(int(d.id), np.asarray(d.corners, float), d) for d in st.detect(img, backlight=m == eb.BACKLIGHT)]
                 else:
                     cs, aids, _ = ar_det.detectMarkers(img)
                     ds = [(int(a), c.reshape(4, 2).astype(float), None) for c, a in zip(cs, [] if aids is None else aids.ravel())]

@@ -314,6 +314,46 @@ def _shift(d, x0, y0):
     return d
 
 
+SAT_LEVEL = 245       # gray level from which a pixel counts as saturated (a window, a lamp, the sky)
+SAT_FRAC = 0.02       # share of saturated pixels from which the second look at the unlit threshold is taken
+MASK_LEVELS = (245, 160)   # the second look is taken once per level: pixels at or above it stay out of the local mean
+
+
+def _has_glare(img):
+    """True when at least SAT_FRAC of a coarse sample of the work image is saturated."""
+    sub = img[::4, ::4]
+    return cv2.countNonZero(cv2.threshold(sub, SAT_LEVEL - 1, 255, cv2.THRESH_BINARY)[1]) >= SAT_FRAC * sub.size
+
+
+def _adaptive_unlit(src, blk, c, level):
+    """`cv2.adaptiveThreshold(MEAN_C, BINARY_INV)` whose local mean leaves the bright pixels out. A bright window
+    right behind a dim tag lifts the plain mean above the whole tag, so paper and frame merge into one dark blob."""
+    k = (blk, blk)
+    m = cv2.compare(src, level, cv2.CMP_LT)                  # 255 where the pixel is not bright
+    num = cv2.boxFilter(cv2.bitwise_and(src, m), cv2.CV_32F, k, borderType=cv2.BORDER_REPLICATE)
+    den = cv2.boxFilter(m, cv2.CV_32F, k, borderType=cv2.BORDER_REPLICATE)         # 255 x the share of not-bright pixels
+    # (src + c) < num / (den / 255)  <=>  (src + c) * den < 255 * num; a bright pixel is never foreground (also not in a
+    # window that is bright all over, where den is 0)
+    lhs = cv2.multiply(src.astype(np.float32) + np.float32(c), den)
+    fg = (lhs < np.float32(255) * num) & (m > 0)
+    return fg.astype(np.uint8) * 255
+
+
+def _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occluded, refine, small_tags, tilted):
+    """A bright area (window, lamp) covers part of the image: look again at a binary image whose local mean leaves the
+    bright pixels out (a tag in front of a window is dark next to it, but the plain mean lies above all of the tag).
+    The outlines go through the normal decoding; a tag the plain look found comes out twice and `_dedupe` merges it."""
+    out = []
+    for level in MASK_LEVELS:
+        binary = _adaptive_unlit(src, blk, adapt_c, level)
+        if DESPECKLE:
+            binary = cv2.bitwise_and(binary, cv2.threshold(cv2.blur(binary, (3, 3)), 255 * 2.5 / 9, 255, cv2.THRESH_BINARY)[1])
+        contours = cv2.findContours(binary, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]
+        out += detect(gray, work_size=work_size, small_tags="off", tilted=tilted, occluded=occluded, refine=refine,
+                      _k=kc, _quads=(contours, small_img, fx, fy, binary))
+    return out
+
+
 def _contrast_scale(img):
     """1 unless the image is dim (p99.5 < DIM_BELOW); then min(1, (p98 - p2) / CONTRAST_REF)."""
     if CONTRAST_REF <= 0:
@@ -774,7 +814,7 @@ def auto_work_size(h, w):
     return max(float(WORK_MIN), L / math.ceil(L / WORK_MAX))
 
 
-def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None, strong_blur=False, _quads=None):
+def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None, strong_blur=False, backlight=False, _quads=None):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
 
     small_tags controls the second look at small quad-like blobs that did not decode in the
@@ -829,6 +869,15 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     at most TILT_AUTO_MAX places whose long side is at most TILT_AUTO_LONG work px; a frame with a detection
     is unchanged; a read with 2 corrected bits needs SMALL_MIN_SCORE2 as in the small-tag look. False: never (the result before this automatic look); True: the full look above. Cost: a
     frame without any tag takes longer (see docs/user/limitations.md).
+
+    backlight=True: a bright window or lamp behind a dim tag (a paper tag against a window) lifts the local mean of
+    the binarisation above the whole tag, so paper and frame merge into one blob and no quad comes out. A frame in
+    which at least SAT_FRAC of the (sampled) work image is saturated (SAT_LEVEL or more) then gets a second look: the
+    binary image is made again with the bright pixels left out of the local mean (once for each of MASK_LEVELS), and
+    its outlines go through the normal decoding; a tag found twice is merged. Frames without that much saturation are
+    unchanged. Cost: a frame with a bright area takes longer (median 4.4 to 11.2 ms on indoor photographs; about
+    18 % of them, see docs/user/limitations.md). Off by default: then no check is made and results and speed are
+    those of the plain call. `lens=` re-looks and `Tracker` crops do not use it.
 
     work_size: long side (px) of the work image. Default None: `auto_work_size(h, w)`.
     """
@@ -1024,13 +1073,16 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
                              min2=SMALL_MIN_SCORE2)
     if tilt:
         out += _second_pass(gray, tilt, out, fx, fy, f, TILT_MAX, kc)
-    if tilted:
+    if tilted and _quads is None:       # (the second look at the unlit threshold has the same texture)
         out += _second_pass(gray, _tilt_texture(small_img), out, fx, fy, f, TILT_TEX_MAX, kc, grow=1.1, up=TILT_TEX_UP,
                              rect=True)
     elif tilted is None and not out and _k is None and small_tags != "off":
         out += _second_pass(gray, _tilt_texture(small_img, TILT_AUTO_LONG), out, fx, fy, f, TILT_AUTO_MAX, kc,
                              grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2)
     if strong_blur and refine and not out and _quads is None and _k is None: out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy)
+    if backlight and _quads is None and _k is None and _has_glare(small_img):
+        out += _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occluded, refine,
+                            small_tags, tilted)
     if lens is not None:
         from .lens import relook
         out = relook(gray, _dedupe(out), lens, work_size=work_size, refine=refine, small_tags=small_tags,
@@ -1842,7 +1894,8 @@ class Tracker:
     again with full-frame detections 1, 2, 4, ... frames apart (at most 32 apart, for as long as
     it stays lost), so it is picked up again after at most min(frames it was gone, 32) - 1 frames.
     With `strong_blur=True`, `detect(..., strong_blur=True)` is used for the full-frame detections and for the
-    second look in the crop (see `detect`).
+    second look in the crop (see `detect`). With `backlight=True`, `detect(..., backlight=True)` is used for the
+    full-frame detections only (see `detect`).
 
     With `occluded=True`, a tracked tag that is not found in its region is looked for once more in
     the same crop with `detect(..., occluded=True)` before falling back to a full-frame detection
@@ -1857,8 +1910,9 @@ class Tracker:
     video, not always: it can replace a correct first solution with a wrong one."""
 
     def __init__(self, work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=False,
-                 K=None, dist=None, size=None, strong_blur=False):
+                 K=None, dist=None, size=None, strong_blur=False, backlight=False):
         self.occluded = occluded
+        self.backlight = backlight
         self.strong_blur = strong_blur
         self.K, self.dist, self.size = K, dist, size
         self._mem, self._pose = {}, {}        # id -> (prev solutions, vote history); id(detection) -> (rvec, tvec)
@@ -1904,7 +1958,8 @@ class Tracker:
                 out.append(d)
         if full:
             self.full_frames += 1
-            out = detect(gray, self.work_size, small_tags=self.small_tags, strong_blur=self.strong_blur)
+            out = detect(gray, self.work_size, small_tags=self.small_tags, strong_blur=self.strong_blur,
+                         backlight=self.backlight)
             if not self.redetect_every:
                 seen = {d.id for d in out}
                 gone = {p.id for p in self.tracks} - seen
