@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/atinfinity/saddletag/compare/v0.2.0...v0.3.0) (2026-12-22)
+
+
+### Features
+
+* 逆光のタグを detect(backlight=True) で読めるようにする ([#167](https://github.com/atinfinity/saddletag/issues/167)) ([9ebcf70](https://github.com/atinfinity/saddletag/commit/9ebcf701182cefc07376d77b9aadd72cfa8a9fa2))
+
+
+### Performance Improvements
+
+* Tracker の切り出しを整数倍率で縮めて速くする ([#163](https://github.com/atinfinity/saddletag/issues/163)) ([b9f58cb](https://github.com/atinfinity/saddletag/commit/b9f58cb66e821cf4e9c7d8774fa400ff34252a9b))
+
 ## [0.2.0](https://github.com/atinfinity/saddletag/compare/v0.1.1...v0.2.0) (2026-12-22)
 
 
