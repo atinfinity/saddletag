@@ -328,13 +328,15 @@ def _has_glare(img):
 def _adaptive_unlit(src, blk, c, level):
     """`cv2.adaptiveThreshold(MEAN_C, BINARY_INV)` whose local mean leaves the bright pixels out. A bright window
     right behind a dim tag lifts the plain mean above the whole tag, so paper and frame merge into one dark blob."""
-    f = src.astype(np.float32)
-    ok = (src < level).astype(np.float32)
     k = (blk, blk)
-    num = cv2.boxFilter(f * ok, -1, k, borderType=cv2.BORDER_REPLICATE)
-    den = cv2.boxFilter(ok, -1, k, borderType=cv2.BORDER_REPLICATE)
-    mean = np.where(den > 1e-3, num / np.maximum(den, 1e-3), np.float32(255))
-    return (f < mean - c).astype(np.uint8) * 255
+    m = cv2.compare(src, level, cv2.CMP_LT)                  # 255 where the pixel is not bright
+    num = cv2.boxFilter(cv2.bitwise_and(src, m), cv2.CV_32F, k, borderType=cv2.BORDER_REPLICATE)
+    den = cv2.boxFilter(m, cv2.CV_32F, k, borderType=cv2.BORDER_REPLICATE)         # 255 x the share of not-bright pixels
+    # (src + c) < num / (den / 255)  <=>  (src + c) * den < 255 * num; a bright pixel is never foreground (also not in a
+    # window that is bright all over, where den is 0)
+    lhs = cv2.multiply(src.astype(np.float32) + np.float32(c), den)
+    fg = (lhs < np.float32(255) * num) & (m > 0)
+    return fg.astype(np.uint8) * 255
 
 
 def _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occluded, refine, small_tags, tilted):
@@ -347,7 +349,7 @@ def _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occlu
         if DESPECKLE:
             binary = cv2.bitwise_and(binary, cv2.threshold(cv2.blur(binary, (3, 3)), 255 * 2.5 / 9, 255, cv2.THRESH_BINARY)[1])
         contours = cv2.findContours(binary, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]
-        out += detect(gray, work_size=work_size, small_tags=small_tags, tilted=tilted, occluded=occluded, refine=refine,
+        out += detect(gray, work_size=work_size, small_tags="off", tilted=tilted, occluded=occluded, refine=refine,
                       _k=kc, _quads=(contours, small_img, fx, fy, binary))
     return out
 
@@ -1062,7 +1064,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
                              min2=SMALL_MIN_SCORE2)
     if tilt:
         out += _second_pass(gray, tilt, out, fx, fy, f, TILT_MAX, kc)
-    if tilted:
+    if tilted and _quads is None:       # (the second look at the unlit threshold has the same texture)
         out += _second_pass(gray, _tilt_texture(small_img), out, fx, fy, f, TILT_TEX_MAX, kc, grow=1.1, up=TILT_TEX_UP,
                              rect=True)
     elif tilted is None and not out and _k is None and small_tags != "off":
