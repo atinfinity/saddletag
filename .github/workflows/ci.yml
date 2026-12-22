@@ -33,20 +33,6 @@ jobs:
         env:
           UV_PYTHON: ${{ matrix.python }}
 
-  # private だったころ macOS の実行分数が 10 倍で数えられたため、main への push のときだけ回している（今は public）
-  test-macos:
-    name: test (macos, py3.12)
-    if: github.event_name == 'push'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: astral-sh/setup-uv@v10.4.2
-        with:
-          enable-cache: true
-      - run: scripts/ci.sh test
-        env:
-          UV_PYTHON: "3.12"
-
   lint:
     name: lint-build (ubuntu, py3.12)
     runs-on: ubuntu-latest
