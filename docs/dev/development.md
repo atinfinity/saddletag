@@ -169,8 +169,10 @@ type!: 説明                例: feat!: detect の戻り値を変える（互�
 | `feat` | 機能の追加・変更 | MINOR を上げる | Features |
 | `fix` | 不具合の修正 | PATCH を上げる | Bug Fixes |
 | `perf` | 速度の改善 | PATCH を上げる | Performance Improvements |
-| `docs` | 文書だけ | PATCH を上げる | Documentation |
+| `docs` | 文書だけ | 上げない | 載せない |
 | `test`、`refactor`、`build`、`ci`、`chore` | テスト、整理、ビルド、CI、雑務 | 上げない | 載せない |
+
+`docs` は 0.2.0 のあとから載せない設定にしました（`release-please-config.json` の `"hidden": true`）。文書だけの変更でリリース PR を作らないためです。0.2.0 までの `CHANGELOG.md` には、`docs` の行が残っています。
 
 - 説明は日本語でかまいません。scope は任意です。
 - `!` を付けた変更（互換のない変更）は、1.0.0 までは MINOR を上げます（`bump-minor-pre-major`）。1.0.0 からは MAJOR を上げます。
