@@ -1,5 +1,58 @@
 # Changelog
 
+## [0.2.0](https://github.com/atinfinity/saddletag/compare/v0.1.1...v0.2.0) (2026-12-22)
+
+
+### Features
+
+* detect(tilted=True) で傾いたタグの候補を模様の濃さから見直す ([#124](https://github.com/atinfinity/saddletag/issues/124)) ([bb21102](https://github.com/atinfinity/saddletag/commit/bb21102fd58372a77640d3aec5a044f2bf09aa12))
+* detect(tilted=True) で大きく傾いたタグを見直す ([#120](https://github.com/atinfinity/saddletag/issues/120)) ([c2e7a45](https://github.com/atinfinity/saddletag/commit/c2e7a459f278aa484634e7c67478ed42c541e347))
+* occluded=True で、残った 3 辺から枠を組み直して辺の遮蔽を拾う ([#149](https://github.com/atinfinity/saddletag/issues/149)) ([cd34cc6](https://github.com/atinfinity/saddletag/commit/cd34cc61414f654ce5c070f109b19b7ae2bd919d))
+* strong_blur=True で、強い直線ブレのタグを拾う ([#153](https://github.com/atinfinity/saddletag/issues/153)) ([eb15a58](https://github.com/atinfinity/saddletag/commit/eb15a5875e578670ccf391d221281485fbde446a))
+* 作業画像の大きさを入力の解像度から自動で決める ([#111](https://github.com/atinfinity/saddletag/issues/111)) ([f3bc194](https://github.com/atinfinity/saddletag/commit/f3bc194f5771eb2350076fc48ebc63ad4ab5667a))
+* 円盤状の強いピンぼけを、型紙の 1 位の ID で読んで拾う ([#155](https://github.com/atinfinity/saddletag/issues/155)) ([9d97544](https://github.com/atinfinity/saddletag/commit/9d97544c7c6f45dc9bd92001e3966711a8afbabb))
+* 検出が 1 つもないフレームだけ、大きな傾きの見直しを既定で走らせる ([#150](https://github.com/atinfinity/saddletag/issues/150)) ([bcdc921](https://github.com/atinfinity/saddletag/commit/bcdc92188ec561e7e9e88a3ac03fc933fd3e721e))
+
+
+### Bug Fixes
+
+* open the camera at the calibrated size in fieldtest capture ([#106](https://github.com/atinfinity/saddletag/issues/106)) ([8784e48](https://github.com/atinfinity/saddletag/commit/8784e487835c5bd0762416eef37bf3ee41e673e6))
+* shorten the fieldtest sheet note so it fits narrow pages ([#105](https://github.com/atinfinity/saddletag/issues/105)) ([38a5851](https://github.com/atinfinity/saddletag/commit/38a5851a4509c75669cf8e9ed8cc14f0be42b995))
+* 円盤状のピンぼけで別の ID を返さないようにする ([#115](https://github.com/atinfinity/saddletag/issues/115)) ([6407b7f](https://github.com/atinfinity/saddletag/commit/6407b7f950b708638dcc2ea3066f4935a93183a2))
+* 小さいタグの見直しで、訂正 2 ビットの読みは score 0.92 以上だけ残す ([#135](https://github.com/atinfinity/saddletag/issues/135)) ([f2a936b](https://github.com/atinfinity/saddletag/commit/f2a936bc2fe3eb62fa7b6bda829feb32028c86bb))
+* 枠の検査に落ちても ID の読み取りが確かな候補は残す ([#127](https://github.com/atinfinity/saddletag/issues/127)) ([ab6a27f](https://github.com/atinfinity/saddletag/commit/ab6a27fa5c1278286729d32b30fd65e118df6c7d))
+* 自己交差した四角と平らなモデルで別の ID を返さないようにする ([#119](https://github.com/atinfinity/saddletag/issues/119)) ([63186d3](https://github.com/atinfinity/saddletag/commit/63186d39686a03df12a6556caad1bfbcef91865d))
+
+
+### Performance Improvements
+
+* occluded=True で、組み直しに回す輪郭と候補を安い検査で先に落とす ([#152](https://github.com/atinfinity/saddletag/issues/152)) ([eed70fc](https://github.com/atinfinity/saddletag/commit/eed70fccabf12d78a474f4091853a3cc7e67b2f0))
+* occluded=True の 3 辺からの組み直しを、結果を変えずに速くする ([#151](https://github.com/atinfinity/saddletag/issues/151)) ([f4ca214](https://github.com/atinfinity/saddletag/commit/f4ca214648ccc83195cb21fe88905a9fb166c71e))
+* tilted の模様の見直しを塊の外接矩形で切り出す ([#131](https://github.com/atinfinity/saddletag/issues/131)) ([4e6b794](https://github.com/atinfinity/saddletag/commit/4e6b7947c9d395e54cc01252c30d9ebbd7186720))
+* tilted の細長い候補を、外接矩形の前に安い必要条件で落とす ([#138](https://github.com/atinfinity/saddletag/issues/138)) ([e50323b](https://github.com/atinfinity/saddletag/commit/e50323b2cf07c53ec296c0ad013bc0292816a1ab))
+* tilted=True の細かい模様の見直しの拡大を 1.75 倍にする ([#154](https://github.com/atinfinity/saddletag/issues/154)) ([23e0c67](https://github.com/atinfinity/saddletag/commit/23e0c67e975531761a5441198e95375a4a66b2b4))
+* ブレの当てはめを filter2D 1 回にする ([#129](https://github.com/atinfinity/saddletag/issues/129)) ([34aa1ff](https://github.com/atinfinity/saddletag/commit/34aa1ff2a2809ac0ebe670846c6456b96a6c48c3))
+* 小さいタグの見直しに入る候補を白黒の変わり目で絞る ([#130](https://github.com/atinfinity/saddletag/issues/130)) ([c0be1bd](https://github.com/atinfinity/saddletag/commit/c0be1bd65c32eb27fb3813cfcf3a2ddad841cecf))
+* 直線ブレの合わせ込みで、線のブレを作り直す回数を減らす ([#140](https://github.com/atinfinity/saddletag/issues/140)) ([8988229](https://github.com/atinfinity/saddletag/commit/8988229f07ef52e625efc7d103865595e1278d3d))
+
+
+### Documentation
+
+* README の最初の図を難しい条件での検出例にする ([#139](https://github.com/atinfinity/saddletag/issues/139)) ([9d68e6a](https://github.com/atinfinity/saddletag/commit/9d68e6a2115e9ba1668d10eb115e7b68ef19285e))
+* トップページのタブのタイトルを SaddleTag だけにする ([#104](https://github.com/atinfinity/saddletag/issues/104)) ([bd5f794](https://github.com/atinfinity/saddletag/commit/bd5f794926c5009fa379342d079c7bd7947ff340))
+* プロジェクトページのタイトルを SaddleTag にする ([#102](https://github.com/atinfinity/saddletag/issues/102)) ([0b85050](https://github.com/atinfinity/saddletag/commit/0b8505070395e58ee645245f00580903d4e4744b))
+* 円盤状のピンぼけと画面表示の検出例の図を追加 ([#117](https://github.com/atinfinity/saddletag/issues/117)) ([9745926](https://github.com/atinfinity/saddletag/commit/9745926a5a59a1b7606eae9b96df53a472df613d))
+* 最初の検出の別の ID は score では分けられないことを書く ([#147](https://github.com/atinfinity/saddletag/issues/147)) ([4a39e5f](https://github.com/atinfinity/saddletag/commit/4a39e5f3b3d18b973aaaea0eebd9b0589c583031))
+* 古い結果ファイルを今の main で取り直し、文書の数字をそろえる ([#126](https://github.com/atinfinity/saddletag/issues/126)) ([1d2b13c](https://github.com/atinfinity/saddletag/commit/1d2b13c83afe03f884c86d07dbbf40d868562dcd))
+* 実機の撮影で気をつけることを手順書に足す ([#110](https://github.com/atinfinity/saddletag/issues/110)) ([d5cbd0f](https://github.com/atinfinity/saddletag/commit/d5cbd0f640d3b4c09cd1993e96d8655435c3ff77))
+* 既存のマーカーとの違いをトップページと README に書く ([#134](https://github.com/atinfinity/saddletag/issues/134)) ([5a021f6](https://github.com/atinfinity/saddletag/commit/5a021f6cca0ab96ae0511bb8b2e625614157051b))
+* 既知の弱点で検出が落ちる段を数える ([#122](https://github.com/atinfinity/saddletag/issues/122)) ([d156dfd](https://github.com/atinfinity/saddletag/commit/d156dfd1e43f3fd8f282333cf27a403038b6bc2c))
+* 照明のちらつきの対処を直し、横縞とピンぼけの注意を足す ([#112](https://github.com/atinfinity/saddletag/issues/112)) ([c624cf1](https://github.com/atinfinity/saddletag/commit/c624cf1a7a130aa11bf668e41d9f77eda3bc0fd5))
+* 画面に出したタグの大きな傾きと映り込みを既知の弱点に書く ([#116](https://github.com/atinfinity/saddletag/issues/116)) ([1d5a98c](https://github.com/atinfinity/saddletag/commit/1d5a98ca6b39e022a64b5d2e3962ddb00e3e0ee5))
+* 評価の結果を最新のコードで取り直す ([#133](https://github.com/atinfinity/saddletag/issues/133)) ([08082f1](https://github.com/atinfinity/saddletag/commit/08082f1a395af4977cb63c50f480eae880c2895f))
+* 難しい条件での検出例に傾き 75° の例を足す ([#121](https://github.com/atinfinity/saddletag/issues/121)) ([0deab8b](https://github.com/atinfinity/saddletag/commit/0deab8b0e4dc106954d3d62870dacca2e5bf11f0))
+* 難しい条件の例に、円盤状のピンぼけ・辺の遮蔽・強い直線ブレを足す ([#156](https://github.com/atinfinity/saddletag/issues/156)) ([b14daf6](https://github.com/atinfinity/saddletag/commit/b14daf6ea470ded5a5024b1d87830eb4379ff445))
+
 ## [0.1.1](https://github.com/atinfinity/saddletag/compare/v0.1.0...v0.1.1) (2026-12-20)
 
 
