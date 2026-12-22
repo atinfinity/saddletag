@@ -22,7 +22,7 @@
 - **しきい値を使わない読み取り**: 各ビットは対角どうしの明るさの差の符号で読むので、白飛びやむらで明るさがずれても値が変わりにくい（タグの候補を探す段では二値化を使う）。
 - **ぼけたまま合わせ込む**: ぼけたタグは、既知の模様全体をガウス＋直線ブレのモデルで画像に合わせ込む。
 - 動画では `st.Tracker()` が前フレームの周辺だけを探す。指が枠にかかったタグ（`occluded=True`）や魚眼・広角レンズ（`lens=...`）の読み直しもある。
-- Python + OpenCV + numpy だけで動き、`pip install saddletag` で入る。1280×720 の鮮明な画像で 1 フレーム約 2.1 ms（Apple M3、単一スレッド）。
+- Python + OpenCV + numpy だけで動き、`pip install saddletag` で入る。1280×720 の鮮明な画像で 1 フレーム約 2.0 ms（Apple M3、単一スレッド）。
 
 ![同じ傾いたタグで、AprilTag と ArUco が使う外枠の 4 隅（左）と、SaddleTag が使う内部のサドル点（右）](https://atinfinity.github.io/saddletag/img/pose_points.png)
 
