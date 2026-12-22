@@ -199,13 +199,12 @@ def make_image(sc, modules, level, rng_noise):
 # ---------------------------------------------------------------- 検出と判定
 def detect_corners(method, img):
     """[(id, corners 4x2)]。AprilTag は hamming ≤ 1、角は +0.5 px の補正（synth_common と同じ）。"""
-    ds = ed.detectors()
     out = []
-    if method == "SaddleTag":
+    if method == "SaddleTag":                  # pupil_apriltags が無くても動く（CI）
         import saddletag as st
-        for d in st.detect(img):
-            out.append((int(d.id), np.asarray(d.corners, float)))
-    elif method == "ArUco":
+        return [(int(d.id), np.asarray(d.corners, float)) for d in st.detect(img)]
+    ds = ed.detectors()
+    if method == "ArUco":
         cs, ids, _ = ds["aruco"].detectMarkers(img)
         if ids is not None:
             for c, i in zip(cs, ids.ravel()):
