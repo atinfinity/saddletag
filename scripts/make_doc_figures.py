@@ -1031,15 +1031,15 @@ def _outline(Hc, k):
     return cv2.perspectiveTransform(np.float64([[[0, 0], [k, 0], [k, k], [0, k]]]), Hc)[0]
 
 
-def _eval_tile(img, outline, found, wrong, title, count, n, nwrong=None, saddles=None):
+def _eval_tile(img, outline, found, wrong, title, count, n, nwrong=None, saddles=None, span=1.7, quant=2 * QUANT):
     """Like _fail_tile, but takes the corners directly (also for ArUco) and can say 'wrong ID' for the first image."""
     c = outline
-    side = int(round(max(max(np.ptp(c[:, 0]), np.ptp(c[:, 1])) * 1.7, 64)))
+    side = int(round(max(max(np.ptp(c[:, 0]), np.ptp(c[:, 1])) * span, 64)))
     cx, cy = c.mean(0)
     hh, ww = img.shape
     x0 = int(min(max(round(cx) - side // 2, 0), ww - side))
     y0 = int(min(max(round(cy) - side // 2, 0), hh - side))
-    p, mp = zoom(img, x0, y0, side, side, TILE / side, quant=2 * QUANT)
+    p, mp = zoom(img, x0, y0, side, side, TILE / side, quant=quant)
     if found is not None:
         poly(p, mp(found), GREEN, 2)
         for q in saddles if saddles is not None else []:
@@ -1110,6 +1110,53 @@ def fig_defocus(n=N):
             img, out, found, wrong, saddles = first[m]
             rows[m].append(_eval_tile(img, out, found, wrong, f"{m}: {label}", cnt[m][0], n, cnt[m][1], saddles))
             stats[f"{m} {label}"] = (cnt[m][0], n, found is not None)
+    return vcat([hcat(rows[m], gap=6) for m in rows], gap=6), stats
+
+
+BACKLIGHT_SIZE, BACKLIGHT_TILT, BACKLIGHT_LAYOUT = 96, 45, 0       # 96 px (0.96 m), 45 deg, window behind the paper
+BACKLIGHT_LEVELS = (("control", "control (no window)"), ("EV-4", "EV-4"), ("EV-6", "EV-6"), ("EV-4 g4%", "EV-4, glare 4%"))
+
+
+def fig_backlight(n=N):
+    """benchmarks/eval_backlight.py: a paper tag with a bright window behind it, four levels, SaddleTag and ArUco, same scenes."""
+    import eval_backlight as eb
+    ar = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_250)
+    prm = cv2.aruco.DetectorParameters()
+    prm.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX      # as ed.detectors(), without AprilTag (needs the bench group)
+    ar_det = cv2.aruco.ArucoDetector(ar, prm)
+    S_, rows, stats = eb.SIZES[1], {m: [] for m in ("SaddleTag", "ArUco")}, {}
+    assert S_ == BACKLIGHT_SIZE
+    for name, label in BACKLIGHT_LEVELS:
+        level = eb.LEVEL[name]
+        cnt = {m: [0, 0] for m in rows}
+        first = {}
+        for i in range(n):
+            r = np.random.default_rng(np.random.SeedSequence([eb.SEEDS["scene"], BACKLIGHT_LAYOUT, BACKLIGHT_SIZE, BACKLIGHT_TILT, i]))
+            sc = eb.scene(r, eb.W0, eb.H0, BACKLIGHT_SIZE, BACKLIGHT_TILT, eb.LAYOUTS[BACKLIGHT_LAYOUT])
+            ids = {m: int(r.integers(0, eb.ed.n_ids(m))) for m in eb.METHODS}
+            rn = eb.level_noise_rng("noise", name, BACKLIGHT_LAYOUT, BACKLIGHT_SIZE, BACKLIGHT_TILT, i)
+            for m in rows:
+                mods = st.module_matrix(ids[m]) if m == "SaddleTag" else \
+                    (cv2.aruco.generateImageMarker(ar, ids[m], 8, borderBits=1) > 127).astype(np.uint8)
+                img = eb.make_image(sc, mods, level, rn)
+                found = saddles = None
+                if m == "SaddleTag":
+                    ds = [(int(d.id), np.asarray(d.corners, float), d) for d in st.detect(img)]
+                else:
+                    cs, aids, _ = ar_det.detectMarkers(img)
+                    ds = [(int(a), c.reshape(4, 2).astype(float), None) for c, a in zip(cs, [] if aids is None else aids.ravel())]
+                c = eb.classify([(a, b) for a, b, _ in ds], ids[m], sc["center"], sc["corners"], BACKLIGHT_SIZE)
+                for did, cc, d in ds:
+                    if c["ok"] and did == ids[m] and np.linalg.norm(cc.mean(0) - sc["center"]) < 0.3 * BACKLIGHT_SIZE and found is None:
+                        found, saddles = cc, (d.saddles if d is not None else None)
+                cnt[m][0] += c["ok"]
+                cnt[m][1] += c["wrong"]
+                if i == 0:
+                    first[m] = (img, sc["corners"], found, c["wrong"] and found is None, saddles)
+        for m in rows:
+            img, out, found, wrong, saddles = first[m]
+            rows[m].append(_eval_tile(img, out, found, wrong, f"{m}: {label}", cnt[m][0], n, cnt[m][1], saddles, span=4.0, quant=4))
+            stats[f"{m} {name}"] = (cnt[m][0], n, found is not None)
     return vcat([hcat(rows[m], gap=6) for m in rows], gap=6), stats
 
 
@@ -1314,6 +1361,7 @@ FIGURES = {
     "failures": fig_failures,
     "defocus": fig_defocus,
     "uneven": fig_uneven,
+    "backlight": fig_backlight,
     "pose_points": fig_pose_points,
     "threshold_free": fig_threshold_free,
     "error_chart": fig_error_chart,
@@ -1327,7 +1375,7 @@ def main(out_dir="docs/img", only=None, n=N):
     for name, fn in FIGURES.items():
         if only and name not in only:
             continue
-        img, s = fn(n) if name in ("failures", "defocus", "uneven") else fn()
+        img, s = fn(n) if name in ("failures", "defocus", "uneven", "backlight") else fn()
         path = save(img, out_dir / f"{name}.png")
         stats[name] = (path, img.shape, s)
     return stats

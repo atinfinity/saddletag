@@ -90,6 +90,7 @@ CI の matrix と同じく、Python 3.12、3.13、3.14 でテスト、3.12 で l
 | `uv run python fetch_commons_cc0.py OUT_DIR [TARGET]` | `OUT_DIR` の画像と `manifest.csv` | 屋内写真（Wikimedia Commons の CC0）の取得 |
 | `uv run python eval_indoor_fp.py IMAGE_DIR [N_IMAGES] [WORKERS]` | `results_indoor_fp.json` | 屋内写真での誤検出と候補の分布 |
 | `uv run python eval_defocus.py run --out OUT.jsonl [--baselines] [--margins]` と `table OUT.jsonl [BASE.jsonl] --write` | `defocus.json` | 円盤状のピンぼけでの検出率と別の ID（#113）。`run` は途中から再開でき、`ideal` は理想の正面像で反転するブロックを数える |
+| `uv run --group bench python eval_backlight.py run --out OUT.jsonl --baselines` と `table OUT.jsonl --write` | `backlight.json` | 紙のタグの逆光（窓・露出・かぶりを振る合成）での 3 方式の検出率・別の ID・タグなしの誤検出（#162）。`run` は途中から再開できる |
 | `uv run python eval_uneven.py [N] [--baselines] [--stages] [--only SUBSTR] [--out NAME]` | `uneven.json` | 画面に出したタグの大きな傾きと映り込み（#109）。`--stages` は見落としがどの段階で落ちたかを数える |
 
 `bench_distortion.py`、`bench_shake.py`、`bench_shake_fakes.py` は `--out` で出力先を変えられます。評価の表は JSON から次のスクリプトで出します（リポジトリ直下から実行）。
@@ -112,7 +113,7 @@ uv run python benchmarks/make_bg_table.py        # 背景を変えた繰り返�
 | `scripts/make_hard_cases_figure.py` | `docs/saddletag_hard_cases.png` | [評価](../user/evaluation.md#難しい条件での検出例) の難しい条件での検出例 |
 | `scripts/make_fisheye_figure.py` | `docs/saddletag_fisheye.png` | [評価](../user/evaluation.md#魚眼カメラでの検出例) の魚眼カメラでの検出例 |
 | `scripts/make_marker_figures.py` | `docs/img/marker_anatomy.png`、`docs/img/marker_sheet.png` | [マーカーの作り方](../user/markers.md) のマーカーの各部分の図と、印刷用シートの見本（出力先は `--out-dir`） |
-| `scripts/make_doc_figures.py` | `docs/img/*.png`（19 枚） | [アルゴリズム](algorithm.md)、[使い方](../user/usage.md)、[はじめに](../user/getting-started.md)、[既知の弱点](../user/limitations.md)、[トップページ](../README.md) の説明図（トップページの 2 つのグラフ `error_chart`、`rate_chart` は `benchmarks/results/` の JSON から読むので、JSON を取り直したら作り直す）（`--only NAME ...` で一部だけ、`--n N` で失敗例と評価の図の枚数を変える） |
+| `scripts/make_doc_figures.py` | `docs/img/*.png`（20 枚） | [アルゴリズム](algorithm.md)、[使い方](../user/usage.md)、[はじめに](../user/getting-started.md)、[既知の弱点](../user/limitations.md)、[トップページ](../README.md) の説明図（トップページの 2 つのグラフ `error_chart`、`rate_chart` は `benchmarks/results/` の JSON から読むので、JSON を取り直したら作り直す）（`--only NAME ...` で一部だけ、`--n N` で失敗例と評価の図の枚数を変える） |
 
 ```sh
 uv run python scripts/make_readme_figure.py
