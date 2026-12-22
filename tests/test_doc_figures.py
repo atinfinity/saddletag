@@ -23,7 +23,7 @@ def test_doc_figures(tmp_path):
     for name, (path, shape, _) in stats.items():
         img = cv2.imread(str(path))
         assert img is not None and img.shape == shape, name
-        assert path.stat().st_size < 200_000, name
+        assert path.stat().st_size < (330_000 if name == "backlight" else 200_000), name      # backlight has 3 rows
     s = {k: v[2] for k, v in stats.items()}
     assert s["algo_marker_structure"]["saddles"] == 28                   # ID 0
     assert s["decode"]["id"] == s["decode"]["true"] and s["decode"]["erased"] >= 1
@@ -37,7 +37,7 @@ def test_doc_figures(tmp_path):
     for key in ("failures", "defocus", "uneven", "backlight"):
         for count, n, _ in s[key].values():
             assert 0 <= count <= n
-    assert len(s["defocus"]) == 8 and len(s["uneven"]) == 8 and len(s["backlight"]) == 8      # 4 conditions x (SaddleTag, ArUco)
+    assert len(s["defocus"]) == 8 and len(s["uneven"]) == 8 and len(s["backlight"]) == 12      # 4 conditions x (SaddleTag, SaddleTag backlight=True, ArUco)
     assert s["pose_points"]["corners"] == 4 and 24 <= s["pose_points"]["saddles"] <= 36
     assert s["threshold_free"]["bits"] == [1, 1, 1]
 
@@ -58,4 +58,4 @@ def test_top_page_charts_match_results(tmp_path):
     rate = stats["rate_chart"][2]["values"]
     assert rate["edge 10% covered"] == [round(100 * r10[m]["rate"]) for m in ("SaddleTag occluded", "AprilTag", "ArUco")]
     for path, _, _ in stats.values():
-        assert path.stat().st_size < 200_000
+        assert path.stat().st_size < 330_000
