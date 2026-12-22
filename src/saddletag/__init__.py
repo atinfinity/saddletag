@@ -1878,6 +1878,9 @@ class Tracker:
         if x1 - x0 < 24 or y1 - y0 < 24:
             return None
         f = max(side / 64.0, 0.5)                                  # tag ~64 px wide in the work image
+        if f >= 1.5:
+            f = float(round(f))      # whole-number factor: cv2.resize keeps its fast integer area path (a big crop
+                                     # with a fractional factor takes ~9 ms at 4K, ~0.5 ms with a whole number)
         crop, ws = gray[y0:y1, x0:x1], max(x1 - x0, y1 - y0) / f
         ds = [d for d in detect(crop, work_size=ws, small_tags="off", tilted=False)
               if d.id == prev.id]   # the crop is already scaled to the tag: no second look needed
