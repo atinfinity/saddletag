@@ -1,0 +1,29 @@
+name: macOS
+
+# macOS の実行マシンは混み合うと割り当てられずに取り消される（#168）。push ごとに回すと
+# main の CI が失敗の表示になるので、毎日 1 回と手動実行だけにしている。
+on:
+  schedule:
+    - cron: "17 18 * * *"     # 毎日 18:17 UTC（03:17 JST）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos
+  cancel-in-progress: false
+
+jobs:
+  test-macos:
+    name: test (macos, py3.12)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - run: scripts/ci.sh test
+        env:
+          UV_PYTHON: "3.12"

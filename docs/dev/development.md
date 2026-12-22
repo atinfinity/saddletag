@@ -48,11 +48,12 @@ GitHub Actions（`.github/workflows/ci.yml`）で、`main` への push と pull 
 |---|---|---|
 | `test (ubuntu, py3.12)`、`test (ubuntu, py3.13)`、`test (ubuntu, py3.14)` | ubuntu-latest | `scripts/ci.sh test`: `uv sync --locked` と `uv run --locked pytest` |
 | `test (ubuntu-arm64, py3.12)` | ubuntu-24.04-arm | 同じ。Linux arm64 での確認 |
-| `test (macos, py3.12)` | macos-latest | 同じ。`main` への push のときだけ（private だったころ、macOS の実行分数が 10 倍で数えられたための設定。リポジトリは public になったので、pull request でも回すように変えてよい） |
+| `test (macos, py3.12)` | macos-latest | 同じ。別のワークフロー `.github/workflows/macos.yml` で、毎日 1 回（03:17 JST）と手動実行（Actions の画面の「Run workflow」）のときだけ回ります。push や pull request では回りません |
 | `lint-build (ubuntu, py3.12)` | ubuntu-latest | `scripts/ci.sh lint`: `ruff check .`、`src` `tests` `benchmarks` の `compileall`、`uv build` で sdist と wheel を作り、中身が `src/saddletag`・README・LICENSE などだけか確認し、その wheel だけを入れた環境で `saddletag` が起動するか確認 |
 
 - Python の版は環境変数 `UV_PYTHON` で渡します。
 - 同じ pull request で新しい push があると、古い実行は取り消します（`concurrency`）。
+- macOS を push のたびに回さないのは、macOS の実行マシンが混み合うと割り当てられないまま取り消され、`main` の CI が失敗の表示になるためです（[#168](https://github.com/atinfinity/saddletag/issues/168)）。macOS だけで起きる問題は、毎日の実行で見つけます。失敗したら Actions の画面で `macOS` のワークフローを開き、ログに「not acquired by Runner」とあれば割り当て待ちによる取り消しなので、時間をおいて手動で回し直してください。
 - サイトは別のワークフロー（`.github/workflows/docs.yml`）で作ります（[サイト](#サイト)）。
 - PR のタイトルの形は `.github/workflows/pr-title.yml`、版の管理と PyPI への公開は `.github/workflows/release-please.yml` が見ます（[リリース](#リリース)）。
 - 使う Action の版は `.github/workflows/actions.lock`（`gh actions-lock` が生成）で commit まで固定しています。Action の版を上げたら `gh actions-lock` で作り直してください。
