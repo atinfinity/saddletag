@@ -187,3 +187,122 @@ def test_pickling_keeps_working():
     d, Km, _ = _make(777, 48, 0, "cyl-0.4@0", 0)
     e = pickle.loads(pickle.dumps(d))
     assert np.array_equal(e.pose(Km, None, SIZE)[0], d.pose(Km, None, SIZE)[0])
+
+
+def _detect_curved(i, seed=777, cid="cyl-0.4@0", size=48, tilt=0):
+    """A curved-sheet image rendered like eval_paper_curve's; (Detection nearest the tag, K matrix, true rotation) or None."""
+    import eval_camera_still as ec
+    import eval_defocus as ed
+    sc, ids, phi0, sign = pc.scene_of(seed, size, tilt, i)
+    geo = pc.geometry(sc, pc.COND[cid], phi0, sign, st.M)
+    if geo["graz"] > pc.GRAZING_DEG:
+        return None
+    mods = ed.modules_of("SaddleTag", ids["SaddleTag"])
+    img = ec.to_u8(pc.render_curved(mods, sc, geo["prof"], geo["phi"], geo["light"]) + pc.noise_for((pc.H0, pc.W0), size, tilt, i, 0))
+    best = None
+    for d in st.detect(img):
+        c = np.asarray(d.corners, float)
+        if d.id == ids["SaddleTag"] and np.linalg.norm(c.mean(0) - geo["center"]) < 0.3 * size:
+            e = ec.corner_max_err(c, geo["gt"])
+            if best is None or e < best[0]:
+                best = (e, d)
+    return None if best is None else (best[1], sc["K"], geo["truth"][0])
+
+
+@pytest.fixture(scope="module")
+def curved_detections():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "benchmarks"))
+    return [_detect_curved(i) for i in (0, 2, 5)]
+
+
+def test_detect_on_a_curved_sheet_swaps_to_the_right_solution(curved_detections):
+    """The whole path: render, detect, `_refine` (dense fit) keeps what was measured, `pose()` swaps and lands near the truth."""
+    for got in curved_detections:
+        d, Km, Rt = got
+        assert d._meas is not None and len(d._meas[0]) >= st._PICK_MIN_PTS
+        assert np.abs(d._meas[1] - d.saddles).max() > 0.2           # measured saddles are not the plane fit's
+        r0, _ = _old_pose(d, Km)
+        r1, _ = d.pose(Km, None, SIZE)
+        assert _rot(r0, Rt) > 20                                    # the plane solution is wrong here (main's pose)
+        assert _rot(r1, Rt) < 5                                     # and `pose()` is right
+
+
+def test_a_blurred_tag_is_not_swapped():
+    """A detection that the swap would change keeps the plane solution when its blur is `_PICK_BLUR` modules or more."""
+    n = 0
+    for d, Km, Rt in _curved_set():
+        r0, _ = _old_pose(d, Km)
+        if np.array_equal(r0, d.pose(Km, None, SIZE)[0]):
+            continue
+        mpx = st._geom(d.H)[1]
+        d.blur = (0.5 * mpx, 0.0, 0.0)
+        assert np.array_equal(r0, d.pose(Km, None, SIZE)[0])
+        d.blur = (0.2 * mpx, 0.0, 0.0)                              # sharp enough: swaps again
+        assert not np.array_equal(r0, d.pose(Km, None, SIZE)[0])
+        n += 1
+        if n == 3:
+            return
+    pytest.fail("no swapping detection found")
+
+
+def test_falling_back_to_the_coarse_quad_leaves_no_measured_saddles(monkeypatch):
+    """Saddles rebuilt from a homography are not measurements: the small-tag branch that takes the quad over the fitted
+    saddles must not keep `_meas`."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "benchmarks"))
+    coarse, hit = [], []
+    real_fit, real_model = st._saddle_fit, st._Model
+
+    def fit(gray, obj, H):
+        coarse[:] = [np.array(H)]
+        return real_fit(gray, obj, H)
+
+    class Fav(real_model):
+        def score(self, sigma, L=None, theta=None):
+            if sys._getframe(1).f_code.co_name == "_refine":
+                hit.append(1)
+                return 1.0 if np.array_equal(self._h0, coarse[0]) else 0.0     # prefer the coarse quad
+            return super().score(sigma, L, theta)
+
+        def __init__(self, gray, tag_id, H, mpx, scale=1.0):
+            self._h0 = np.array(H)
+            super().__init__(gray, tag_id, H, mpx, scale)
+
+    monkeypatch.setattr(st, "_saddle_fit", fit)
+    monkeypatch.setattr(st, "_Model", Fav)
+    img, _ = _flat_image(0.1, 2.5)                                  # about 3.5 px per module: inside the small-tag branch
+    ds = st.detect(img, small_tags="thorough")
+    assert hit and ds
+    assert all(d._meas is None for d in ds)
+
+
+def _without_meas(d):
+    """A Detection put together by hand (or unpickled from a build before #190): the `_meas` slot is never set."""
+    e = st.Detection()
+    for f in st.Detection.__slots__:
+        if f != "_meas":
+            setattr(e, f, getattr(d, f))
+    assert not hasattr(e, "_meas")
+    return e
+
+
+def test_a_detection_without_the_meas_slot_still_works():
+    d, Km, _ = _make(777, 48, 0, "cyl-0.4@0", 0)
+    e = _without_meas(d)
+    r0, t0 = _old_pose(d, Km)
+    r1, t1 = e.pose(Km, None, SIZE)
+    assert np.array_equal(r1, r0) and np.array_equal(t1, t0)             # the plane solution, as before #190
+    ps = e.poses(Km, None, SIZE)
+    assert len(ps) == 2 and np.array_equal(ps[0][0], r0)
+    st._shift(e, 5.0, 7.0)                                               # what a Tracker crop does
+    assert not hasattr(e, "_meas")
+
+
+def test_an_old_pickle_without_meas_and_the_tracker_work():
+    img, Km = _flat_image()
+    d, = st.detect(img)
+    e = _without_meas(d)
+    assert np.array_equal(e.pose(Km, None, 0.1)[0], d.pose(Km, None, 0.1)[0])
+    trk = st.Tracker(K=Km, dist=None, size=0.1)
+    trk.update(img)
+    for t in trk.update(img):
+        trk.pose(t)

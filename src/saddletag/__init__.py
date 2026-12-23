@@ -240,7 +240,8 @@ class Detection:
         """Returns rvec, tvec (tag frame: origin at centre, x right, y down, z into the tag).
         For a sharp tag the choice between the two IPPE solutions also looks at the saddles as they were measured
         (see `poses`); the value returned is always one of the two."""
-        if self._meas is not None and len(self._meas[0]) >= _PICK_MIN_PTS:
+        meas = getattr(self, "_meas", None)      # absent on a hand-built or old pickled Detection
+        if meas is not None and len(meas[0]) >= _PICK_MIN_PTS:
             sols = self.poses(K, dist, size)
             return sols[0][0], sols[0][1]
         obj = np.c_[(self.obj_modules - M / 2.0) * (size / M), np.zeros(len(self.obj_modules))]
@@ -265,7 +266,8 @@ class Detection:
             r, t = cv2.solvePnPRefineLM(obj, img, K, dist, r.copy(), t.copy())
             p = cv2.projectPoints(obj, r, t, K, dist)[0].reshape(-1, 2)
             out.append((r, t, float(np.sqrt(((p - img.reshape(-1, 2)) ** 2).sum(1).mean()))))
-        if len(out) == 2 and self._meas is not None and len(self._meas[0]) >= _PICK_MIN_PTS and self._pick(K, dist, size, out):
+        meas = getattr(self, "_meas", None)
+        if len(out) == 2 and meas is not None and len(meas[0]) >= _PICK_MIN_PTS and self._pick(K, dist, size, out):
             out = out[::-1]
         return out
 
@@ -405,8 +407,9 @@ def _crossings(binary, bx, by, bw, bh):
 def _shift(d, x0, y0):
     d.H = np.array([[1, 0, x0], [0, 1, y0], [0, 0, 1.0]]) @ d.H
     d.saddles = d.saddles + (x0, y0)
-    if d._meas is not None:
-        d._meas = (d._meas[0], d._meas[1] + (x0, y0))
+    meas = getattr(d, "_meas", None)
+    if meas is not None:
+        d._meas = (meas[0], meas[1] + (x0, y0))
     d.corners = d.corners + (x0, y0)
     return d
 
