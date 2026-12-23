@@ -258,6 +258,12 @@ class Detection:
         fit as well as the right one (#190). When a sharp tag's measured saddles (`_meas`) are fitted clearly better by
         a pose plus a quadratic surface from the second solution, the two are swapped. Nothing else changes: the values
         returned are the same two plane solutions, and `saddles`, `H`, `corners` are untouched."""
+        return self._poses_ev(K, dist, size)[0]
+
+    def _poses_ev(self, K, dist, size):
+        """`poses()` and whether the surface fit voted for the first solution of the result (`ev`). Private: `Tracker`
+        uses it so that one surface fit per tag and frame serves both the order and the vote (#193). When `ev` is true,
+        the solution the surface fit supports is `out[0]`."""
         obj = np.c_[(self.obj_modules - M / 2.0) * (size / M), np.zeros(len(self.obj_modules))]
         img = self.saddles.reshape(-1, 1, 2)
         _, rvecs, tvecs, _ = cv2.solvePnPGeneric(obj, img, K, dist, flags=cv2.SOLVEPNP_IPPE)
@@ -267,19 +273,23 @@ class Detection:
             p = cv2.projectPoints(obj, r, t, K, dist)[0].reshape(-1, 2)
             out.append((r, t, float(np.sqrt(((p - img.reshape(-1, 2)) ** 2).sum(1).mean()))))
         meas = getattr(self, "_meas", None)
-        if len(out) == 2 and meas is not None and len(meas[0]) >= _PICK_MIN_PTS and self._pick(K, dist, size, out):
+        v = None
+        if len(out) == 2 and meas is not None and len(meas[0]) >= _PICK_MIN_PTS:
+            v = self._pick(K, dist, size, out)
+        if v == 1:
             out = out[::-1]
-        return out
+        return out, v is not None
 
     def _pick(self, K, dist, size, sols):
-        """True when the second plane solution should come first (#190). Fits pose + z = (a x^2 + b x y + c y^2) / size
-        to the measured saddles from each solution; swaps when the better fit lies nearer the second solution in
-        rotation, fits to under `_PICK_RMS` of a module and is `_PICK_RATIO` times better than the other fit; not when the
+        """None when the surface fit gives no clear answer (#190); else 0 / 1: the plane solution (index in `sols`) the
+        better surface fit supports, and which should come first. Fits pose + z = (a x^2 + b x y + c y^2) / size
+        to the measured saddles from each solution; it supports the solution nearer in rotation to the better fit, when
+        that fit is under `_PICK_RMS` of a module and `_PICK_RATIO` times better than the other fit; no answer when the
         dense fit found the tag blurred by `_PICK_BLUR` modules or more."""
         mod, pts = self._meas
         mpx = _geom(self.H)[1]
         if self.blur is not None and self.blur[0] ** 2 + self.blur[1] ** 2 / 12.0 >= (_PICK_BLUR * mpx) ** 2:
-            return False        # a blurred tag: its saddles are pulled toward the middle by the blur, and a surface soaks that up
+            return None         # a blurred tag: its saddles are pulled toward the middle by the blur, and a surface soaks that up
         xy = (mod - M / 2.0) * (size / M)
         pn = cv2.undistortPoints(pts.reshape(-1, 1, 2), K, dist).reshape(-1, 2) if dist is not None else \
             (pts - (K[0, 2], K[1, 2])) / (K[0, 0], K[1, 1])
@@ -288,9 +298,9 @@ class Detection:
         Rf, rms = _curved_fit(xy, pn, f, size, Rs, [np.ravel(t) for _, t, _ in sols])
         b = int(rms[1] < rms[0])
         if not rms[1 - b] >= _PICK_RATIO * rms[b] or not rms[b] < _PICK_RMS * mpx:
-            return False
+            return None
         near = [float(np.trace(Rs[j].T @ Rf[b])) for j in (0, 1)]       # larger trace = nearer rotation
-        return near[1] > near[0]
+        return int(near[1] > near[0])
 
 
 _PICK_MIN_PTS = 12      # measured saddles needed for the surface fit (#190)
@@ -1978,6 +1988,7 @@ _REACQUIRE_MAX_GAP = 32     # redetect_every=0: longest gap between searches for
 
 
 _VOTE_WINDOW = 5
+_VOTE_CURVED = 4.0       # added to a frame's vote for the branch the surface fit supports (#193), in log(rms ratio) units
 
 
 def _rot_angle(r1, r2):
@@ -1985,19 +1996,24 @@ def _rot_angle(r1, r2):
     return float(np.degrees(np.arccos(np.clip((np.trace(R) - 1) / 2, -1, 1))))
 
 
-def _vote_step(prev, hist, rvecs, rms):
+def _vote_step(prev, hist, rvecs, rms, ev=False):
     """One frame of the two-branch vote (#65). `prev`: [rA, rB] of the previous frame (or None), `hist`: per
     frame, log(rms of branch A / rms of branch B) for the last frames. `rvecs`, `rms`: the two solutions of
     this frame. Each solution is tied to the branch it is nearer in rotation (the pairing with the smaller
     sum wins); the branch with the smaller sum of log(rms) over the last 5 frames is chosen, a tie gives the
     first solution. Without a previous frame (`prev` is None) the first solution is returned (its log ratio
-    is still put in `hist`). Returns (index of the chosen solution, new prev, new hist)."""
+    is still put in `hist`). `ev`: the surface fit of this frame supports `rvecs[0]` (`Detection._poses_ev`, #193);
+    then `_VOTE_CURVED` is added to that frame's value in favour of the branch `rvecs[0]` is tied to, so a sharp
+    frame that sees the bend outweighs the plane's rms ratio, for as long as it stays in the window.
+    Returns (index of the chosen solution, new prev, new hist)."""
     ia = 0
     if prev is not None:
         keep = _rot_angle(rvecs[0], prev[0]) + _rot_angle(rvecs[1], prev[1])
         swap = _rot_angle(rvecs[0], prev[1]) + _rot_angle(rvecs[1], prev[0])
         ia = 0 if keep <= swap else 1
     d = float(np.log(max(rms[ia], 1e-6) / max(rms[1 - ia], 1e-6)))     # < 0: branch A fits better
+    if ev:
+        d += -_VOTE_CURVED if ia == 0 else _VOTE_CURVED
     hist = (list(hist) + [d])[-_VOTE_WINDOW:]
     tot = sum(hist)
     if prev is None:
@@ -2143,13 +2159,13 @@ class Tracker:
         for d in out:
             count[d.id] = count.get(d.id, 0) + 1
         for d in out:
-            sols = d.poses(self.K, self.dist, self.size)
+            sols, ev = d._poses_ev(self.K, self.dist, self.size)
             if len(sols) < 2 or count[d.id] > 1:     # one solution, or the same ID twice in this frame: no memory
                 self._mem.pop(d.id, None)
                 self._pose[id(d)] = (sols[0][0], sols[0][1])
                 continue
             prev, hist = self._mem.get(d.id, (None, []))
-            k, prev, hist = _vote_step(prev, hist, [s[0] for s in sols], [s[2] for s in sols])
+            k, prev, hist = _vote_step(prev, hist, [s[0] for s in sols], [s[2] for s in sols], ev)
             self._mem[d.id] = (prev, hist)
             self._pose[id(d)] = (sols[k][0], sols[k][1])
         for i in set(self._mem) - {d.id for d in out}:
@@ -2157,7 +2173,10 @@ class Tracker:
 
     def pose(self, d):
         """(rvec, tvec) of `d`, a detection returned by the last `update()`: the solution the vote over
-        the last 5 frames prefers. The first frame of an ID (no memory) gives the first IPPE solution, the same
+        the last 5 frames prefers. Each frame's vote is the plane's log(rms ratio) of the two solutions; a sharp
+        frame whose surface fit clearly supports one of them (the same test `pose()` uses, #190) adds a fixed `_VOTE_CURVED`
+        for it, which a plane that fits the other solution better cannot outweigh, until the frame leaves the window (#193).
+        The first frame of an ID (no memory) gives the first IPPE solution, the same
         pose as `d.pose(K, dist, size)`; so does an ID that appears twice in one frame, and its memory is dropped.
         Raises ValueError without `K` and `size`, or when `d` is not from the last `update()`."""
         if self.K is None or self.size is None:

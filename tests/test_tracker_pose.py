@@ -117,11 +117,12 @@ def test_single_solution_returns_it_and_drops_the_memory(monkeypatch):
     d, = trk.update(img)
     trk.update(img)
     assert d.id in trk._mem
-    two = st.Detection.poses
+    two = st.Detection._poses_ev
 
     def one(self, *a):
-        return two(self, *a)[:1]
-    monkeypatch.setattr(st.Detection, "poses", one)
+        out, ev = two(self, *a)
+        return out[:1], ev
+    monkeypatch.setattr(st.Detection, "_poses_ev", one)
     d, = trk.update(img)
     assert trk._mem == {}
     r, t = trk.pose(d)
