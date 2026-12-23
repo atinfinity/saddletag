@@ -1902,6 +1902,20 @@ def _vote_step(prev, hist, rvecs, rms):
     return k, [rvecs[ia], rvecs[1 - ia]], hist
 
 
+_PRED_MAX_DEV = 0.04   # a read from the predicted outline may be this far (corner RMS / tag size in the image) from it
+
+
+def _read_predicted(crop, quad, side, tag_id):
+    """Read `tag_id` in `crop` with the predicted corners `quad` as the only candidate, without looking for an outline
+    (strong blur or an object over the frame breaks the outline, not the position the tracker expects).
+    The crop is used at its own scale. A read that ends up far from the prediction is dropped."""
+    crop = np.ascontiguousarray(crop)
+    ds = detect(crop, work_size=max(crop.shape), small_tags="off", tilted=False,
+                _quads=([_quad_outline(quad.astype(np.float64))], crop, 1.0, 1.0, np.zeros(crop.shape, np.uint8)))
+    return [d for d in ds if d.id == tag_id
+            and np.sqrt(((d.corners - quad) ** 2).sum(1).mean()) <= _PRED_MAX_DEV * side]
+
+
 class Tracker:
     """Video mode: once a tag is found, only a region around its last position is searched, so the
     per-frame cost no longer depends on the image resolution. A full-frame detection runs when a
@@ -1923,6 +1937,12 @@ class Tracker:
     When a full-frame detection runs anyway (periodic, or for another lost tag) and misses a tracked tag,
     that tag's crop is looked at in the same way and what it gives is kept.
 
+    If the crop gives nothing in both looks, the corners predicted from the last two frames are read as they are,
+    without looking for an outline (#176): this keeps the track through a strong straight blur. Only a read with the
+    same ID whose corners are within 4 % of the tag size of the prediction is used. This is the default
+    (`predicted=None`, same as `True`); `predicted=False` turns it off. If the previous frame had wrong corners,
+    the read can confirm them.
+
     With `K` and `size` (and optionally `dist`) the tracker also remembers, per ID, the two IPPE
     solutions of the last frames, and `pose(d)` returns the one a vote over the last 5 frames
     prefers (#65). The first frame of an ID (and any frame where the same ID is seen twice) gives
@@ -1931,7 +1951,9 @@ class Tracker:
     video, not always: it can replace a correct first solution with a wrong one."""
 
     def __init__(self, work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=None,
-                 K=None, dist=None, size=None, strong_blur=False, backlight=False):
+                 K=None, dist=None, size=None, strong_blur=False, backlight=False, predicted=None):
+        self.predicted = predicted is None or bool(predicted)  # last look at the predicted outline (#176); False: never
+        self._step = {}                       # id -> how far each corner moved in the last frame
         self.occluded = occluded is None or bool(occluded)     # second look in the crop (#171); False: never
         self.backlight = backlight
         self.strong_blur = strong_blur
@@ -1962,6 +1984,9 @@ class Tracker:
         if not ds and (self.occluded or self.strong_blur):
             ds = [d for d in detect(crop, work_size=ws, small_tags="off", occluded=self.occluded, tilted=False,
                                     strong_blur=self.strong_blur) if d.id == prev.id]
+        if not ds and self.predicted:
+            # each corner moves on by its own last step: a turning tag moves its corners differently
+            ds = _read_predicted(crop, prev.corners + self._step.get(prev.id, 0.0) - (x0, y0), side, prev.id)
         if not ds:
             return None
         return _shift(ds[0], x0, y0)
@@ -1983,7 +2008,7 @@ class Tracker:
             self.full_frames += 1
             out = detect(gray, self.work_size, small_tags=self.small_tags, strong_blur=self.strong_blur,
                          backlight=self.backlight)
-            if self.occluded:            # a tracked tag the full frame misses may still be found in its crop (#171)
+            if self.occluded or self.predicted:     # a tracked tag the full frame misses may still be found in its crop (#171, #176)
                 seen = {d.id for d in out}
                 for i, p in enumerate(self.tracks):
                     if p.id not in seen:
@@ -2001,6 +2026,7 @@ class Tracker:
                 self._next = self.n + self._gap
         prev = {p.id: p for p in self.tracks}
         self.vel = {d.id: d.corners.mean(0) - prev[d.id].corners.mean(0) for d in out if d.id in prev}
+        self._step = {d.id: d.corners - prev[d.id].corners for d in out if d.id in prev}
         self.tracks = out
         if self.K is not None and self.size is not None:
             self._update_poses(out)

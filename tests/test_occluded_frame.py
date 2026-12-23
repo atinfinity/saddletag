@@ -65,7 +65,7 @@ def test_tracker_keeps_the_id_through_a_finger(sid, seed, occ, kw):
         assert np.abs(dets[0].corners - ref[0].corners).max() < 0.5, f"frame {i}: corners off"
     assert trk.full_frames == 1       # never went back to full-frame detection
 
-    plain = st.Tracker(redetect_every=0, occluded=False)
+    plain = st.Tracker(redetect_every=0, occluded=False, predicted=False)
     ids = [[d.id for d in plain.update(img)] for img in frames]
     assert ids[:4] == [[sid]] * 4
     assert ids[4:] == [[]] * 8        # turned off: the tag is lost for as long as the finger is there
@@ -77,7 +77,7 @@ def test_tracker_keeps_the_id_across_periodic_full_frames(occ):
     trk = st.Tracker(redetect_every=5)
     assert [[d.id for d in trk.update(f)] for f in frames] == [[4]] * 14
     assert trk.full_frames == 3       # the first frame, n=5 and n=10
-    plain = st.Tracker(redetect_every=5, occluded=False)
+    plain = st.Tracker(redetect_every=5, occluded=False, predicted=False)
     assert [[d.id for d in plain.update(f)] for f in frames] == [[4]] * 4 + [[]] * 10
 
 
@@ -110,7 +110,7 @@ def test_tracker_full_frame_detection_never_uses_the_rescue(monkeypatch):
             depth[0] -= 1
     monkeypatch.setattr(st, "detect", spy)
     clean, gone = _video(4, 1, None, n=2)[0], np.full((H, W), 120, np.uint8)
-    trk = st.Tracker(redetect_every=0)
+    trk = st.Tracker(redetect_every=0, predicted=False)     # the predicted look (#176) has its own tests
     assert [d.id for d in trk.update(clean)] == [4]
     assert trk.update(gone) == []
     assert [o for s, o in calls if s != (H, W)] == [False, True]      # the crop: plain, then the rescue
