@@ -56,7 +56,10 @@ def detect_and_score(method, img, tid, gt_fn, rectify, K, size, R_true, t_true, 
         out["px"] = float(np.linalg.norm(gt - d.saddles, axis=1).mean())
         obj = np.c_[(d.obj_modules - st.M / 2.0) * (size / st.M), np.zeros(len(d.obj_modules))]
         pts, dist = rectify(d.saddles)
-        r, t = pose_from_points(obj, pts, K, dist)
+        if np.array_equal(pts, d.saddles):      # 点を変えずに dist を渡すだけなら Detection.pose() を通す（#190）
+            r, t = d.pose(K, dist, size)
+        else:                                   # 魚眼など、歪みを取った点を渡す場合は、点が変わるので今のまま
+            r, t = pose_from_points(obj, pts, K, dist)
     else:
         if method == "ArUco":
             cs, ids, _ = B.ARUCO.detectMarkers(img)

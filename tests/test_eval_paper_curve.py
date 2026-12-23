@@ -335,7 +335,7 @@ def test_baseline_corner_order_is_aligned_to_the_truth(monkeypatch):
     sc, ids, phi0, sign = pc.scene_of(1234, 96, 0, 0, W, H)
     geo = pc.geometry(sc, None, phi0, sign, K)
     c = np.roll(geo["gt"], 1, 0) + 0.05                                   # the same corners, listed from another one
-    monkeypatch.setattr(pc, "detect_full", lambda m, img, off: [(5, c, np.float64([[0, 0], [1, 0], [1, 1], [0, 1]]), c)])
+    monkeypatch.setattr(pc, "detect_full", lambda m, img, off: [(5, c, np.float64([[0, 0], [1, 0], [1, 1], [0, 1]]), c, None)])
     r = pc.judge_image("ArUco", np.zeros((H, W), np.uint8), 5, geo, sc, 96, (0.0, 0.0), K)
     assert r[0] == 1 and r[4] < 0.5 and r[6] < 0.5 and r[8] < 1e-3, r
 

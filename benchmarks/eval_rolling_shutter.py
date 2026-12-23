@@ -250,9 +250,9 @@ def render_proc(modules, sc, proc, W=W0, H=H0):
 
 # ---------------------------------------------------------------- 検出と姿勢
 def detect_full(method, img, april_off=(0.0, 0.0)):
-    """[(id, 4x2 の四隅, (saddles, obj_modules) か None)]。検出の設定は ec と同じ。"""
+    """[(id, 4x2 の四隅, (saddles, obj_modules, Detection) か None)]。検出の設定は ec と同じ。姿勢は Detection.pose() で出す（#190）。"""
     if method == "SaddleTag":
-        return [(int(d.id), np.asarray(d.corners, float), (np.asarray(d.saddles, float), np.asarray(d.obj_modules, float)))
+        return [(int(d.id), np.asarray(d.corners, float), (np.asarray(d.saddles, float), np.asarray(d.obj_modules, float), d))
                 for d in st.detect(img)]
     return [(i, c, None) for i, c in ec.detect_corners(method, img, april_off)]
 
@@ -303,7 +303,7 @@ def judge_one(method, dets, tid, sc, S, gt, ro, w, truth_pose, H=H0):
                 best = (e, c, ex)
     K = sc["K"]
     if best is not None and method == "SaddleTag":
-        sad, mod = best[2]
+        sad, mod, det_obj = best[2]
         obj, pts = saddle_obj(mod), sad
         ideal = apparent(sc, w, static_px(sc, mod, st.M), ro, H)
     else:
@@ -314,7 +314,11 @@ def judge_one(method, dets, tid, sc, S, gt, ro, w, truth_pose, H=H0):
     phys = pose_diff(ideal_pose, truth_pose)
     if best is None:
         return c4 + [None] * 4 + [round(phys[0], 4), round(phys[1], 4)]
-    det_pose = pose_from_points(obj, pts, K)
+    if method == "SaddleTag":
+        r, tv = det_obj.pose(K, None, SIZE)
+        det_pose = (cv2.Rodrigues(r)[0], np.asarray(tv, float).ravel())
+    else:
+        det_pose = pose_from_points(obj, pts, K)
     tot, dd = pose_diff(det_pose, truth_pose), pose_diff(det_pose, ideal_pose)
     return c4 + [round(v, 4) for v in (*tot, *dd, *phys)]
 
@@ -770,8 +774,8 @@ def cmd_figure(a):
         axes, extra = [(_axes(truth, sc["K"], 0.5 * SIZE), (0, 200, 0))], ""
         cand = [d for d in full if d[0] == ids["SaddleTag"] and np.linalg.norm(d[1].mean(0) - gt.mean(0)) < 0.3 * size]
         if cand:
-            sad, mod = cand[0][2]
-            dp = pose_from_points(saddle_obj(mod), sad, sc["K"])
+            r_d, t_d = cand[0][2][2].pose(sc["K"], None, SIZE)
+            dp = (cv2.Rodrigues(r_d)[0], np.asarray(t_d, float).ravel())
             axes.append((_axes(dp, sc["K"], 0.5 * SIZE), (0, 0, 255)))
             r_ = rec[proc]["SaddleTag"]
             extra = f"\n正解とのずれ {r_[4]:.1f} 度、理想の姿勢とのずれ {r_[6]:.1f} 度"

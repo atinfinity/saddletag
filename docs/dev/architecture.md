@@ -110,6 +110,7 @@ flowchart TD
 | 復号 | `id`、`hamming`、`H`（四角形から）、`obj_modules` |
 | サドル点の読み | `saddles`、`H`、`obj_modules`（外れ値を除く） |
 | 合わせ込み | `score`、`blur`、`iso`、`fit`（合わせ込みの結果を使わなかったときは `None`）、（使ったとき）`saddles`、`H` |
+| サドル点の読み（曲がった紙の選び直し用、#190） | 非公開の `_meas`（測ったままのサドル点とそのモジュール座標。dense 合わせで `saddles` を作り直しても残す。`_shift` と `lens.relook` が座標を動かす。モジュールが 3 px 未満などでは `None`） |
 | 最後 | `corners`（`H` で黒枠の外側の四隅を写す） |
 
 ## 主要な定数
