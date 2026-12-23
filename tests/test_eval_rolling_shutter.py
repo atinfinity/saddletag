@@ -110,7 +110,7 @@ def test_global_shutter_blur_close_to_line_psf():
     c = sc["corners"].mean(0)
     m = np.zeros(img.shape, np.uint8)
     cv2.fillConvexPoly(m, np.round((sc["corners"] - c) * 0.9 + c).astype(np.int32), 1)
-    assert np.abs(img - ref)[m > 0].mean() < 3.0
+    assert np.abs(img - ref)[m > 0].mean() < 1.0
 
 
 def _row(ok=1, err=0.1, rot=0.5, tr=0.5, det_rot=None, det_tr=None, ph=(0.0, 0.0)):
@@ -160,6 +160,14 @@ def test_judgement_rules():
     sw = lambda i: {"SaddleTag": _row(rot=30 if i < 10 else 0.5, det_rot=30 if i < 10 else 0.5), "ArUco": list(good), "AprilTag": list(good)}     # noqa: E731
     r = _rules(_cell_rows(lambda i: _all(good), {"h 36": sw}))
     assert "L5" in r["h 36"] and "W7" in r["h 36"]
+    # W6 on the translation side: rotation fine, translation +3% with det moving too; the others are better
+    trb = lambda i: {"SaddleTag": _row(rot=0.5, tr=3.5, det_tr=3.4), "ArUco": list(good), "AprilTag": list(good)}     # noqa: E731
+    r = _rules(_cell_rows(lambda i: _all(good), {"h 36": trb}))
+    assert "L4" in r["h 36"] and "W6" in r["h 36"]
+    # L5 without W7: the others swap just as often
+    sw_all = lambda i: _all(_row(rot=30 if i < 10 else 0.5, det_rot=30 if i < 10 else 0.5))     # noqa: E731
+    r = _rules(_cell_rows(lambda i: _all(good), {"h 36": sw_all}))
+    assert "L5" in r["h 36"] and "W7" not in r["h 36"]
     # baseline detection under 80%: not judged
     rows = _cell_rows(lambda i: {m: _row(ok=int(i < 60)) for m in er.METHODS}, {"h 36": lambda i: {m: _row(ok=0) for m in er.METHODS}})
     e = er.judge_cells(rows)["cells"][0]
@@ -174,6 +182,36 @@ def test_judgement_rules():
     rows = [dict(size=48, tilt=45, blur=1, chunk=0, n=100, seed=0, april_off=[0, 0],
               imgs=[{"gs_blur h 36": _all(good), "rs_blur h 36": _all(_row(ok=0))} for _ in range(100)])]
     assert "L1" in _rules(rows)["rs_blur h 36"]
+
+
+def _full_imgs(n, f):
+    """every PROCS entry present; f(proc, i) -> {method: record}."""
+    return [{p: f(p, i) for p in er.PROCS} for i in range(n)]
+
+
+def test_summary_by_size_by_tilt_use_the_common_set():
+    # h 72: the first 20 images are missed after the shift (so they are not in the common set) and carry a huge, otherwise
+    # distorting, total rotation; the base misses the images 20-29
+    def rec(p, i):
+        if p == "base":
+            return _all(_row(ok=int(not 20 <= i < 30), rot=0.0, tr=0.0))
+        if p == "h 72":
+            return _all(_row(ok=int(i >= 40), rot=9.0, tr=3.0, det_rot=0.1, det_tr=0.1, ph=(8.9, 2.9)))
+        return _all(_row(ok=1, rot=1.0, tr=1.0))
+    imgs = _full_imgs(100, rec)
+    rows = [dict(size=48, tilt=t, blur=0, chunk=0, n=100, seed=0, april_off=[0, 0], imgs=imgs) for t in (0, 45)]
+    s = er.summary_of(rows)["h 72"]["SaddleTag"]
+    assert s["n"] == 200 and s["ok"] == 120 and s["common_n"] == 2 * 60       # detected both: images 40-99
+    assert s["rot_med"] == 9.0 and s["det_rot_med"] == 0.1 and s["phys_rot_med"] == 8.9
+    b = er.by_size(rows)["h 72"]["48"]["SaddleTag"]
+    assert b["common_n"] == 120 and b["ok"] == 120 and b["rot_med"] == 9.0 and b["phys_rot_med"] == 8.9 and b["det_rot_med"] == 0.1
+    assert er.by_size(rows)["h 72"]["32"]["SaddleTag"]["n"] == 0
+    # by_tilt: the tilt-45 half has a larger rotation and a tail over 20 deg
+    rows[1]["imgs"] = _full_imgs(100, lambda p, i: _all(_row(ok=1, rot=25.0 if i % 5 == 0 else 5.0, det_rot=1.0)) if p == "h 72" else _all(_row()))
+    t = er.by_tilt(rows)["h 72"]
+    assert t["0"]["SaddleTag"]["rot_med"] == 9.0 and t["0"]["SaddleTag"]["rot_gt20"] == 0.0
+    assert t["45"]["SaddleTag"]["rot_gt20"] == pytest.approx(0.2) and t["45"]["SaddleTag"]["rot_p90"] == 25.0
+    assert t["45"]["SaddleTag"]["det_gt20"] == 0.0 and t["45"]["SaddleTag"]["common_n"] == 100
 
 
 def test_free_images_w4():

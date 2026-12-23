@@ -24,8 +24,10 @@ D = 144（272 度/秒）を参考値とする。範囲外: カメラの並進、
   L4 姿勢: 共通集合 50 枚以上で、total の中央値が基準より 1.0 度以上、または 1.0% 以上大きい。
   L5 取り違え: 共通集合のうち det の回転が 20 度を超える割合が、基準（total が 20 度超）より 5 ポイント以上多い。
   W6: det の中央値が基準の total の中央値より 1.0 度 / 1.0% 以上大きく、かつ SaddleTag の total の中央値が
-      ArUco と AprilTag の良いほう（共通集合 50 枚以上）より悪い（回転で当たったら回転、並進で当たったら並進で比べる）。
-  W7: L5 に当たり、かつその割合が ArUco と AprilTag の良いほう（共通集合 50 枚以上）より 5 ポイント以上多い。
+      ArUco と AprilTag の良いほう（共通集合 50 枚以上）より悪い。
+  W7: L5 に当たり、かつその割合が ArUco と AprilTag の良いほうより 5 ポイント以上多い。
+  規則の文の補足（実装での決め。投稿した規則の文にはない）: W6 は回転は回転どうし、並進は並進どうしで比べる。
+  W7 の「良いほう」も、共通集合 50 枚以上の手法だけから選ぶ。
   四隅（L2・L3・W2）は「写っている四隅」に対して測る。物理的な分との切り分けは W2 の「ほかの手法より悪いか」で行う。
 追試は seed 4321、当たったセルだけ（--cells）。
 
@@ -588,18 +590,39 @@ def summary_of(rows):
 
 
 def by_size(rows):
-    """SaddleTag の検出率と四隅のずれ・姿勢の中央値を、処理 × 大きさ（傾きをまとめる）で。ブレなしだけ。"""
+    """処理 × 手法 × 大きさ（傾きをまとめる）。ブレなしだけ。検出率は全画像、姿勢は基準でも処理後でも検出できた共通集合だけ
+    （total・phys・det とも同じ画像）。"""
     g = group_cells(rows)
     out = {}
     for p in PROCS:
         for size in SIZES:
             for m in METHODS:
-                recs = [im[p][m] for (s, _, bl), ims in g.items() if s == size and bl == 0 for im in ims]
-                ok = [x for x in recs if x[0]]
+                recs = [(im[p][m], im["base"][m]) for (s, _, bl), ims in g.items() if s == size and bl == 0 for im in ims]
+                ok = [x for x, _ in recs if x[0]]
+                both = [x for x, y in recs if x[0] and y[0]]
                 out.setdefault(p, {}).setdefault(str(size), {})[m] = dict(
-                    n=len(recs), ok=len(ok), err_med=med([x[3] for x in ok]), rot_med=med([x[4] for x in ok]),
-                    tr_med=med([x[5] for x in ok]), phys_rot_med=med([x[8] for x in recs if x[8] is not None]),
-                    phys_tr_med=med([x[9] for x in recs if x[9] is not None]))
+                    n=len(recs), ok=len(ok), common_n=len(both), err_med=med([x[3] for x in ok]),
+                    rot_med=med([x[4] for x in both]), tr_med=med([x[5] for x in both]),
+                    det_rot_med=med([x[6] for x in both]), det_tr_med=med([x[7] for x in both]),
+                    phys_rot_med=med([x[8] for x in both]), phys_tr_med=med([x[9] for x in both]))
+    return out
+
+
+def by_tilt(rows):
+    """処理 × 手法 × 傾き（大きさをまとめる）。ブレなしだけ。共通集合の total 回転の中央値・p90・20 度超の割合、
+    det 回転の 20 度超の割合（L5 が見る量）、phys 回転の中央値。"""
+    g = group_cells(rows)
+    out = {}
+    for p in PROCS:
+        for tilt in TILTS:
+            for m in METHODS:
+                both = [im[p][m] for (s, t, bl), ims in g.items() if s > 0 and t == tilt and bl == 0 for im in ims
+                        if im[p][m][0] and im["base"][m][0]]
+                tot, det, ph = [x[4] for x in both], [x[6] for x in both], [x[8] for x in both]
+                out.setdefault(p, {}).setdefault(str(tilt), {})[m] = dict(
+                    common_n=len(both), rot_med=med(tot), rot_p90=float(np.percentile(tot, 90)) if tot else None,
+                    rot_gt20=float(np.mean([e > SWAP_DEG for e in tot])) if tot else None,
+                    det_gt20=float(np.mean([e > SWAP_DEG for e in det])) if det else None, phys_rot_med=med(ph))
     return out
 
 
@@ -641,14 +664,21 @@ def cmd_table(a):
         from env_info import env_info
         RESULTS.mkdir(exist_ok=True)
         jp = RESULTS / "rolling_shutter.json"
-        json.dump(dict(env=env_info(), model=model_dict(offs), summary=s, by_size=by_size(rows), judgement=j,
+        json.dump(dict(env=env_info(), model=model_dict(offs), summary=s, by_size=by_size(rows), by_tilt=by_tilt(rows), judgement=j,
                        hits=sorted(map(list, hits), key=str), replication=None if rep is None else sorted(map(list, hits & rep), key=str)),
                   open(jp, "w"), indent=1, ensure_ascii=False)
         print("wrote", jp)
 
 
 # ---------------------------------------------------------------- 図
-def _crop(u8, gt, dets, S):
+def _axes(pose, K, L):
+    """姿勢 (R, t) のタグ座標の原点・x 軸・y 軸・z 軸（法線）の先端の画素位置 4 点。"""
+    X = np.float64([[0, 0, 0], [L, 0, 0], [0, L, 0], [0, 0, 3 * L]])      # 法線 (z) は傾きが見えるよう 3 倍の長さ
+    P = (K @ (pose[0] @ X.T + pose[1].reshape(3, 1))).T
+    return P[:, :2] / P[:, 2:3]
+
+
+def _crop(u8, gt, dets, S, axes=()):
     c = gt.mean(0)
     h = int(S * 1.0)
     x0, y0 = int(round(c[0] - h)), int(round(c[1] - h))
@@ -664,6 +694,10 @@ def _crop(u8, gt, dets, S):
     draw(gt, (0, 200, 0))
     for _, cc in dets:
         draw(cc, (0, 0, 255))
+    for pts, col in axes:                       # 姿勢の軸（x と y は細く、z = 法線は太く）。原点はタグ中心
+        q = np.round(((pts - [x0, y0]) + 0.5) * z).astype(int)
+        for k, th in ((1, 1), (2, 1), (3, 3)):
+            cv2.line(tile, tuple(q[0]), tuple(q[k]), col, th, cv2.LINE_AA)
     return tile
 
 
@@ -730,20 +764,29 @@ def cmd_figure(a):
         run_scene(sc, ids, [base_of(proc), proc], sd, SIGMA, offs, keep=keep)
         u0, gt0 = keep[(base_of(proc), "SaddleTag")]
         u1, gt = keep[(proc, "SaddleTag")]
-        dets = [(i_, c) for i_, c, _ in detect_full("SaddleTag", u1)]
+        full = detect_full("SaddleTag", u1)
+        dets = [(i_, c) for i_, c, _ in full]
+        truth = (sc["R"], sc["t"])
+        axes, extra = [(_axes(truth, sc["K"], 0.5 * SIZE), (0, 200, 0))], ""
+        cand = [d for d in full if d[0] == ids["SaddleTag"] and np.linalg.norm(d[1].mean(0) - gt.mean(0)) < 0.3 * size]
+        if cand:
+            sad, mod = cand[0][2]
+            dp = pose_from_points(saddle_obj(mod), sad, sc["K"])
+            axes.append((_axes(dp, sc["K"], 0.5 * SIZE), (0, 0, 255)))
+            extra = f"、total 回転 {pose_diff(dp, truth)[0]:.1f} 度"
         both = np.hstack([_crop(u0, gt0, [(i_, c) for i_, c, _ in detect_full("SaddleTag", u0)], size),
-                          _crop(u1, gt, dets, size)])
-        tiles.append((both, f"{label}  一辺 {size} px、傾き {tilt} 度、{proc}、画像 {i}"))
+                          _crop(u1, gt, dets, size, axes)])
+        tiles.append((both, f"{label}\n一辺 {size} px、傾き {tilt} 度、{proc}、画像 {i}{extra}"))
     if tiles:
         fig, axs = plt.subplots(2, 3, figsize=(15, 7))
         for ax in axs.ravel():
             ax.axis("off")
         for ax, (t, title) in zip(axs.ravel(), tiles):
             ax.imshow(cv2.cvtColor(t, cv2.COLOR_BGR2RGB))
-            ax.set_title(title, fontsize=10)
+            ax.set_title(title, fontsize=9)
         if len(fails) == 0:
             fig.text(0.5, 0.02, "失敗例なし（判定に当たった条件で失敗した画像がない）", ha="center")
-        fig.suptitle("各枠の左: 基準、右: 処理後。緑: 正解の四隅（写っている位置）、赤: SaddleTag の検出", fontsize=11)
+        fig.suptitle("各枠の左: 基準、右: 処理後。緑: 正解の四隅（写っている位置）、赤: SaddleTag の検出。右の枠の線は姿勢の軸（太線 = 法線。長さは 3 倍）で、緑が正解の姿勢、赤が検出から求めた姿勢", fontsize=11)
         fig.tight_layout(rect=[0, 0.03, 1, 0.96], h_pad=2.5)
         fig.savefig(out / "fig1_examples.png", dpi=90)
         plt.close(fig)
@@ -771,8 +814,8 @@ def cmd_figure(a):
             if r == 4:
                 ax.set_xlabel("D（読み出し 1 回に動く px）。点線の右は参考値")
     axs[0, 0].legend(fontsize=8)
-    fig.suptitle("12 セル（大きさ 4 × 傾き 3）の合計。回転・並進は両方が検出できた画像だけ。phys は検出に依らない物理的な分（理想の姿勢）")
-    fig.tight_layout(rect=[0, 0, 1, 0.97])
+    fig.suptitle("12 セル（大きさ 4 × 傾き 3）の合計。回転・並進は両方が検出できた画像だけ。\nphys は、同じ点を写っている正しい位置に置いて求めた姿勢のずれ（物理的な分。\nSaddleTag は鞍点、ArUco と AprilTag 3 は四隅を使うので、phys も手法ごとに違う）", fontsize=10)
+    fig.tight_layout(rect=[0, 0, 1, 0.96])
     fig.savefig(out / "fig2_curves.png", dpi=80)
     plt.close(fig)
     print("wrote figures in", out)
