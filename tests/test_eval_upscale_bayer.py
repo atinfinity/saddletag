@@ -240,10 +240,6 @@ def test_pick_examples_rule():
     assert ex["reference"] and [(c["proc"], c["i"]) for c in ex["failure"]] == [("x4 cubic", 2), ("x4 cubic", 4), ("x4 cubic", 5)]
 
 
-def _others(base_ok, proc_rec):
-    return {"ArUco": proc_rec, "AprilTag": proc_rec}
-
-
 def test_W1_W2_need_the_other_methods_to_be_better():
     good, bad = [1, 0, 0, 0.2], [0, 0, 0, None]
     def im(st_none, st_proc, oth_none, oth_proc):
@@ -252,7 +248,7 @@ def test_W1_W2_need_the_other_methods_to_be_better():
     # L1 for SaddleTag (88%), but ArUco / AprilTag fall to 0%: a limit (L1) only, not W1
     imgs = [im(good, bad if i < 12 else good, good, bad) for i in range(100)]
     assert _cell(eu.judge_cells([_row(24, imgs)]), "x2 cubic")["rules"] == ["L1"]
-    # the others are at 80% (8 points above SaddleTag's 88%? no: below it): still no W1; at 100% they are 12 points above -> W1
+    # the others at 80% are below SaddleTag's 88%: still no W1; at 100% they are 12 points above it -> W1
     imgs = [im(good, bad if i < 12 else good, good, bad if i < 20 else good) for i in range(100)]
     assert _cell(eu.judge_cells([_row(24, imgs)]), "x2 cubic")["rules"] == ["L1"]
     imgs = [im(good, bad if i < 12 else good, good, good) for i in range(100)]

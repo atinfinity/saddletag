@@ -29,7 +29,7 @@
   G1 （所見）拡大後 - 基準 が +10 ポイント以上なら「拡大すると読める」と書く。issue は作らず、ユーザーに報告する。
 10 ポイント、50 枚、2%、0.5 px は設計者の判断で決めた値（実機の要求からではない）。
 AprilTag は quad_decimate=2.0 なので、拡大すると縮小が打ち消されて検出率が上がる（大半はこれで説明できるが全部ではない）。
-SaddleTag は auto_work_size で長辺 1280 以上の画像だけを整数で割って縮める（640→640、960→960、1280→640、1920→960、2560→853）。
+SaddleTag は auto_work_size で長辺が 960 を超える画像だけを縮める（640→640、960→960、1280→640、1920→960、2560→853）。
 
   uv run --group bench python benchmarks/eval_upscale_bayer.py run   --out OUT.jsonl [--n 100] [--nfree 300] [--workers 3] [--budget 55] [--root DIR]
   uv run --group bench python benchmarks/eval_upscale_bayer.py table OUT.jsonl [--rep REP.jsonl] [--write]
