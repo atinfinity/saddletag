@@ -234,10 +234,15 @@ class Detection:
     as `hamming` 0, and so gets the looser `MIN_SCORE[0]`; its ID was chosen by correlation, not by bit distance.
     The same holds for one read by the disc/Gaussian templates (`_diskdec`; frame check passed, strong disc defocus, #145),
     which must also reach `_DISKDEC_MIN_SCORE`."""
-    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak")
+    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak", "_meas")
 
     def pose(self, K, dist, size):
-        """Returns rvec, tvec (tag frame: origin at centre, x right, y down, z into the tag)."""
+        """Returns rvec, tvec (tag frame: origin at centre, x right, y down, z into the tag).
+        For a sharp tag the choice between the two IPPE solutions also looks at the saddles as they were measured
+        (see `poses`); the value returned is always one of the two."""
+        if self._meas is not None and len(self._meas[0]) >= _PICK_MIN_PTS:
+            sols = self.poses(K, dist, size)
+            return sols[0][0], sols[0][1]
         obj = np.c_[(self.obj_modules - M / 2.0) * (size / M), np.zeros(len(self.obj_modules))]
         img = self.saddles.reshape(-1, 1, 2)
         ok, rvec, tvec = cv2.solvePnP(obj, img, K, dist, flags=cv2.SOLVEPNP_IPPE)
@@ -247,7 +252,11 @@ class Detection:
     def poses(self, K, dist, size):
         """Both IPPE solutions, each LM-refined, in IPPE's order: [(rvec, tvec, rms_px), ...] (rms = reprojection RMS in px).
         The first one equals `pose()`. A plane seen from a small tag has two near-mirror solutions;
-        when the two rms values are close, the direction of the tilt is not determined by this image (#45)."""
+        when the two rms values are close, the direction of the tilt is not determined by this image (#45).
+        On a curved sheet the saddles rebuilt from the plane fit carry no trace of the bend, and the wrong one of the two can
+        fit as well as the right one (#190). When a sharp tag's measured saddles (`_meas`) are fitted clearly better by
+        a pose plus a quadratic surface from the second solution, the two are swapped. Nothing else changes: the values
+        returned are the same two plane solutions, and `saddles`, `H`, `corners` are untouched."""
         obj = np.c_[(self.obj_modules - M / 2.0) * (size / M), np.zeros(len(self.obj_modules))]
         img = self.saddles.reshape(-1, 1, 2)
         _, rvecs, tvecs, _ = cv2.solvePnPGeneric(obj, img, K, dist, flags=cv2.SOLVEPNP_IPPE)
@@ -256,7 +265,93 @@ class Detection:
             r, t = cv2.solvePnPRefineLM(obj, img, K, dist, r.copy(), t.copy())
             p = cv2.projectPoints(obj, r, t, K, dist)[0].reshape(-1, 2)
             out.append((r, t, float(np.sqrt(((p - img.reshape(-1, 2)) ** 2).sum(1).mean()))))
+        if len(out) == 2 and self._meas is not None and len(self._meas[0]) >= _PICK_MIN_PTS and self._pick(K, dist, size, out):
+            out = out[::-1]
         return out
+
+    def _pick(self, K, dist, size, sols):
+        """True when the second plane solution should come first (#190). Fits pose + z = (a x^2 + b x y + c y^2) / size
+        to the measured saddles from each solution; swaps when the better fit lies nearer the second solution in
+        rotation, fits to under `_PICK_RMS` of a module and is `_PICK_RATIO` times better than the other fit; not when the
+        dense fit found the tag blurred by `_PICK_BLUR` modules or more."""
+        mod, pts = self._meas
+        mpx = _geom(self.H)[1]
+        if self.blur is not None and self.blur[0] ** 2 + self.blur[1] ** 2 / 12.0 >= (_PICK_BLUR * mpx) ** 2:
+            return False        # a blurred tag: its saddles are pulled toward the middle by the blur, and a surface soaks that up
+        xy = (mod - M / 2.0) * (size / M)
+        pn = cv2.undistortPoints(pts.reshape(-1, 1, 2), K, dist).reshape(-1, 2) if dist is not None else \
+            (pts - (K[0, 2], K[1, 2])) / (K[0, 0], K[1, 1])
+        f = float(K[0, 0])
+        Rs = [cv2.Rodrigues(np.asarray(r, np.float64))[0] for r, _, _ in sols]
+        Rf, rms = _curved_fit(xy, pn, f, size, Rs, [np.ravel(t) for _, t, _ in sols])
+        b = int(rms[1] < rms[0])
+        if not rms[1 - b] >= _PICK_RATIO * rms[b] or not rms[b] < _PICK_RMS * mpx:
+            return False
+        near = [float(np.trace(Rs[j].T @ Rf[b])) for j in (0, 1)]       # larger trace = nearer rotation
+        return near[1] > near[0]
+
+
+_PICK_MIN_PTS = 12      # measured saddles needed for the surface fit (#190)
+_PICK_RMS = 0.03        # the surface fit must be this good (RMS, in module sizes)
+_PICK_RATIO = 1.1       # ... and this much better than the fit from the other plane solution
+_PICK_BLUR = 0.35       # no pick when the blur (std, in module sizes) is at least this (sharp curved tags measure up to 0.24)
+
+
+def _curved_fit(xy, pn, f, size, Rs, ts, iters=3):
+    """Levenberg-Marquardt for pose + a quadratic surface z = (a x^2 + b x y + c y^2) / size (mean removed) on the tag
+    plane, to the normalised image points `pn`, from each of several starts at once (`Rs`, `ts`: lists of rotation
+    matrices and translations). Analytic Jacobian; the rotation is updated on the left, R <- exp(dw) R.
+    Returns (rotation matrices, RMS in px) of the fits."""
+    B, n = len(Rs), len(xy)
+    q = np.c_[xy[:, 0] ** 2, xy[:, 0] * xy[:, 1], xy[:, 1] ** 2] / size
+    q = q - q.mean(0)
+    R = np.array(Rs, np.float64)                               # (B, 3, 3)
+    t = np.array(ts, np.float64).reshape(B, 1, 3)
+    p = np.zeros((B, 1, 3))
+    lam = np.full((B, 1, 1), 1e-3)
+    eye = np.eye(9)
+
+    def res(R, t, p):
+        z = p @ q.T                                            # (B, 1, n)
+        z = z.reshape(B, n, 1)
+        X = xy[None, :, 0:1] * R[:, None, :, 0] + xy[None, :, 1:2] * R[:, None, :, 1] + z * R[:, None, :, 2] + t
+        u = X[:, :, :2] / X[:, :, 2:3]
+        return X, u, (u - pn) * f
+
+    X, u, e = res(R, t, p)
+    c0 = (e * e).sum((1, 2))
+    J = np.empty((B, n, 2, 9))
+    for _ in range(iters):
+        iz = (f / X[:, :, 2])
+        a, b, c = (X - t)[:, :, 0], (X - t)[:, :, 1], (X - t)[:, :, 2]
+        u0, u1 = u[:, :, 0], u[:, :, 1]
+        J[:, :, 0, 0], J[:, :, 0, 1], J[:, :, 0, 2] = -u0 * b, c + u0 * a, -b
+        J[:, :, 1, 0], J[:, :, 1, 1], J[:, :, 1, 2] = -c - u1 * b, u1 * a, a
+        J[:, :, 0, 3], J[:, :, 0, 4], J[:, :, 0, 5] = 1.0, 0.0, -u0
+        J[:, :, 1, 3], J[:, :, 1, 4], J[:, :, 1, 5] = 0.0, 1.0, -u1
+        J[:, :, 0, 6:] = (R[:, None, 0, 2] - u0 * R[:, None, 2, 2])[:, :, None] * q[None]
+        J[:, :, 1, 6:] = (R[:, None, 1, 2] - u1 * R[:, None, 2, 2])[:, :, None] * q[None]
+        Jm = (J * iz[:, :, None, None]).reshape(B, 2 * n, 9)
+        A = Jm.transpose(0, 2, 1) @ Jm
+        g = Jm.transpose(0, 2, 1) @ e.reshape(B, 2 * n, 1)
+        step = np.linalg.solve(A + lam * (A * eye + 1e-9 * eye), -g).reshape(B, 9)
+        R2 = np.array([cv2.Rodrigues(step[k, :3])[0] @ R[k] for k in range(B)])
+        t2, p2 = t + step[:, None, 3:6], p + step[:, None, 6:]
+        X2, u2, e2 = res(R2, t2, p2)
+        c2 = (e2 * e2).sum((1, 2))
+        ok = c2 < c0
+        small = ok & (c0 - c2 < 1e-6 * c0)
+        if ok.all():
+            R, t, p, X, u, e, c0, lam = R2, t2, p2, X2, u2, e2, c2, lam / 3
+        else:
+            m = ok[:, None, None]
+            R, t, p = np.where(m, R2, R), np.where(m, t2, t), np.where(m, p2, p)
+            X, u, e = np.where(m, X2, X), np.where(m, u2, u), np.where(m, e2, e)
+            lam = np.where(m, lam / 3, lam * 5)
+            c0 = np.where(ok, c2, c0)
+        if (small | (lam[:, 0, 0] > 1e4)).all():
+            break
+    return R, np.sqrt(c0 / n)
 
 
 def _fit_quad(cnt, approx):
@@ -310,6 +405,8 @@ def _crossings(binary, bx, by, bw, bh):
 def _shift(d, x0, y0):
     d.H = np.array([[1, 0, x0], [0, 1, y0], [0, 0, 1.0]]) @ d.H
     d.saddles = d.saddles + (x0, y0)
+    if d._meas is not None:
+        d._meas = (d._meas[0], d._meas[1] + (x0, y0))
     d.corners = d.corners + (x0, y0)
     return d
 
@@ -1047,6 +1144,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         d.score = None
         d.iso = None
         d.fit = None
+        d._meas = None
         if refine:
             _refine(gray, d)
             # 16 bits alone are a weak check: also require the whole pattern to correlate with the image
@@ -1834,6 +1932,7 @@ def _refine(gray, d):
     if pts is None or keep.sum() < 6:        # fall back to the coarse quad
         d.saddles = cv2.perspectiveTransform(obj, d.H).reshape(-1, 2)
         return
+    measured = True         # `pts[keep]` are saddles read from the image (not points taken from a homography)
     if DENSE_FROM > 0 and mpx >= SKIP_SADDLE_MPX:
         _, mpx, _ = _geom(H)
         if mpx < SMALL_MPX:                  # small tag: saddles may have drifted; keep the better start
@@ -1843,16 +1942,21 @@ def _refine(gray, d):
                 H = d.H
                 pts = cv2.perspectiveTransform(obj, H).astype(np.float32)
                 keep = np.ones(len(obj), bool)
+                measured = False
         Hd = _dense(gray, d, H, mpx)
         if Hd is not None:
             # However far it moved: under a strong blur the saddles are what is off, by up to several modules (#178).
             # `fit` is measured before the last align, which moves the result by 0.15 module at most (measured)
             d.saddles = cv2.perspectiveTransform(obj, Hd).reshape(-1, 2)     # all saddles, consistent with the dense fit
             d.H = Hd
+            if measured:        # keep what was measured: `pose()` uses it to tell the two plane solutions apart (#190)
+                d._meas = (d.obj_modules[keep], pts[keep].reshape(-1, 2).astype(np.float64))
             return
     d.saddles = pts[keep].reshape(-1, 2).astype(np.float64)
     d.obj_modules = d.obj_modules[keep]
     d.H = H
+    if measured:
+        d._meas = (d.obj_modules, d.saddles.copy())
 
 
 def _dedupe(dets):
