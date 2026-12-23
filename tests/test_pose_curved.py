@@ -300,7 +300,8 @@ def test_a_detection_without_the_meas_slot_still_works():
 def test_an_old_pickle_without_meas_and_the_tracker_work():
     img, Km = _flat_image()
     d, = st.detect(img)
-    e = _without_meas(d)
+    e = pickle.loads(pickle.dumps(_without_meas(d)))
+    assert not hasattr(e, "_meas")
     assert np.array_equal(e.pose(Km, None, 0.1)[0], d.pose(Km, None, 0.1)[0])
     trk = st.Tracker(K=Km, dist=None, size=0.1)
     trk.update(img)
