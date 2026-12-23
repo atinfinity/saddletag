@@ -43,9 +43,10 @@ def _steep(seed):
     return tid, img, Hc
 
 
-@pytest.mark.parametrize("seed", [42, 122, 244])
+@pytest.mark.parametrize("seed", [42, 82, 244])
 def test_steep_blurred_corners_follow_the_dense_fit(seed):
-    """傾き 66°・12 px のブレ。#178 の前は、正しい合わせ込みを捨てて四隅が 18 px 以上ずれた。"""
+    """傾き 66°・12 px のブレ。#178 の前は、正しい合わせ込みを捨てて四隅が 16 px 以上ずれた。
+    シードは、±2 のノイズを足した 200 枚でも結果が変わらないものを選んだ(境目の画像は OpenCV の版や OS で結果が変わる)。"""
     tid, img, Hc = _steep(seed)
     dets = st.detect(img)
     assert [d.id for d in dets] == [tid]
