@@ -88,3 +88,21 @@ def test_clear_frames_never_use_the_predicted_look(monkeypatch):
         raise AssertionError("predicted look on a clear frame")
     monkeypatch.setattr(st, "_read_predicted", boom)
     assert _ids(st.Tracker(), [f for f, _ in _video(4, blur_from=99)]) == [[4]] * 13
+
+
+def test_turned_off_never_uses_the_predicted_look(monkeypatch):
+    def boom(*a):
+        raise AssertionError("predicted look with predicted=False")
+    monkeypatch.setattr(st, "_read_predicted", boom)
+    frames = [f for f, _ in _video(4)]
+    assert _ids(st.Tracker(redetect_every=5, predicted=False), frames).count([]) >= 3     # lost, and still not used
+
+
+@pytest.mark.parametrize("kw,looks", [({"occluded": False, "predicted": False}, 0), ({"occluded": False}, 1)])
+def test_a_periodic_full_frame_looks_in_the_crop_only_when_a_rescue_is_on(monkeypatch, kw, looks):
+    frames, calls = [f for f, _ in _video(4)], []
+    trk, roi = st.Tracker(redetect_every=5, **kw), st.Tracker._roi
+    assert _ids(trk, frames[:4]) == [[4]] * 4
+    monkeypatch.setattr(st.Tracker, "_roi", lambda self, g, p: calls.append(p.id) or roi(self, g, p))
+    trk.update(frames[4])                # the 5th frame: a periodic full frame, and the first blurred one
+    assert len(calls) == looks
