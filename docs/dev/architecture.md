@@ -139,7 +139,7 @@ flowchart TD
 | `LINEARIZE` | `None` | `__init__.py` | 画素値 → 線形の光の表（`set_gamma` が設定） |
 | `_BLURDEC_MARGIN`, `_BLURDEC_MIN_FIT` | 0.12, 0.95 | `__init__.py` | 型紙での読み直しの採用条件（内部） |
 | `_RESCUE_*` | | `__init__.py` | 欠けた枠の組み直しの条件（内部） |
-| `_REACQUIRE_MAX_GAP`, `_VOTE_WINDOW` | 32, 5 | `__init__.py` | 追跡の探し直しの最大間隔、2 解の投票の窓（内部） |
+| `_REACQUIRE_MAX_GAP`, `_VOTE_WINDOW`, `_VOTE_CURVED` | 32, 5, 4.0 | `__init__.py` | 追跡の探し直しの最大間隔、2 解の投票の窓、曲面の合わせが支持する解へ足す票（内部） |
 | `MAX_THETA` | 85° | `lens.py` | 使う光線の光軸からの最大角 |
 | `MAX_CANDIDATES`, `HULL_MIN` | 8, 0.7 | `lens.py` | 読み直す塊の数、凸さの下限 |
 | `CROP_SCALE`, `CROP_MIN`, `CROP_MAX` | 2.2, 32, 512 | `lens.py` | 切り出しの大きさ |
