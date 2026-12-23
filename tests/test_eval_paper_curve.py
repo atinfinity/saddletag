@@ -403,6 +403,10 @@ def test_w7_has_no_common_set_condition_and_base_flips_count():
     imgs2 = [_img(i, _rec(_x(0.2, tot=(30, 0.1)) if i < 10 else _x(), _x(0.3), _x(0.3)), _rec(_x(0.2, tot=(30, 0.1)) if i < 12 else _x(), _x(0.3), _x(0.3)))
              for i in range(60)]
     assert "L5" not in _cell([_row(48, imgs2)])["rules"]
+    # the boundary: the condition at 13 of 60 against the base at 10 of 60 is exactly +5.0 points and hits L5
+    imgs3 = [_img(i, _rec(_x(0.2, tot=(30, 0.1)) if i < 10 else _x(), _x(0.3), _x(0.3)), _rec(_x(0.2, tot=(30, 0.1)) if i < 13 else _x(), _x(0.3), _x(0.3)))
+             for i in range(60)]
+    assert "L5" in _cell([_row(48, imgs3)])["rules"]
 
 
 def test_table_marks_unmeasured_replication(tmp_path, capsys):
@@ -433,3 +437,24 @@ def test_figure_words_and_failure_picks():
     rows = [dict(size=48, tilt=45, chunk=0, n=10, seed=1234, conds=["cyl-0.2@0"], april_off=[0, 0], imgs=imgs)]
     assert [x[3] for x in pc.pick_examples(rows, {(48, 45, "cyl-0.2@0", "W7")})[1]] == [1, 3]
     assert pc.pick_examples(rows, {(48, 0, "cyl-0.4@0", "W7")})[1] == []
+
+
+def test_success_examples_cover_three_kinds_and_have_small_rotation_error():
+    """成功例は、凸の円筒（軸 0°）・端の浮き・波を 1 つずつ。正解との回転が 5° 以下の画像から、四隅のずれが中央値に近いものを選ぶ。"""
+    def rows_for(cell_conds):
+        out = []
+        for (size, tilt), cond in cell_conds.items():
+            imgs = []
+            for i in range(11):
+                # the corner error grows with i; image 5 has the median error but a large total rotation
+                st_ = _x(0.1 * (i + 1), tot=(30.0, 0.1) if i == 5 else (1.0, 0.1))
+                imgs.append(dict(i=i, graz={"none": 40.0, cond: 40.0}, cphys={"none": 0.0, cond: 1.0},
+                                 r={"none": _rec(_x(), _x(), _x()), cond: _rec(st_, _x(), _x())}))
+            out.append(dict(size=size, tilt=tilt, chunk=0, n=11, seed=1234, conds=[cond], april_off=[0, 0], imgs=imgs))
+        return out
+    cells = {(48, 45): "cyl+0.8@0", (96, 0): "lift0.05@0", (96, 45): "wave0.02/1@0"}
+    ok, _ = pc.pick_examples(rows_for(cells))
+    assert [(x[0], x[1], x[2]) for x in ok] == [(48, 45, "cyl+0.8@0"), (96, 0, "lift0.05@0"), (96, 45, "wave0.02/1@0")]
+    assert all(x[3] in (4, 6) for x in ok)                  # 5 (the median error) is excluded for its 30 degree total rotation; 4 and 6 are next to the median
+    # a kind in the wrong cell (a concave cylinder where a convex one is expected) is not used
+    assert pc.pick_examples(rows_for({(48, 45): "cyl-0.8@0"}))[0] == []

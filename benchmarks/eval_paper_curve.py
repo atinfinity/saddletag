@@ -28,7 +28,7 @@ SS 格子で 12 回と同じ画像）。標本化は基準も処理後も同じ�
   ArUco / AprilTag の良いほうより SaddleTag のずれの中央値（L3 なら超える割合）が大きい。W3: 基準になかった別 ID の検出が 1 枚でもある。
   姿勢: 1 枚・1 手法ごとに 3 つの姿勢を作る。検出の姿勢 = SaddleTag は saddles と obj_modules、ほかは 4 隅（巡回順は正解に合わせる）を
   IPPE + LM（synth_common.pose_from_points と同じ。april なしで走るよう写した）。理想（oracle）= 同じ点の写っている正しい位置に同じ手順。正解の姿勢 = 上の Kabsch。
-  total = 検出 対 正解、phys = 理想 対 正解（物理的に避けられない分。判定しない）、det = 検出 対 理想（検出器の分）。回転は度、並進は距離に対する %。
+  total = 検出 対 正解、phys = 理想 対 正解（同じ点を使う限り避けられない分。使う点を変えると変わる。判定しない）、det = 検出 対 理想（検出器の分）。回転は度、並進は距離に対する %。
   L4: 共通集合 50 枚以上で total の中央値が基準より 1.0° 以上、または 1.0% 以上大きい。
   L5: 共通集合のうち det の回転が 20° を超える割合が、基準（total が 20° 超）より 5 ポイント以上多い。
   W6: det の中央値が基準の total の中央値より 1.0° / 1.0% 以上大きく（そのとき触れた量で）、かつ SaddleTag の total の中央値が
@@ -676,9 +676,14 @@ def model_dict(offs=None):
 
 
 # ---------------------------------------------------------------- 図
-EXAMPLE_CELLS = ((48, 45), (96, 0), (96, 45))        # 成功例の列（大きさは 2 つだけなので小・小・大の傾きで分ける。先に固定）
-# 失敗例は先に固定した 3 枚: (大きさ, 傾き, 条件, 種類, 何枚目から数えるか)。種類 a = 検出の誤差で取り違え（det 20° 超、phys 20° 以内）、
-# b = 使う点の選び方で取り違え（phys 20° 超、det 20° 以内）。画像番号の小さい順に取る。追試でも当たったセルだけ使う。
+# 成功例の列: (大きさ, 傾き, 曲がりの種類)。曲がりの種類が偏らないよう、凸の円筒（軸 0°）・端の浮き・波を 1 つずつ。
+EXAMPLE_CELLS = ((48, 45, "convex"), (96, 0, "lift"), (96, 45, "wave"))
+EXAMPLE_KIND = dict(convex=lambda c: c["kind"] == "cyl" and c["p"] > 0 and c["phi"] == 0,
+                    lift=lambda c: c["kind"] == "lift", wave=lambda c: c["kind"] == "wave")
+SUCCESS_ROT = 5.0                                     # 成功例は、正解との姿勢の回転のずれ（total）がこの値以下の画像から選ぶ
+# 失敗例: (大きさ, 傾き, 条件, 種類, 取る枚数)。結果を見たあとで、2 種類の失敗（a = 検出の誤差で取り違え、det 20° 超・phys 20° 以内、
+# b = 使う点の選び方で取り違え、phys 20° 超・det 20° 以内）を代表する条件を選び、その条件の中では画像番号の小さい順に取った。
+# 追試でも当たったセルだけ使う。
 FAIL_PICKS = ((48, 45, "cyl-0.2@0", "a", 2), (48, 0, "cyl-0.4@0", "b", 1))
 FAIL_KIND = dict(a="検出の誤差で取り違え", b="使う点の選び方で取り違え")
 METHOD_COLOR = {"SaddleTag": "tab:red", "ArUco": "tab:blue", "AprilTag": "tab:green"}      # #184 と同じ
@@ -718,23 +723,26 @@ def _sel(rows, size, tilt, cond, f):
 
 
 def pick_examples(rows, rep_hits=None):
-    """図 1 の画像の選び方（結果を見る前に決めた規則）。戻り値 (成功例 3 つ, 失敗例 最大 3 つ)。各要素は (size, tilt, 条件 id, 画像番号, 種類)。
-    成功例: EXAMPLE_CELLS の各セルで、現実の範囲の陰影なしの条件のうち SaddleTag の検出率 80% 以上で最も強いもの。四隅のずれが中央値にいちばん近い画像。
-    失敗例: FAIL_PICKS の固定の 3 枚。rep_hits（追試でも当たった (size, tilt, cond, 規則) の集合）が与えられたら、そのセルが追試でも当たったものだけ。
-    失敗は total（正解との差）で見るので、a は total も 20° 超、b は total も 20° 超の画像から取る。"""
+    """図 1 の画像の選び方。戻り値 (成功例 3 つ, 失敗例 最大 2 つ)。各要素は (size, tilt, 条件 id, 画像番号, 種類)。
+    成功例: EXAMPLE_CELLS の各セル（曲がりの種類が違う）で、現実の範囲の陰影なしの、その種類の条件のうち SaddleTag の検出率 80% 以上で、
+    total の回転が SUCCESS_ROT 以下の画像がある最も強いもの。その画像のうち四隅のずれが中央値にいちばん近いもの（コードで選ぶ）。
+    失敗例: FAIL_PICKS は結果を見たあとで 2 種類の失敗を代表する条件を選んだもの。その条件の中では画像番号の小さい順に取る（5 つ目の要素は取る枚数）。
+    rep_hits（追試でも当たった (size, tilt, cond, 規則) の集合）が与えられたら、そのセルが追試でも当たったものだけ。
+    失敗は total（正解との差）で見るので、a も b も total が 20° 超の画像から取る。"""
     j = judge_cells(rows)
     cells = {(e["size"], e["tilt"], e["cond"]): e for e in j["cells"]}
     ok_ex = []
-    for size, tilt in EXAMPLE_CELLS:
-        cs = [c for c in JUDGED if not COND[c]["shade"] and (size, tilt, c) in cells and cells[(size, tilt, c)]["rate"] >= 0.8 - EPS]
-        if not cs:
-            continue
-        cond = max(cs, key=lambda c: (strength_deg(COND[c]), -CONDS.index(COND[c])))
-        imgs = group_cells(rows)[(size, tilt)]
-        ok = [(im["r"][cond]["SaddleTag"][3], im["i"]) for im in imgs
-              if im["graz"][cond] <= GRAZING_DEG and im["r"][cond]["SaddleTag"][0]]
-        m = np.median([e for e, _ in ok])
-        ok_ex.append((size, tilt, cond, min(ok, key=lambda x: (abs(x[0] - m), x[1]))[1], "success"))
+    for size, tilt, kind in EXAMPLE_CELLS:
+        cs = [c for c in JUDGED if not COND[c]["shade"] and EXAMPLE_KIND[kind](COND[c]) and (size, tilt, c) in cells
+              and cells[(size, tilt, c)]["rate"] >= 0.8 - EPS]
+        cs.sort(key=lambda c: (-strength_deg(COND[c]), CONDS.index(COND[c])))
+        for cond in cs:
+            ok = [(im["r"][cond]["SaddleTag"][3], im["i"]) for im in group_cells(rows)[(size, tilt)]
+                  if cond in im["graz"] and im["graz"][cond] <= GRAZING_DEG and im["r"][cond]["SaddleTag"][0] and im["r"][cond]["SaddleTag"][4] <= SUCCESS_ROT]
+            if ok:
+                m = np.median([e for e, _ in ok])
+                ok_ex.append((size, tilt, cond, min(ok, key=lambda x: (abs(x[0] - m), x[1]))[1], "success"))
+                break
     fail = []
     for size, tilt, cond, kind, n in FAIL_PICKS:
         if rep_hits is not None and not any(k[:3] == (size, tilt, cond) for k in rep_hits):
@@ -848,13 +856,21 @@ def make_curves(rows, out):
                  key=lambda c: strength_deg(COND[c]) * (1 if COND[c]["p"] > 0 else -1))
     xs = [strength_deg(COND[c]) * (1 if COND[c]["p"] > 0 else -1) for c in cyl]
     fig, axes = plt.subplots(2, 4, figsize=(16, 7.4), sharey="row")
+    k0 = sum(x < 0 for x in xs)                       # x = 0（平らな紙）を入れる位置
     for col, (size, tilt) in enumerate(CURVE_CELLS):
         top, bot = axes[0, col], axes[1, col]
+        imgs = group_cells(rows)[(size, tilt)]
         for m in METHODS:
             ys = [(cells[(size, tilt, c)]["st"] if m == "SaddleTag" else cells[(size, tilt, c)]["others"][m]) for c in cyl]
-            top.plot(xs, [y["err_med"] for y in ys], "o-", color=METHOD_COLOR[m], label=METHOD_LABEL[m], ms=4)
-            bot.plot(xs, [None if y["tot_big"] is None else 100 * y["tot_big"] for y in ys], "o-", color=METHOD_COLOR[m], ms=4)
-        top.plot(xs, [cells[(size, tilt, c)]["st"]["cphys_med"] for c in cyl], "--", color="gray", label="平面を当てた四隅の物理的な分")
+            # x = 0 は、同じセルの平らな紙（'none'）で検出できた全画像。条件ごとの画像（grazing 除外）で数えた値との差は 0.04 px 以内。
+            fl = [im["r"]["none"][m] for im in imgs if im["r"]["none"][m][0]]
+            e0, b0 = med([x[3] for x in fl]), 100 * float(np.mean([x[4] > ROT_BIG for x in fl]))
+            top.plot(xs[:k0] + [0.0] + xs[k0:], [y["err_med"] for y in ys[:k0]] + [e0] + [y["err_med"] for y in ys[k0:]], "o-",
+                     color=METHOD_COLOR[m], label=METHOD_LABEL[m], ms=4)
+            tb = [None if y["tot_big"] is None else 100 * y["tot_big"] for y in ys]
+            bot.plot(xs[:k0] + [0.0] + xs[k0:], tb[:k0] + [b0] + tb[k0:], "o-", color=METHOD_COLOR[m], ms=4)
+        cp = [cells[(size, tilt, c)]["st"]["cphys_med"] for c in cyl]
+        top.plot(xs[:k0] + [0.0] + xs[k0:], cp[:k0] + [med([im["cphys"]["none"] for im in imgs])] + cp[k0:], "--", color="gray", label="正しい点に平面を当てたときの四隅のずれ")
         top.set_title(f"一辺 {size} px、傾き {tilt}°")
         bot.set_xlabel("端の接線の角 [度]（負 = へこみ、正 = 出っ張り）")
         for ax in (top, bot):
