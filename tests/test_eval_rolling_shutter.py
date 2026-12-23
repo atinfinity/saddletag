@@ -190,28 +190,36 @@ def _full_imgs(n, f):
 
 
 def test_summary_by_size_by_tilt_use_the_common_set():
-    # h 72: the first 20 images are missed after the shift (so they are not in the common set) and carry a huge, otherwise
-    # distorting, total rotation; the base misses the images 20-29
+    # h 72, 100 images per cell:
+    #   0-19  : base detected, missed after the shift (phys 1.0 deg; not in the common set)
+    #   20-59 : base missed, detected after the shift with a huge rotation (not in the common set either)
+    #   60-99 : detected in both (the common set: total 9.0 / det 0.1 / phys 8.9 deg, 3.0 / 0.1 / 2.9 %)
     def rec(p, i):
         if p == "base":
-            return _all(_row(ok=int(not 20 <= i < 30), rot=0.0, tr=0.0))
+            return _all(_row(ok=int(not 20 <= i < 60), rot=0.0, tr=0.0))
         if p == "h 72":
-            return _all(_row(ok=int(i >= 40), rot=9.0, tr=3.0, det_rot=0.1, det_tr=0.1, ph=(8.9, 2.9)))
+            if i < 20:
+                return _all(_row(ok=0, ph=(1.0, 1.0)))
+            if i < 60:
+                return _all(_row(rot=40.0, tr=40.0, det_rot=30.0, det_tr=30.0, ph=(39.0, 39.0)))
+            return _all(_row(rot=9.0, tr=3.0, det_rot=0.1, det_tr=0.1, ph=(8.9, 2.9)))
         return _all(_row(ok=1, rot=1.0, tr=1.0))
-    imgs = _full_imgs(100, rec)
-    rows = [dict(size=48, tilt=t, blur=0, chunk=0, n=100, seed=0, april_off=[0, 0], imgs=imgs) for t in (0, 45)]
+    rows = [dict(size=48, tilt=t, blur=0, chunk=0, n=100, seed=0, april_off=[0, 0], imgs=_full_imgs(100, rec)) for t in (0, 45)]
     s = er.summary_of(rows)["h 72"]["SaddleTag"]
-    assert s["n"] == 200 and s["ok"] == 120 and s["common_n"] == 2 * 60       # detected both: images 40-99
-    assert s["rot_med"] == 9.0 and s["det_rot_med"] == 0.1 and s["phys_rot_med"] == 8.9
+    assert s["n"] == 200 and s["ok"] == 160 and s["common_n"] == 80
+    assert (s["rot_med"], s["tr_med"], s["det_rot_med"], s["phys_rot_med"], s["swap_frac"]) == (9.0, 3.0, 0.1, 8.9, 0.0)
     b = er.by_size(rows)["h 72"]["48"]["SaddleTag"]
-    assert b["common_n"] == 120 and b["ok"] == 120 and b["rot_med"] == 9.0 and b["phys_rot_med"] == 8.9 and b["det_rot_med"] == 0.1
+    assert (b["n"], b["ok"], b["common_n"]) == (200, 160, 80)
+    assert (b["rot_med"], b["tr_med"], b["det_rot_med"], b["phys_rot_med"], b["phys_tr_med"]) == (9.0, 3.0, 0.1, 8.9, 2.9)
     assert er.by_size(rows)["h 72"]["32"]["SaddleTag"]["n"] == 0
-    # by_tilt: the tilt-45 half has a larger rotation and a tail over 20 deg
-    rows[1]["imgs"] = _full_imgs(100, lambda p, i: _all(_row(ok=1, rot=25.0 if i % 5 == 0 else 5.0, det_rot=1.0)) if p == "h 72" else _all(_row()))
-    t = er.by_tilt(rows)["h 72"]
-    assert t["0"]["SaddleTag"]["rot_med"] == 9.0 and t["0"]["SaddleTag"]["rot_gt20"] == 0.0
-    assert t["45"]["SaddleTag"]["rot_gt20"] == pytest.approx(0.2) and t["45"]["SaddleTag"]["rot_p90"] == 25.0
-    assert t["45"]["SaddleTag"]["det_gt20"] == 0.0 and t["45"]["SaddleTag"]["common_n"] == 100
+    for tilt in ("0", "45"):
+        t = er.by_tilt(rows)["h 72"][tilt]["SaddleTag"]
+        assert t["common_n"] == 40 and t["rot_med"] == 9.0 and t["rot_p90"] == 9.0 and t["rot_gt20"] == 0.0
+        assert t["det_gt20"] == 0.0 and t["phys_rot_med"] == 8.9
+    # a tail over 20 deg inside the common set is counted
+    rows[1]["imgs"] = _full_imgs(100, lambda p, i: _all(_row(rot=25.0 if i % 5 == 0 else 5.0, det_rot=1.0)) if p == "h 72" else _all(_row()))
+    t = er.by_tilt(rows)["h 72"]["45"]["SaddleTag"]
+    assert t["rot_gt20"] == pytest.approx(0.2) and t["rot_p90"] == 25.0 and t["det_gt20"] == 0.0 and t["common_n"] == 100
 
 
 def test_free_images_w4():

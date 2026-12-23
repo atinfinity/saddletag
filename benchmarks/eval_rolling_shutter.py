@@ -761,7 +761,7 @@ def cmd_figure(a):
         sc, ids = make_scene(a.seed, size, tilt, i)
         keep = {}
         sd = noise_seeds(size, tilt, ALL_PROCS[proc][2], i)
-        run_scene(sc, ids, [base_of(proc), proc], sd, SIGMA, offs, keep=keep)
+        rec = run_scene(sc, ids, [base_of(proc), proc], sd, SIGMA, offs, keep=keep)
         u0, gt0 = keep[(base_of(proc), "SaddleTag")]
         u1, gt = keep[(proc, "SaddleTag")]
         full = detect_full("SaddleTag", u1)
@@ -773,12 +773,14 @@ def cmd_figure(a):
             sad, mod = cand[0][2]
             dp = pose_from_points(saddle_obj(mod), sad, sc["K"])
             axes.append((_axes(dp, sc["K"], 0.5 * SIZE), (0, 0, 255)))
-            extra = f"、total 回転 {pose_diff(dp, truth)[0]:.1f} 度"
+            r_ = rec[proc]["SaddleTag"]
+            extra = f"\n正解とのずれ {r_[4]:.1f} 度、うち検出器の分 {r_[6]:.1f} 度"
         both = np.hstack([_crop(u0, gt0, [(i_, c) for i_, c, _ in detect_full("SaddleTag", u0)], size),
                           _crop(u1, gt, dets, size, axes)])
+        label = label.replace("成功（", "四隅は正しい（").replace("失敗（姿勢の取り違え）", "検出器が姿勢を取り違えた")
         tiles.append((both, f"{label}\n一辺 {size} px、傾き {tilt} 度、{proc}、画像 {i}{extra}"))
     if tiles:
-        fig, axs = plt.subplots(2, 3, figsize=(15, 7))
+        fig, axs = plt.subplots(2, 3, figsize=(15, 8))
         for ax in axs.ravel():
             ax.axis("off")
         for ax, (t, title) in zip(axs.ravel(), tiles):
@@ -787,7 +789,7 @@ def cmd_figure(a):
         if len(fails) == 0:
             fig.text(0.5, 0.02, "失敗例なし（判定に当たった条件で失敗した画像がない）", ha="center")
         fig.suptitle("各枠の左: 基準、右: 処理後。緑: 正解の四隅（写っている位置）、赤: SaddleTag の検出。右の枠の線は姿勢の軸（太線 = 法線。長さは 3 倍）で、緑が正解の姿勢、赤が検出から求めた姿勢", fontsize=11)
-        fig.tight_layout(rect=[0, 0.03, 1, 0.96], h_pad=2.5)
+        fig.tight_layout(rect=[0, 0.03, 1, 0.96], h_pad=5)
         fig.savefig(out / "fig1_examples.png", dpi=90)
         plt.close(fig)
     print("cases", cases)
@@ -807,16 +809,35 @@ def cmd_figure(a):
                 for nm in names:
                     e = s[nm][m]
                     y.append(100 * e["ok"] / e["n"] if key == "rate" else e[key])
-                ax.plot(x, y, "o-", color=cols[m], label=m)
+                ax.plot(x, y, "o-", color=cols[m], label="AprilTag 3" if m == "AprilTag" else m)
             ax.axvline(108, color="gray", ls=":")
             ax.set_title(f"{tit}（{kind}）", fontsize=9)
             ax.grid(alpha=.3)
             if r == 4:
                 ax.set_xlabel("D（読み出し 1 回に動く px）。点線の右は参考値")
-    axs[0, 0].legend(fontsize=8)
-    fig.suptitle("12 セル（大きさ 4 × 傾き 3）の合計。回転・並進は両方が検出できた画像だけ。\nphys は、同じ点を写っている正しい位置に置いて求めた姿勢のずれ（物理的な分。\nSaddleTag は鞍点、ArUco と AprilTag 3 は四隅を使うので、phys も手法ごとに違う）", fontsize=10)
+    h_, l_ = axs[0, 0].get_legend_handles_labels()
+    fig.legend(h_, l_, loc="upper right", ncol=3, fontsize=10, frameon=False)
+    fig.suptitle("12 セル（大きさ 4 × 傾き 3）の合計。回転・並進は両方が検出できた画像だけ。\nphys は、同じ点を写っている正しい位置に置いて求めた姿勢のずれ（物理的な分。\nSaddleTag は鞍点、ArUco と AprilTag 3 は四隅を使うので 1 枚ごとの phys は同じ）", fontsize=10)
     fig.tight_layout(rect=[0, 0, 1, 0.96])
     fig.savefig(out / "fig2_curves.png", dpi=80)
+    plt.close(fig)
+    # ---- 図 3: 傾きごとの姿勢のずれ（SaddleTag、h 方向、基準でも検出できた画像だけ）
+    bt = by_tilt(rows)
+    names = ["base"] + [f"h {d}" for d in REAL_D]
+    shade = {0: "#08306b", 45: "#2171b5", 60: "#6baed6"}         # 傾きは順序のある量: 1 色相の濃淡
+    fig, axs = plt.subplots(1, 2, figsize=(11, 4.5), sharex=True)
+    for ax, key, tit in zip(axs, ("rot_med", "rot_p90"), ("回転のずれの中央値（度）", "回転のずれの p90（度）")):
+        for tilt in TILTS:
+            y = [bt[nm][str(tilt)]["SaddleTag"][key] for nm in names]
+            ax.plot([0] + list(REAL_D), y, "o-", color=shade[tilt], lw=2)
+            ax.annotate(f"傾き {tilt}°", (REAL_D[-1], y[-1]), xytext=(6, 0), textcoords="offset points", va="center", color=shade[tilt], fontsize=10)
+        ax.set_title(tit, fontsize=11)
+        ax.set_xlabel("D（読み出し 1 回に動く px）。向きは h")
+        ax.set_xlim(-3, 90)
+        ax.grid(alpha=.3)
+    fig.suptitle("SaddleTag の姿勢のずれ（正面を向いたタグ = 傾き 0° が最も大きい。大きさ 4 つをまとめた、基準でも検出できた画像）", fontsize=11)
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    fig.savefig(out / "fig3_tilt.png", dpi=90)
     plt.close(fig)
     print("wrote figures in", out)
 
