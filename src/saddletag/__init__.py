@@ -2175,7 +2175,8 @@ class Tracker:
         """(rvec, tvec) of `d`, a detection returned by the last `update()`: the solution the vote over
         the last 5 frames prefers. Each frame's vote is the plane's log(rms ratio) of the two solutions; a sharp
         frame whose surface fit clearly supports one of them (the same test `pose()` uses, #190) adds a fixed `_VOTE_CURVED`
-        for it, which a plane that fits the other solution better cannot outweigh, until the frame leaves the window (#193).
+        for it, until the frame leaves the window (#193). One vote is worth several frames of the plane's log(rms ratio), but
+        not all: four or more frames of a plane that fits the other solution well can still outweigh it.
         The first frame of an ID (no memory) gives the first IPPE solution, the same
         pose as `d.pose(K, dist, size)`; so does an ID that appears twice in one frame, and its memory is dropped.
         Raises ValueError without `K` and `size`, or when `d` is not from the last `update()`."""

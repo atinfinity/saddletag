@@ -181,3 +181,32 @@ def test_poses_ev_agrees_with_poses(streams):
     assert all(np.array_equal(a[0], b[0]) and np.array_equal(a[1], b[1]) and a[2] == b[2] for a, b in zip(out, ps))
     d.blur = (5.0, 0.0, 0.0)                                  # blurred: no vote
     assert d._poses_ev(Km, None, SIZE)[1] is False
+
+
+# ---- the vote flag of `_poses_ev` / `_pick` ----------------------------------------------------------------------------
+
+def test_poses_ev_flag_is_true_for_either_answer_and_false_for_none(monkeypatch):
+    from test_pose_curved import _make
+    d, Km, _ = _make(777, 48, 0, "cyl-0.4@0", 0)
+    monkeypatch.setattr(st.Detection, "_pick", lambda self, *a: None)
+    plain = d._poses_ev(Km, None, SIZE)[0]                      # IPPE's order
+    for v in (0, 1, None):
+        monkeypatch.setattr(st.Detection, "_pick", lambda self, *a, v=v: v)
+        out, ev = d._poses_ev(Km, None, SIZE)
+        assert ev is (v is not None)
+        want = plain[::-1] if v == 1 else plain          # v == 1: the second solution comes first
+        assert all(np.array_equal(a[0], b[0]) for a, b in zip(out, want))
+
+
+def test_a_flat_sharp_tag_gives_no_vote():
+    """The residual gate of `_pick` gives None (not 0) when the saddles fit no surface well (noisy points)."""
+    from test_pose_curved import _make
+    n = 0
+    for i in range(12):
+        d, Km, _ = _make(777, 96, 0, "none", i, sigma=1.5)
+        assert d._meas is not None and len(d._meas[0]) >= st._PICK_MIN_PTS
+        sols = d.poses(Km, None, SIZE)
+        assert d._pick(Km, None, SIZE, sols) is None
+        assert d._poses_ev(Km, None, SIZE)[1] is False
+        n += 1
+    assert n == 12
