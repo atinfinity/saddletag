@@ -1845,7 +1845,8 @@ def _refine(gray, d):
                 keep = np.ones(len(obj), bool)
         Hd = _dense(gray, d, H, mpx)
         if Hd is not None:
-            # However far it moved: under a strong blur the saddles are what is off, by up to several modules (#178)
+            # However far it moved: under a strong blur the saddles are what is off, by up to several modules (#178).
+            # `fit` is measured before the last align, which moves the result by 0.15 module at most (measured)
             d.saddles = cv2.perspectiveTransform(obj, Hd).reshape(-1, 2)     # all saddles, consistent with the dense fit
             d.H = Hd
             return
