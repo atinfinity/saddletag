@@ -197,7 +197,7 @@ sols = d.poses(K, dist, size)               # [(rvec, tvec, rms_px), (rvec, tvec
 ## 動画 Tracker
 
 ```python
-st.Tracker(work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=False, K=None, dist=None, size=None, strong_blur=False, backlight=False)
+st.Tracker(work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=None, K=None, dist=None, size=None, strong_blur=False, backlight=False)
 ```
 
 `trk.update(gray)` が、そのフレームの `Detection` のリストを返します。一度見つけたタグは、前フレームの位置から等速で予測した位置のまわりだけを探すので、1 フレームの費用が画像の解像度によらなくなります。全画面の検出は、追跡中のタグを見失ったとき、何も追跡していないとき、`redetect_every` フレームごと（新しいタグを拾うため）に走ります。`trk.full_frames` は全画面の検出を走らせた回数です。
@@ -208,13 +208,13 @@ st.Tracker(work_size=None, margin=0.6, redetect_every=30, small_tags=None, occlu
 | `margin` | `0.6` | 予測位置のまわりを探す範囲（タグの一辺に対する比。さらに 8 px 足す） |
 | `redetect_every` | `30` | 周期的な全画面検出の間隔（フレーム）。`0` で止める |
 | `small_tags` | `None` | 全画面の検出だけに使う（切り出しの検出は `"off"`） |
-| `occluded` | `False` | 切り出しで見つからないとき、`occluded=True` でもう 1 回試す |
-| `strong_blur` | `False` | 全画面の検出と、切り出しでの 2 回目の試しに `detect(strong_blur=True)` を使う |
+| `occluded` | `None` | 切り出しで見つからないとき、`detect(occluded=True)` でもう 1 回試す（`None` と `True` は同じ）。`False` で止める |
+| `strong_blur` | `False` | 全画面の検出と、切り出しでの 2 回目の試しに `detect(strong_blur=True)` を使う（2 回目は、`occluded=False` でなければ `occluded=True` も一緒に使う） |
 | `backlight` | `False` | 全画面の検出に `detect(backlight=True)` を使う（切り出しの検出には使わない） |
 | `K`, `dist`, `size` | `None` | 渡すと `trk.pose(d)` が使える |
 
 - `st.Tracker(redetect_every=0)` は周期的な全画面検出を止める。新しいタグを探すことはしない（見失ったタグを探す全画面検出のときに、たまたま写っている新しいタグは拾うが、保証はない）。追跡中に見失ったタグは、間隔を 1, 2, 4, … 32 フレームと空けながら全画面で探し直す（戻らない間も、32 フレームに 1 回は全画面検出が走る）。
-- `st.Tracker(occluded=True)` は、追跡中のタグが予測位置の周辺で見つからないとき、同じ切り出しにもう 1 回 `detect(occluded=True)` を試す（既定は `False`）。救済できれば、指が枠にかかっても全画面の検出に戻らず ID が続く（救済に失敗すれば従来どおり見失い、全画面の検出に戻る）。全画面の検出には使わない。追跡が続いている間は費用が増えない。
+- 追跡中のタグが予測位置の周辺で見つからないとき、同じ切り出しにもう 1 回 `detect(occluded=True)` を試す（#171 から既定。`st.Tracker(occluded=False)` で止める）。救済できれば、指が枠にかかっても全画面の検出に戻らず ID が続く（救済に失敗すれば見失い、全画面の検出に戻る）。周期の全画面検出や、別のタグを見失ったときの全画面検出が追跡中のタグを見つけられなかった場合も、そのタグの切り出しを同じように試し、見つかれば残す。全画面の検出には使わないので、最初から枠が隠れているタグは拾わない。切り出しで見つかっている間は費用が増えないが、見失ったフレームは遅くなる（720p の合成動画 2 本で、辺が隠れている 30 フレームの p95 が 2.8 → 4.0 ms と 3.2 → 4.0 ms）。
 - `Tracker(K=K, dist=dist, size=size)` と `Tracker.pose(d)` で、姿勢の 2 解の取り違えを減らせます。`Tracker` が ID ごとに前のフレームの 2 解を 2 本の枝としてつなぎ、直近 5 フレームの再投影 RMS の対数の和が小さい枝を返します。記憶のない最初のフレームは IPPE の 1 番目で `pose()` と同じ、見失うと記憶を消します。同じ ID のタグが 1 フレームに 2 枚以上写るときは、記憶を使わず各タグに `pose()` と同じ値を返します。`update()` の戻り値は `K` の有無で変わりません。`K` と `size` なしで呼ぶか、`d` が直前の `update()` の戻り値でないと `ValueError` です。効果と、正しかった姿勢を外すことがある点は [既知の弱点](limitations.md) にあります。
 
 ## 上級: 魚眼・広角レンズを補正せずに使う lens=

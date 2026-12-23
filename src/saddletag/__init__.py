@@ -1915,10 +1915,13 @@ class Tracker:
     second look in the crop (see `detect`). With `backlight=True`, `detect(..., backlight=True)` is used for the
     full-frame detections only (see `detect`).
 
-    With `occluded=True`, a tracked tag that is not found in its region is looked for once more in
-    the same crop with `detect(..., occluded=True)` before falling back to a full-frame detection
+    A tracked tag that is not found in its region is looked for once more in the same crop with
+    `detect(..., occluded=True)` before falling back to a full-frame detection. This is the default
+    (`occluded=None`, same as `True`); `occluded=False` turns it off
     (if the rescue succeeds, a finger over the frame no longer costs the track; if it fails, the tag is
     lost as before and a full-frame detection follows; full-frame detections never use `occluded`).
+    When a full-frame detection runs anyway (periodic, or for another lost tag) and misses a tracked tag,
+    that tag's crop is looked at in the same way and what it gives is kept.
 
     With `K` and `size` (and optionally `dist`) the tracker also remembers, per ID, the two IPPE
     solutions of the last frames, and `pose(d)` returns the one a vote over the last 5 frames
@@ -1927,9 +1930,9 @@ class Tracker:
     with or without `K`. The vote is right more often than IPPE's first solution on synthetic
     video, not always: it can replace a correct first solution with a wrong one."""
 
-    def __init__(self, work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=False,
+    def __init__(self, work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=None,
                  K=None, dist=None, size=None, strong_blur=False, backlight=False):
-        self.occluded = occluded
+        self.occluded = occluded is None or bool(occluded)     # second look in the crop (#171); False: never
         self.backlight = backlight
         self.strong_blur = strong_blur
         self.K, self.dist, self.size = K, dist, size
@@ -1967,9 +1970,11 @@ class Tracker:
         self.n += 1
         search = bool(not self.redetect_every and self._lost and self.n >= self._next)
         out, full = [], (not self.tracks) or bool(self.redetect_every and self.n % self.redetect_every == 0) or search
+        tried = []                       # what the crops gave in this frame, in the order of self.tracks
         if not full:
             for p in self.tracks:
                 d = self._roi(gray, p)
+                tried.append(d)
                 if d is None:
                     full = True
                     break
@@ -1978,6 +1983,13 @@ class Tracker:
             self.full_frames += 1
             out = detect(gray, self.work_size, small_tags=self.small_tags, strong_blur=self.strong_blur,
                          backlight=self.backlight)
+            if self.occluded:            # a tracked tag the full frame misses may still be found in its crop (#171)
+                seen = {d.id for d in out}
+                for i, p in enumerate(self.tracks):
+                    if p.id not in seen:
+                        d = tried[i] if i < len(tried) else self._roi(gray, p)
+                        if d is not None:
+                            out.append(d)
             if not self.redetect_every:
                 seen = {d.id for d in out}
                 gone = {p.id for p in self.tracks} - seen
