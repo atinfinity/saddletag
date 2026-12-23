@@ -1915,8 +1915,9 @@ class Tracker:
     second look in the crop (see `detect`). With `backlight=True`, `detect(..., backlight=True)` is used for the
     full-frame detections only (see `detect`).
 
-    With `occluded=True`, a tracked tag that is not found in its region is looked for once more in
-    the same crop with `detect(..., occluded=True)` before falling back to a full-frame detection
+    A tracked tag that is not found in its region is looked for once more in the same crop with
+    `detect(..., occluded=True)` before falling back to a full-frame detection. This is the default
+    (`occluded=None`, same as `True`); `occluded=False` turns it off
     (if the rescue succeeds, a finger over the frame no longer costs the track; if it fails, the tag is
     lost as before and a full-frame detection follows; full-frame detections never use `occluded`).
 
@@ -1927,9 +1928,9 @@ class Tracker:
     with or without `K`. The vote is right more often than IPPE's first solution on synthetic
     video, not always: it can replace a correct first solution with a wrong one."""
 
-    def __init__(self, work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=False,
+    def __init__(self, work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=None,
                  K=None, dist=None, size=None, strong_blur=False, backlight=False):
-        self.occluded = occluded
+        self.occluded = occluded is None or bool(occluded)     # second look in the crop (#171); False: never
         self.backlight = backlight
         self.strong_blur = strong_blur
         self.K, self.dist, self.size = K, dist, size

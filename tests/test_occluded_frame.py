@@ -51,11 +51,12 @@ def _video(sid, seed, occ, n=12, first=4):
     return out
 
 
+@pytest.mark.parametrize("kw", [{}, {"occluded": True}])      # on by default since #171
 @pytest.mark.parametrize("sid,seed,occ", [(4, 1, DARK), (4, 1, BRIGHT)])
-def test_tracker_keeps_the_id_through_a_finger(sid, seed, occ):
+def test_tracker_keeps_the_id_through_a_finger(sid, seed, occ, kw):
     frames = _video(sid, seed, occ)
     clean = _video(sid, seed, None)     # the same poses without the finger: reference corners
-    trk = st.Tracker(redetect_every=0, occluded=True)
+    trk = st.Tracker(redetect_every=0, **kw)
     for i, img in enumerate(frames):
         dets = trk.update(img)
         assert [d.id for d in dets] == [sid], f"frame {i}"
@@ -64,10 +65,30 @@ def test_tracker_keeps_the_id_through_a_finger(sid, seed, occ):
         assert np.abs(dets[0].corners - ref[0].corners).max() < 0.5, f"frame {i}: corners off"
     assert trk.full_frames == 1       # never went back to full-frame detection
 
-    plain = st.Tracker(redetect_every=0)
+    plain = st.Tracker(redetect_every=0, occluded=False)
     ids = [[d.id for d in plain.update(img)] for img in frames]
     assert ids[:4] == [[sid]] * 4
-    assert ids[4:] == [[]] * 8        # default: the tag is lost for as long as the finger is there
+    assert ids[4:] == [[]] * 8        # turned off: the tag is lost for as long as the finger is there
+
+
+def test_tracker_full_frame_detection_never_uses_the_rescue(monkeypatch):
+    calls, real, depth = [], st.detect, [0]
+
+    def spy(gray, *a, **k):
+        if not depth[0]:
+            calls.append((gray.shape, bool(k.get("occluded"))))
+        depth[0] += 1
+        try:
+            return real(gray, *a, **k)
+        finally:
+            depth[0] -= 1
+    monkeypatch.setattr(st, "detect", spy)
+    clean, gone = _video(4, 1, None, n=2)[0], np.full((H, W), 120, np.uint8)
+    trk = st.Tracker(redetect_every=0)
+    assert [d.id for d in trk.update(clean)] == [4]
+    assert trk.update(gone) == []
+    assert [o for s, o in calls if s != (H, W)] == [False, True]      # the crop: plain, then the rescue
+    assert [o for s, o in calls if s == (H, W)] == [False, False]     # the full frames: always plain
 
 
 # #143: an object over ~20 % of one edge leaves three sides (a "U") of the outline; the 4th is rebuilt from them
