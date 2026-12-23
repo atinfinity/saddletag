@@ -774,7 +774,7 @@ def cmd_figure(a):
             dp = pose_from_points(saddle_obj(mod), sad, sc["K"])
             axes.append((_axes(dp, sc["K"], 0.5 * SIZE), (0, 0, 255)))
             r_ = rec[proc]["SaddleTag"]
-            extra = f"\n正解とのずれ {r_[4]:.1f} 度、うち検出器の分 {r_[6]:.1f} 度"
+            extra = f"\n正解とのずれ {r_[4]:.1f} 度、理想の姿勢とのずれ {r_[6]:.1f} 度"
         both = np.hstack([_crop(u0, gt0, [(i_, c) for i_, c, _ in detect_full("SaddleTag", u0)], size),
                           _crop(u1, gt, dets, size, axes)])
         label = label.replace("成功（", "四隅は正しい（").replace("失敗（姿勢の取り違え）", "検出器が姿勢を取り違えた")
@@ -788,7 +788,7 @@ def cmd_figure(a):
             ax.set_title(title, fontsize=9)
         if len(fails) == 0:
             fig.text(0.5, 0.02, "失敗例なし（判定に当たった条件で失敗した画像がない）", ha="center")
-        fig.suptitle("各枠の左: 基準、右: 処理後。緑: 正解の四隅（写っている位置）、赤: SaddleTag の検出。右の枠の線は姿勢の軸（太線 = 法線。長さは 3 倍）で、緑が正解の姿勢、赤が検出から求めた姿勢", fontsize=11)
+        fig.suptitle("各枠の左: 基準、右: 処理後。緑: 正解の四隅（写っている位置）、赤: SaddleTag の検出。右の枠の線は姿勢の軸（太線 = 法線。長さは 3 倍）で、緑が正解の姿勢、赤が検出から求めた姿勢。\n理想の姿勢 = 同じ点の、写っている正しい位置から求めた姿勢（これとのずれが検出器の分）", fontsize=11)
         fig.tight_layout(rect=[0, 0.03, 1, 0.96], h_pad=5)
         fig.savefig(out / "fig1_examples.png", dpi=90)
         plt.close(fig)
@@ -817,7 +817,7 @@ def cmd_figure(a):
                 ax.set_xlabel("D（読み出し 1 回に動く px）。点線の右は参考値")
     h_, l_ = axs[0, 0].get_legend_handles_labels()
     fig.legend(h_, l_, loc="upper right", ncol=3, fontsize=10, frameon=False)
-    fig.suptitle("12 セル（大きさ 4 × 傾き 3）の合計。回転・並進は両方が検出できた画像だけ。\nphys は、同じ点を写っている正しい位置に置いて求めた姿勢のずれ（物理的な分。\nSaddleTag は鞍点、ArUco と AprilTag 3 は四隅を使うので 1 枚ごとの phys は同じ）", fontsize=10)
+    fig.suptitle("12 セル（大きさ 4 × 傾き 3）の合計。回転・並進は両方が検出できた画像だけ。\nphys は、同じ点を写っている正しい位置に置いて求めた姿勢のずれ（物理的な分）。\nArUco と AprilTag 3 はどちらも四隅を使うので、1 枚ごとの phys は同じ。SaddleTag は鞍点を使う", fontsize=10)
     fig.tight_layout(rect=[0, 0, 1, 0.96])
     fig.savefig(out / "fig2_curves.png", dpi=80)
     plt.close(fig)
