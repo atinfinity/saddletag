@@ -28,7 +28,8 @@
      （s*z が表にある組: 12x2、16x1.5、16x2、16x3、24x2、32x1.5。ベイヤーなしの拡大だけ）。
   G1 （所見）拡大後 - 基準 が +10 ポイント以上なら「拡大すると読める」と書く。issue は作らず、ユーザーに報告する。
 10 ポイント、50 枚、2%、0.5 px は設計者の判断で決めた値（実機の要求からではない）。
-AprilTag は quad_decimate=2.0 なので、拡大すると縮小が打ち消されて検出率が上がる。SaddleTag は auto_work_size で長辺 1280 以上の画像を縮める。
+AprilTag は quad_decimate=2.0 なので、拡大すると縮小が打ち消されて検出率が上がる（大半はこれで説明できるが全部ではない）。
+SaddleTag は auto_work_size で長辺 1280 以上の画像だけを整数で割って縮める（640→640、960→960、1280→640、1920→960、2560→853）。
 
   uv run --group bench python benchmarks/eval_upscale_bayer.py run   --out OUT.jsonl [--n 100] [--nfree 300] [--workers 3] [--budget 55] [--root DIR]
   uv run --group bench python benchmarks/eval_upscale_bayer.py table OUT.jsonl [--rep REP.jsonl] [--write]
@@ -414,11 +415,10 @@ def cmd_table(a):
         RESULTS.mkdir(exist_ok=True)
         jp = RESULTS / "upscale_bayer.json"
         rate_tab = {m: {str(s): {p: list(pooled(rates, m, s, p)) for p in PROC_NAMES} for s in SIZES} for m in METHODS}
-        cells = [dict(e, st=e["st"], others=e["others"]) for e in j["cells"]]
         json.dump(dict(env=env_info(), model=model_dict(offs), rates=rate_tab,
-                       rates_by_cell=[[*k, *v] for k, v in sorted(rates.items(), key=str)],
-                       hypotheses=hy, judgement=dict(cells=cells, w3=j["w3"], free=j["free"]),
-                       hits=sorted(map(list, hits), key=str), replication=None if rep is None else sorted(map(list, hits & rep), key=str)),
+               rates_by_cell=[[*k, *v] for k, v in sorted(rates.items(), key=str)],
+               hypotheses=hy, judgement=dict(cells=j["cells"], w3=j["w3"], free=j["free"]),
+               hits=sorted(map(list, hits), key=str), replication=None if rep is None else sorted(map(list, hits & rep), key=str)),
                   open(jp, "w"), indent=1, ensure_ascii=False)
         print("wrote", jp)
 
@@ -536,8 +536,8 @@ def cmd_figure(a):
         ax.axis("off")
     for ax in axs.ravel()[len(cases):]:
         ax.axis("off")
-    if not ex["failure"]:
-        fig.suptitle("失敗例なし（成功例だけ）", fontsize=11)
+    note = "緑: 正解の四隅  赤: SaddleTag の検出（成功例では緑が赤の下に重なる）"
+    fig.suptitle(note if ex["failure"] else "失敗例なし（成功例だけ）。" + note, fontsize=11)
     fig.tight_layout()
     fig.savefig(out / "upscale_examples.png", dpi=110)
     plt.close(fig)
@@ -547,6 +547,7 @@ def cmd_figure(a):
     fig, axs = plt.subplots(2, 3, figsize=(15, 8), sharex=True)
     for k, s in enumerate((12, 16, 24)):
         for m, col in zip(METHODS, ("C3", "C0", "C2")):
+            lab = "AprilTag 3" if m == "AprilTag" else m
             rr, ee = [], []
             for p, z in series:
                 ok = n = 0
@@ -560,7 +561,7 @@ def cmd_figure(a):
                                 err.append(im[p][m][3])
                 rr.append(100 * ok / n)
                 ee.append(np.median(err) if err else np.nan)
-            axs[0, k].plot([z for _, z in series], rr, "o-", color=col, label=m)
+            axs[0, k].plot([z for _, z in series], rr, "o-", color=col, label=lab)
             axs[1, k].plot([z for _, z in series], ee, "o-", color=col, label=m)
         for ax in axs[:, k]:
             ax.axvline(3.5, color="gray", ls="--")
@@ -568,7 +569,7 @@ def cmd_figure(a):
         axs[0, k].set_ylabel("検出率 [%]")
         axs[1, k].set_ylabel("四隅のずれの中央値 [撮る画素]")
         axs[1, k].set_xlabel("倍率（cubic）")
-    axs[0, 0].legend()
+    axs[0, 2].legend(loc="lower right")
     fig.tight_layout()
     fig.savefig(out / "upscale_chart.png", dpi=110)
     plt.close(fig)

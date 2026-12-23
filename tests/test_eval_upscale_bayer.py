@@ -238,3 +238,63 @@ def test_pick_examples_rule():
     rows = [_row(24, [img(good, good) if i not in (2, 4, 5, 7, 9) else {**img(good, good), "x4 cubic": {m: bad for m in eu.METHODS}} for i in range(10)])]
     ex = eu.pick_examples(rows)
     assert ex["reference"] and [(c["proc"], c["i"]) for c in ex["failure"]] == [("x4 cubic", 2), ("x4 cubic", 4), ("x4 cubic", 5)]
+
+
+def _others(base_ok, proc_rec):
+    return {"ArUco": proc_rec, "AprilTag": proc_rec}
+
+
+def test_W1_W2_need_the_other_methods_to_be_better():
+    good, bad = [1, 0, 0, 0.2], [0, 0, 0, None]
+    def im(st_none, st_proc, oth_none, oth_proc):
+        return {"none": {"SaddleTag": st_none, "ArUco": oth_none, "AprilTag": oth_none},
+                "x2 cubic": {"SaddleTag": st_proc, "ArUco": oth_proc, "AprilTag": oth_proc}}
+    # L1 for SaddleTag (88%), but ArUco / AprilTag fall to 0%: a limit (L1) only, not W1
+    imgs = [im(good, bad if i < 12 else good, good, bad) for i in range(100)]
+    assert _cell(eu.judge_cells([_row(24, imgs)]), "x2 cubic")["rules"] == ["L1"]
+    # the others are at 80% (8 points above SaddleTag's 88%? no: below it): still no W1; at 100% they are 12 points above -> W1
+    imgs = [im(good, bad if i < 12 else good, good, bad if i < 20 else good) for i in range(100)]
+    assert _cell(eu.judge_cells([_row(24, imgs)]), "x2 cubic")["rules"] == ["L1"]
+    imgs = [im(good, bad if i < 12 else good, good, good) for i in range(100)]
+    assert _cell(eu.judge_cells([_row(24, imgs)]), "x2 cubic")["rules"] == ["L1", "W1"]
+    # L2 for SaddleTag (+0.55 px) while ArUco / AprilTag move by +1.0 px: no W2; they stay at 0.3 px -> W2
+    worse = [1, 0, 0, 0.75]
+    imgs = [im(good, worse, [1, 0, 0, 0.3], [1, 0, 0, 1.3]) for _ in range(60)]
+    assert _cell(eu.judge_cells([_row(24, imgs)]), "x2 cubic")["rules"] == ["L2"]
+    imgs = [im(good, worse, [1, 0, 0, 0.3], [1, 0, 0, 0.3]) for _ in range(60)]
+    assert _cell(eu.judge_cells([_row(24, imgs)]), "x2 cubic")["rules"] == ["L2", "W2"]
+    # L3 (5 of 100 become > 5 px) while the others lose 10 of 100: no W2; they lose 1 of 100 -> W2
+    def l3(k):
+        return [im(good, [1, 0, 0, 6.0] if i < 5 else good, good, [1, 0, 0, 6.0] if i < k else good) for i in range(100)]
+    assert "W2" not in _cell(eu.judge_cells([_row(48, l3(10))]), "x2 cubic")["rules"]
+    assert "W2" in _cell(eu.judge_cells([_row(48, l3(1))]), "x2 cubic")["rules"]
+
+
+def test_phase_and_order_of_processes():
+    pytest.importorskip("pupil_apriltags")
+    r = np.random.default_rng(0)
+    sc = ec.scene(r, eu.W0, eu.H0, 32, 0)
+    base = ec.base_image(sc, st.module_matrix(3), 2.0, 0.0, np.random.default_rng(1))
+    # the demosaic phase matters, and make_case / run_task use image number % 4
+    assert not np.array_equal(eu.apply_proc(base, eu.PROC["bayer-bil"], 0), eu.apply_proc(base, eu.PROC["bayer-bil"], 1))
+    d = eu.make_case(32, 0, 2.0, 6, "bayer-ea")
+    r6 = np.random.default_rng(np.random.SeedSequence([1234, eu.ISSUE, 32, 0, 6]))
+    sc6 = ec.scene(r6, eu.W0, eu.H0, 32, 0)
+    tid = int(r6.integers(0, eu.ed.n_ids("SaddleTag")))
+    rn = np.random.default_rng(np.random.SeedSequence([eu.NOISE_SEED, eu.ISSUE, 32, 0, 20, 6]))
+    b6 = ec.base_image(sc6, eu.ed.modules_of("SaddleTag", tid), 2.0, 0.0, rn)
+    assert np.array_equal(d["img"], eu.apply_proc(b6, eu.PROC["bayer-ea"], 2))
+    assert not np.array_equal(d["img"], eu.apply_proc(b6, eu.PROC["bayer-ea"], 0))
+    seen = []
+    orig_apply = eu.apply_proc
+    eu.apply_proc = lambda b, steps, phase=0: (seen.append(phase), orig_apply(b, steps, phase))[1]
+    try:
+        eu.run_task(dict(size=24, tilt=0, sigma=2.0, chunk=1, n=2, seed=1, april_off=[0, 0]))     # images 2 and 3
+    finally:
+        eu.apply_proc = orig_apply
+    assert set(seen[:48]) == {2} and set(seen[48:]) == {3}            # 16 procs x 3 methods per image
+    # order: demosaic first, then the zoom (the opposite order gives another image)
+    assert [s[0] for s in eu.PROC["bil+x3 cubic"]] == ["bayer", "up"]
+    want = ec.to_u8(eu.up(eu.bayer(base, "bil", 0), 2, "cubic"))
+    assert np.array_equal(eu.apply_proc(base, eu.PROC["bil+x2 cubic"], 0), want)
+    assert not np.array_equal(want, ec.to_u8(eu.bayer(eu.up(base, 2, "cubic"), "bil", 0)))
