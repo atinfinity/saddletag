@@ -244,13 +244,13 @@ def run_task(a):
             for p in procs:
                 rec[p][m] = judge(m, apply_proc(base, PROC[p]), ids[m], sc, size, a["april_off"])
         imgs.append(rec)
-    return dict(size=size, tilt=tilt, sigma=sigma, blur=blur, chunk=chunk, n=n, seed=seed, procs=procs,
+    return dict(size=size, tilt=tilt, sigma=sigma, blur=blur, chunk=chunk, n=n, seed=seed, ablate=a["ablate"], procs=procs,
                 april_off=a["april_off"], imgs=imgs, sec=round(time.time() - t0, 1))
 
 
 # ---------------------------------------------------------------- 走らせる
 def key_of(j):
-    return (j["size"], j["tilt"], j["sigma"], j["blur"], j["chunk"])
+    return (j["size"], j["tilt"], j["sigma"], j["blur"], j["chunk"], j["n"], j["seed"], j.get("ablate", False))
 
 
 def cells_of(sizes=SIZES, tilts=TILTS, sizes_blur=SIZES_BLUR):
@@ -283,7 +283,7 @@ def cmd_run(a):
     if a.cells:
         cells = [tuple(float(x) if j >= 2 else int(x) for j, x in enumerate(c.split(","))) for c in a.cells]
     tasks = [t for t in tasks_of(a.n, a.nfree, a.chunk, a.seed_base, a.ablate, cells)
-             if (t["size"], t["tilt"], t["sigma"], t["blur"], t["chunk"]) not in done]
+             if key_of(t) not in done]
     print(f"{len(tasks)} tasks left", flush=True)
     if not tasks:
         return
@@ -367,6 +367,9 @@ def cell_proc_stats(imgs, size, proc, method):
                 common_l3=l3, common_l3_frac=l3 / len(both) if both else None)
 
 
+EPS = 1e-9          # 0.95 - 0.85 is 0.0999...: a drop of exactly 10 points must count
+
+
 def judge_cells(rows):
     """判定の規則（#180 のコメントの L1〜L3、W1〜W4）。戻り値: dict(cells=[…], w3=[…], free=[…])。SaddleTag の判定と ArUco / AprilTag の数字。"""
     out = dict(cells=[], w3=[], free=[])
@@ -381,14 +384,14 @@ def judge_cells(rows):
             base_rate = st_["base_ok"] / st_["n"]
             rate = st_["ok"] / st_["n"]
             e = dict(size=size, tilt=tilt, sigma=sigma, blur=blur, proc=p, n=st_["n"], base_rate=base_rate, rate=rate,
-                     st=st_, others=others, rules=[], skipped=base_rate < 0.8)
+                     st=st_, others=others, rules=[], skipped=base_rate < 0.8 - EPS)
             if st_["new_wrong"]:
                 out["w3"].append(dict(size=size, tilt=tilt, sigma=sigma, blur=blur, proc=p, new_wrong=st_["new_wrong"], n=st_["n"]))
             if not e["skipped"]:
-                l1 = base_rate - rate >= 0.10
+                l1 = base_rate - rate >= 0.10 - EPS
                 cn = st_["common_n"]
-                l2 = cn >= 50 and st_["common_err_med"] - st_["common_base_err_med"] >= max(0.5, 0.01 * size)
-                l3 = cn > 0 and st_["common_l3_frac"] >= 0.02
+                l2 = cn >= 50 and st_["common_err_med"] - st_["common_base_err_med"] >= max(0.5, 0.01 * size) - EPS
+                l3 = cn > 0 and st_["common_l3_frac"] >= 0.02 - EPS
                 better = [o for o in others.values() if o["common_n"] >= 50]
                 best_rate = max(o["ok"] / o["n"] for o in others.values())
                 if l1:
@@ -397,7 +400,7 @@ def judge_cells(rows):
                     e["rules"].append("L2")
                 if l3:
                     e["rules"].append("L3")
-                if l1 and rate <= best_rate - 0.10:
+                if l1 and rate <= best_rate - 0.10 + EPS:
                     e["rules"].append("W1")
                 if l2 and better and st_["common_err_med"] > min(o["common_err_med"] for o in better):
                     e["rules"].append("W2")

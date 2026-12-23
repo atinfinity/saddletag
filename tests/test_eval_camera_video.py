@@ -48,10 +48,14 @@ def test_deterministic_and_scene_shared():
     n2, t2 = _video(i=1, noise=2.0).frames(2)
     n8, t8 = _video(i=1, noise=8.0).frames(2)
     assert np.array_equal(t2, t8) and not np.array_equal(n2, n8)
-    assert _video(i=1, method="ArUco").ids == _video(i=1).ids
     # the tilt is random in 0..50 and fixed within a video
     tilts = [_video(i=i).tilt for i in range(12)]
     assert min(tilts) >= 0 and max(tilts) <= 50 and len(set(tilts)) == 12
+
+
+@needs_april
+def test_ids_shared_by_methods():
+    assert _video(i=1, method="ArUco").ids == _video(i=1).ids
 
 
 def test_truth_corners_match_detection_without_noise_or_motion():
@@ -415,6 +419,7 @@ def test_calibration_uses_160px_baseline_and_truth_is_close():
 
 
 @needs_ffmpeg
+@needs_april
 def test_run_scene_can_be_limited_to_the_missing_methods(monkeypatch):
     monkeypatch.setattr(ev, "calibrate", lambda n=30: dict(april_off=[0.5, 0.5], saddle_med=0.0))
     rows = ev.run_scene((64, 0.0, 2.0, 0, ev.SEED, ["raw", "fix28"], 3, ["ArUco"]))

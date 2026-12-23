@@ -92,6 +92,10 @@ def test_deterministic_and_paired_across_procs():
     ec.apply_proc(a, ec.PROC["jpeg95"])
     ec.apply_proc(a, ec.PROC["all strong"])
     assert np.array_equal(a, keep)
+
+
+def test_chunk_is_the_same_with_and_without_ablation():
+    pytest.importorskip("pupil_apriltags")
     # the noise seed has no process name in it: two runs of a chunk give the same per-image results for the shared "none"
     r1 = ec.run_task(_args(n=2, size=160))
     r2 = ec.run_task(_args(n=2, size=160, ablate=True))
@@ -240,7 +244,7 @@ def test_rule_W4_tag_free():
     assert all(y["new"] == 0 and y["rule"] is None for y in j["free"])
 
 
-def test_chunks_resume_and_replication_args(tmp_path, capsys):
+def test_chunks_resume_and_replication_args(tmp_path, capsys, monkeypatch):
     ts = ec.tasks_of(200, 300)
     s1 = len(ec.SIZES) * len(ec.TILTS) * len(ec.SIGMAS)
     s3 = len(ec.SIZES_BLUR) * len(ec.TILTS) * len(ec.SIGMAS)
@@ -250,7 +254,8 @@ def test_chunks_resume_and_replication_args(tmp_path, capsys):
     rep = ec.tasks_of(200, 300, seed=4321, cells=[(48, 0, 2.0, 0.0), (80, 45, 8.0, 6.0)])
     assert len(rep) == 8 and {t["seed"] for t in rep} == {4321}
     out = tmp_path / "o.jsonl"
-    out.write_text("".join(json.dumps(dict(size=t["size"], tilt=t["tilt"], sigma=t["sigma"], blur=t["blur"], chunk=t["chunk"])) + "\n"
+    out.write_text("".join(json.dumps(dict(size=t["size"], tilt=t["tilt"], sigma=t["sigma"], blur=t["blur"], chunk=t["chunk"],
+                                           n=t["n"], seed=t["seed"], ablate=t["ablate"])) + "\n"
                            for t in ts))
 
     class A:
@@ -260,15 +265,17 @@ def test_chunks_resume_and_replication_args(tmp_path, capsys):
     a.root, a.tag, a.workers, a.budget = "", "t", 1, 1
     ec.cmd_run(a)
     assert "0 tasks left" in capsys.readouterr().out
-    a.cells = ["48,0,2,0"]
-    a.out = str(tmp_path / "rep.jsonl")
-    ec.cmd_run.__globals__["measure_april_off"] = lambda seed=0: [0.5, 0.5]           # no heavy work here
-    a.budget = 0
-    ec.cmd_run(a)
-    assert "4 tasks left" in capsys.readouterr().out
+    monkeypatch.setattr(ec, "measure_april_off", lambda seed=0: [0.5, 0.5])           # no heavy work here
+    a.cells, a.budget = ["48,0,2,0"], 0
+    # the same file: another seed or the ablation is not "already done"
+    for seed, ablate, left in ((1234, False, 0), (4321, False, 4), (1234, True, 4)):
+        a.seed_base, a.ablate = seed, ablate
+        ec.cmd_run(a)
+        assert f"{left} tasks left" in capsys.readouterr().out
 
 
 def test_run_task_smoke():
+    pytest.importorskip("pupil_apriltags")
     r = ec.run_task(_args(n=2))
     assert len(r["imgs"]) == 2 and set(r["imgs"][0]) == set(ec.PROC_NAMES)
     assert all(r["imgs"][i]["none"]["SaddleTag"][0] == 1 for i in range(2))
