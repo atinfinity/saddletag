@@ -9,7 +9,6 @@ import pytest
 
 import saddletag as st
 
-pytest.importorskip("pupil_apriltags")   # eval_paper_curve imports the shared benchmark helpers (bench.py), which need it
 _spec = importlib.util.spec_from_file_location(
     "eval_paper_curve", pathlib.Path(__file__).resolve().parents[1] / "benchmarks" / "eval_paper_curve.py")
 pc = importlib.util.module_from_spec(_spec)
@@ -132,7 +131,7 @@ def test_grazing():
 def test_corner_phys_zero_for_flat_and_positive_for_cylinder():
     sc = _scene(96, 45)
     assert pc.corner_phys(sc, pc.profile("flat", 0), 0.0, K) < 1e-3
-    assert pc.corner_phys(sc, pc.profile("cyl", 0.8), 0.0, K) > 0.5
+    assert pc.corner_phys(sc, pc.profile("cyl", 0.8), 0.0, K) == pytest.approx(4.67, rel=0.02)     # interior points only (with the corners it is 4.18)
 
 
 def test_conditions_table():
@@ -317,3 +316,120 @@ def test_run_task_smoke_and_reproducible():
     # the numbering continues across chunks: chunk 1 of n=1 is image 1
     assert pc.run_task(dict(a, chunk=1))["imgs"][0]["i"] == 1
     assert json.loads(json.dumps(r1)) == r1
+
+
+# ---- april なしで走る確認（検出の代わりに手で作った点を返す）
+def test_solve_pose_is_the_synth_common_procedure():
+    """solve_pose は synth_common.pose_from_points（IPPE + LM）の写し。april が入っていれば、同じ値になることを確かめる。"""
+    sc = _scene(96, 45)
+    obj = np.c_[(np.float64([[0, 0], [K, 0], [K, K], [0, K]]) - K / 2) * (pc.SIZE / K), np.zeros(4)]
+    geo = pc.geometry(sc, None, 0.0, 1.0, K)
+    R, t = pc.solve_pose(obj, geo["gt"], sc["K"])
+    assert np.abs(R - sc["R"]).max() < 1e-2 and np.abs(t - sc["t"]).max() < 1e-1 * max(1.0, np.abs(sc["t"]).max())
+    sy = pytest.importorskip("synth_common")
+    r, tt = sy.pose_from_points(obj, geo["gt"], sc["K"], None)
+    assert np.array_equal(cv2.Rodrigues(r)[0], R) and np.array_equal(np.ravel(tt), t)
+
+
+def test_baseline_corner_order_is_aligned_to_the_truth(monkeypatch):
+    sc, ids, phi0, sign = pc.scene_of(1234, 96, 0, 0, W, H)
+    geo = pc.geometry(sc, None, phi0, sign, K)
+    c = np.roll(geo["gt"], 1, 0) + 0.05                                   # the same corners, listed from another one
+    monkeypatch.setattr(pc, "detect_full", lambda m, img, off: [(5, c, np.float64([[0, 0], [1, 0], [1, 1], [0, 1]]), c)])
+    r = pc.judge_image("ArUco", np.zeros((H, W), np.uint8), 5, geo, sc, 96, (0.0, 0.0), K)
+    assert r[0] == 1 and r[4] < 0.5 and r[6] < 0.5 and r[8] < 1e-3, r
+
+
+def test_run_task_uses_the_same_noise_and_skips_grazing(monkeypatch):
+    seen = []
+    monkeypatch.setattr(pc.ed, "detectors", lambda: None)
+    monkeypatch.setattr(pc.ed, "modules_of", lambda m, tid: M)
+    monkeypatch.setattr(pc, "render_curved", lambda mods, sc, prof, phi, light=None, fast=True: np.zeros(sc["bg"].shape, np.float32))
+    monkeypatch.setattr(pc, "judge_image", lambda m, img, *a: (seen.append((m, img.copy())), [1, 0, 0, 0.0] + [0.0] * 6)[1])
+    a = dict(size=48, tilt=0, chunk=0, n=1, seed=1234, conds=["cyl+0.1@0"], april_off=[0.0, 0.0], W=W, H=H)
+    r = pc.run_task(a)
+    assert len(seen) == 2 * len(pc.METHODS)                              # base and the condition, for each method
+    for m in pc.METHODS:
+        base, cond = [im for mm, im in seen if mm == m]
+        assert np.array_equal(base, cond), m                             # the same noise array for the base and the condition
+    assert not np.array_equal(seen[0][1], seen[2][1])                    # the noise differs between methods
+    orig = pc.geometry
+    monkeypatch.setattr(pc, "geometry", lambda sc, cond, phi0, sign, k: dict(orig(sc, cond, phi0, sign, k), **({} if cond is None else {"graz": 90.0})))
+    seen.clear()
+    r = pc.run_task(a)
+    assert len(seen) == len(pc.METHODS) and r["imgs"][0]["r"]["cyl+0.1@0"] == {}      # a grazing image is not rendered or judged
+
+
+def test_shading_is_applied_only_when_asked_and_on_the_right_side(monkeypatch):
+    sc = _scene(96, 0)
+    prof = pc.profile("cyl", 0.8)
+    for c, expect in (("cyl+0.8@0", None), ("cyl+0.8@0:sh", "light")):
+        geo = pc.geometry(sc, pc.COND[c], 0.0, 1.0, K)
+        assert (geo["light"] is None) == (expect is None)
+    assert pc.geometry(sc, None, 0.0, 1.0, K)["light"] is None
+    for sg in (1.0, -1.0):                                                              # the light follows the scene's random sign
+        assert np.array_equal(pc.geometry(sc, pc.COND["cyl+0.8@0:sh"], 0.0, sg, K)["light"], pc.light_vec(sg))
+    light = pc.light_vec(+1)
+    plain = pc.render_curved(M, sc, prof, 0.0)
+    shaded = pc.render_curved(M, sc, prof, 0.0, light=light)
+    q = pc.QUIET
+    pts = pc.project(sc, prof, 0.0, np.array([[K + 0.5 * q, K / 2], [-0.5 * q, K / 2]]), K)        # the white margin at the +s end and at the -s end
+    (xa, ya), (xb, yb) = (np.rint(p).astype(int) for p in pts)
+    assert shaded[ya, xa] / plain[ya, xa] > 1.1 and shaded[yb, xb] / plain[yb, xb] < 0.8      # the end that faces the light (+s for sign +1) is brighter
+    monkeypatch.setattr(pc, "shading", lambda th, light: np.full_like(th, 0.5))
+    assert np.array_equal(pc.render_curved(M, sc, prof, 0.0), plain)                      # no light: the shading is not used
+    assert pc.render_curved(M, sc, prof, 0.0, light=light).mean() < plain.mean()
+
+
+def test_ideal_pose_depends_on_the_points_used():
+    """理想の姿勢（描画なし）は、四隅なら取り違えず、内側の格子点だけだと取り違える画像がある（48 px、傾き 0°、凹の円筒）。"""
+    e = pc.ideal_rotation_errors(1234, 48, 0, "cyl-0.4@0", 100, pc.W0, pc.H0)
+    assert (e["corners"] > 20).sum() == 0 and (e["inner"] > 20).sum() >= 40
+    e = pc.ideal_rotation_errors(1234, 48, 0, "cyl-0.8@0", 100, pc.W0, pc.H0)
+    assert (e["corners"] > 20).sum() == 0 and (e["inner"] > 20).sum() >= 60
+
+
+def test_w7_has_no_common_set_condition_and_base_flips_count():
+    flip = lambda i: _x(0.2, tot=(30, 0.1)) if i < 10 else _x()           # noqa: E731
+    # the others detect only 20 images (common set < 50): W7 still applies, as the posted rule says
+    few = lambda i: _x(0.3) if i < 20 else BAD                            # noqa: E731
+    e = _cell([_row(48, _make(60, flip, f_ar=few, f_ap=few))])
+    assert "L5" in e["rules"] and "W7" in e["rules"]
+    # a base that flips as often as the condition is not an L5
+    imgs = [_img(i, _rec(_x(0.2, tot=(30, 0.1)) if i < 10 else _x(), _x(0.3), _x(0.3)), _rec(flip(i) if i < 13 else _x(), _x(0.3), _x(0.3)))
+            for i in range(60)]
+    assert "L5" not in _cell([_row(48, imgs)])["rules"]
+    # 13 of 60 flipping in the condition against 10 of 60 in the base: +5.0 points is exactly L5 at 15 of 60 -> use 13 (+5.0) and 12 (+3.3)
+    imgs2 = [_img(i, _rec(_x(0.2, tot=(30, 0.1)) if i < 10 else _x(), _x(0.3), _x(0.3)), _rec(_x(0.2, tot=(30, 0.1)) if i < 12 else _x(), _x(0.3), _x(0.3)))
+             for i in range(60)]
+    assert "L5" not in _cell([_row(48, imgs2)])["rules"]
+
+
+def test_table_marks_unmeasured_replication(tmp_path, capsys):
+    main, rep = tmp_path / "m.jsonl", tmp_path / "r.jsonl"
+    imgs = _make(60, lambda i: _x(0.2, tot=(30, 0.1)) if i < 10 else _x())
+    row = dict(_row(48, imgs), april_off=[0.0, 0.0])
+    main.write_text(json.dumps(row) + "\n")
+    other = dict(row, imgs=[dict(im, r={"none": im["r"]["none"], "cyl+0.4@0": im["r"]["cyl+0.8@0"]}, graz={"none": 40.0, "cyl+0.4@0": 40.0},
+                                 cphys={"none": 0.0, "cyl+0.4@0": 1.0}) for im in imgs])
+    rep.write_text(json.dumps(other) + "\n")
+
+    class A:
+        pass
+    a = A()
+    a.cur, a.rep, a.write = str(main), [str(rep)], False
+    pc.cmd_table(a)
+    out = capsys.readouterr().out
+    assert "追試は未測定" in out and "追試で測っていない当たりの条件: 1" in out and "追試では当たらず" not in out
+
+
+def test_figure_words_and_failure_picks():
+    assert pc.cond_words("cyl-0.2@0") == "へこんだ円筒 5.7°"
+    assert pc.cond_words("cyl+0.4@45") == "出っ張った円筒 11.4°（曲がりの軸 45°）"
+    assert pc.cond_words("lift0.05@0:sh") == "端の浮き 19.1°、陰影つき"
+    # the failure examples are fixed in advance and need a replicated hit; failure is judged by the total rotation
+    imgs = [dict(i=i, graz={"none": 40.0, "cyl-0.2@0": 40.0}, cphys={"none": 0.0, "cyl-0.2@0": 1.0},
+                 r={"none": _rec(_x(), _x(), _x()), "cyl-0.2@0": _rec(_x(0.2, tot=(30, 0.1), det=(30, 0.1)) if i % 2 else _x(), _x(), _x())}) for i in range(10)]
+    rows = [dict(size=48, tilt=45, chunk=0, n=10, seed=1234, conds=["cyl-0.2@0"], april_off=[0, 0], imgs=imgs)]
+    assert [x[3] for x in pc.pick_examples(rows, {(48, 45, "cyl-0.2@0", "W7")})[1]] == [1, 3]
+    assert pc.pick_examples(rows, {(48, 0, "cyl-0.4@0", "W7")})[1] == []

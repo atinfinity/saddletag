@@ -1,6 +1,6 @@
 {
  "env": {
-  "date": "2026-12-23",
+  "date": "2026-12-24",
   "python": "3.12.13",
   "platform": "macOS-26.6.2-arm64-arm-64bit",
   "machine": "arm64",
@@ -387,6 +387,7 @@
      "base_total_rot": 0.0332,
      "base_total_t": 0.008,
      "det_big": 0.13978494623655913,
+     "tot_big": 0.8279569892473119,
      "base_big": 0.0,
      "cphys_med": 1.645
     },
@@ -414,6 +415,7 @@
       "base_total_rot": 0.2926,
       "base_total_t": 0.7546,
       "det_big": 0.033707865168539325,
+      "tot_big": 0.011235955056179775,
       "base_big": 0.0,
       "cphys_med": 1.645
      },
@@ -440,6 +442,7 @@
       "base_total_rot": 0.1682,
       "base_total_t": 0.0307,
       "det_big": 0.010101010101010102,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.645
      }
@@ -487,6 +490,7 @@
      "base_total_rot": 0.0383,
      "base_total_t": 0.00795,
      "det_big": 0.05952380952380952,
+     "tot_big": 0.7619047619047619,
      "base_big": 0.0,
      "cphys_med": 2.4505
     },
@@ -514,6 +518,7 @@
       "base_total_rot": 0.2939,
       "base_total_t": 0.7496,
       "det_big": 0.0,
+      "tot_big": 0.821917808219178,
       "base_big": 0.0,
       "cphys_med": 2.4505
      },
@@ -540,6 +545,7 @@
       "base_total_rot": 0.16975,
       "base_total_t": 0.030600000000000002,
       "det_big": 0.022222222222222223,
+      "tot_big": 0.6555555555555556,
       "base_big": 0.0,
       "cphys_med": 2.4505
      }
@@ -588,6 +594,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.18,
+     "tot_big": 0.64,
      "base_big": 0.0,
      "cphys_med": 0.804
     },
@@ -615,6 +622,7 @@
       "base_total_rot": 0.2899,
       "base_total_t": 0.7533000000000001,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.804
      },
@@ -641,6 +649,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.804
      }
@@ -686,6 +695,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.06,
+     "tot_big": 0.54,
      "base_big": 0.0,
      "cphys_med": 1.033
     },
@@ -713,6 +723,7 @@
       "base_total_rot": 0.2899,
       "base_total_t": 0.7533000000000001,
       "det_big": 0.0,
+      "tot_big": 0.4489795918367347,
       "base_big": 0.0,
       "cphys_med": 1.033
      },
@@ -739,6 +750,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.44,
       "base_big": 0.0,
       "cphys_med": 1.033
      }
@@ -785,6 +797,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.17,
+     "tot_big": 0.22,
      "base_big": 0.0,
      "cphys_med": 0.3975
     },
@@ -812,6 +825,7 @@
       "base_total_rot": 0.2899,
       "base_total_t": 0.7533000000000001,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.3975
      },
@@ -838,6 +852,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.3975
      }
@@ -880,6 +895,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.03,
+     "tot_big": 0.39,
      "base_big": 0.0,
      "cphys_med": 0.475
     },
@@ -907,6 +923,7 @@
       "base_total_rot": 0.2899,
       "base_total_t": 0.7533000000000001,
       "det_big": 0.01020408163265306,
+      "tot_big": 0.35714285714285715,
       "base_big": 0.0,
       "cphys_med": 0.475
      },
@@ -933,6 +950,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.01,
+      "tot_big": 0.36,
       "base_big": 0.0,
       "cphys_med": 0.475
      }
@@ -972,6 +990,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.388
     },
@@ -999,6 +1018,7 @@
       "base_total_rot": 0.2894,
       "base_total_t": 0.752,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.388
      },
@@ -1025,6 +1045,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.388
      }
@@ -1064,6 +1085,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.526
     },
@@ -1091,6 +1113,7 @@
       "base_total_rot": 0.2894,
       "base_total_t": 0.752,
       "det_big": 0.020202020202020204,
+      "tot_big": 0.32323232323232326,
       "base_big": 0.0,
       "cphys_med": 0.526
      },
@@ -1117,6 +1140,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.01,
+      "tot_big": 0.32,
       "base_big": 0.0,
       "cphys_med": 0.526
      }
@@ -1156,6 +1180,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.7775000000000001
     },
@@ -1183,6 +1208,7 @@
       "base_total_rot": 0.2894,
       "base_total_t": 0.752,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.7775000000000001
      },
@@ -1209,6 +1235,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.7775000000000001
      }
@@ -1252,6 +1279,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.23,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 1.1595
     },
@@ -1279,6 +1307,7 @@
       "base_total_rot": 0.2899,
       "base_total_t": 0.75195,
       "det_big": 0.01020408163265306,
+      "tot_big": 0.3469387755102041,
       "base_big": 0.0,
       "cphys_med": 1.1595
      },
@@ -1305,6 +1334,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.01,
+      "tot_big": 0.36,
       "base_big": 0.0,
       "cphys_med": 1.1595
      }
@@ -1350,6 +1380,7 @@
      "base_total_rot": 0.0374,
      "base_total_t": 0.0083,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 1.555
     },
@@ -1377,6 +1408,7 @@
       "base_total_rot": 0.2939,
       "base_total_t": 0.752,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.555
      },
@@ -1403,6 +1435,7 @@
       "base_total_rot": 0.1682,
       "base_total_t": 0.0307,
       "det_big": 0.010101010101010102,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.555
      }
@@ -1449,6 +1482,7 @@
      "base_total_rot": 0.0383,
      "base_total_t": 0.008,
      "det_big": 0.06097560975609756,
+     "tot_big": 0.06097560975609756,
      "base_big": 0.0,
      "cphys_med": 2.701
     },
@@ -1476,6 +1510,7 @@
       "base_total_rot": 0.2939,
       "base_total_t": 0.7496,
       "det_big": 0.02666666666666667,
+      "tot_big": 0.10666666666666667,
       "base_big": 0.0,
       "cphys_med": 2.701
      },
@@ -1502,6 +1537,7 @@
       "base_total_rot": 0.1699,
       "base_total_t": 0.0307,
       "det_big": 0.0449438202247191,
+      "tot_big": 0.23595505617977527,
       "base_big": 0.0,
       "cphys_med": 2.701
      }
@@ -1548,6 +1584,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.198
     },
@@ -1575,6 +1612,7 @@
       "base_total_rot": 0.2899,
       "base_total_t": 0.7533000000000001,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.198
      },
@@ -1601,6 +1639,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.198
      }
@@ -1640,6 +1679,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.1955
     },
@@ -1667,6 +1707,7 @@
       "base_total_rot": 0.2894,
       "base_total_t": 0.752,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.1955
      },
@@ -1693,6 +1734,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.1955
      }
@@ -1732,6 +1774,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.1125
     },
@@ -1759,6 +1802,7 @@
       "base_total_rot": 0.2894,
       "base_total_t": 0.752,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.1125
      },
@@ -1785,6 +1829,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.1125
      }
@@ -1824,6 +1869,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.1,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.223
     },
@@ -1851,6 +1897,7 @@
       "base_total_rot": 0.2899,
       "base_total_t": 0.7533000000000001,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.223
      },
@@ -1877,6 +1924,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.223
      }
@@ -1919,6 +1967,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.31,
+     "tot_big": 0.02,
      "base_big": 0.0,
      "cphys_med": 0.438
     },
@@ -1946,6 +1995,7 @@
       "base_total_rot": 0.2899,
       "base_total_t": 0.7533000000000001,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.438
      },
@@ -1972,6 +2022,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.438
      }
@@ -2015,6 +2066,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.06,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.3095
     },
@@ -2042,6 +2094,7 @@
       "base_total_rot": 0.2899,
       "base_total_t": 0.7533000000000001,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.3095
      },
@@ -2068,6 +2121,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.3095
      }
@@ -2110,6 +2164,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.08,
+     "tot_big": 0.17,
      "base_big": 0.0,
      "cphys_med": 0.617
     },
@@ -2137,6 +2192,7 @@
       "base_total_rot": 0.2899,
       "base_total_t": 0.7533000000000001,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.617
      },
@@ -2163,6 +2219,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.617
      }
@@ -2209,6 +2266,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.281
     },
@@ -2236,6 +2294,7 @@
       "base_total_rot": 0.2899,
       "base_total_t": 0.7533000000000001,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.281
      },
@@ -2262,6 +2321,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.281
      }
@@ -2301,6 +2361,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.25,
+     "tot_big": 0.26,
      "base_big": 0.0,
      "cphys_med": 0.713
     },
@@ -2328,6 +2389,7 @@
       "base_total_rot": 0.2899,
       "base_total_t": 0.7533000000000001,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.713
      },
@@ -2354,6 +2416,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.713
      }
@@ -2398,6 +2461,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.23,
+     "tot_big": 0.47,
      "base_big": 0.0,
      "cphys_med": 0.804
     },
@@ -2425,6 +2489,7 @@
       "base_total_rot": 0.2894,
       "base_total_t": 0.752,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.804
      },
@@ -2451,6 +2516,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.804
      }
@@ -2496,6 +2562,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.7775000000000001
     },
@@ -2523,6 +2590,7 @@
       "base_total_rot": 0.2894,
       "base_total_t": 0.752,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.7775000000000001
      },
@@ -2549,6 +2617,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.7775000000000001
      }
@@ -2591,6 +2660,7 @@
      "base_total_rot": 0.04,
      "base_total_t": 0.009,
      "det_big": 0.06172839506172839,
+     "tot_big": 0.04938271604938271,
      "base_big": 0.0,
      "cphys_med": 1.555
     },
@@ -2618,6 +2688,7 @@
       "base_total_rot": 0.29245,
       "base_total_t": 0.75535,
       "det_big": 0.05813953488372093,
+      "tot_big": 0.03488372093023256,
       "base_big": 0.0,
       "cphys_med": 1.555
      },
@@ -2644,6 +2715,7 @@
       "base_total_rot": 0.1689,
       "base_total_t": 0.030600000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.555
      }
@@ -2692,6 +2764,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.32,
+     "tot_big": 0.04,
      "base_big": 0.0,
      "cphys_med": 0.438
     },
@@ -2719,6 +2792,7 @@
       "base_total_rot": 0.2899,
       "base_total_t": 0.7533000000000001,
       "det_big": 0.16326530612244897,
+      "tot_big": 0.15306122448979592,
       "base_big": 0.0,
       "cphys_med": 0.438
      },
@@ -2745,6 +2819,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.438
      }
@@ -2788,6 +2863,7 @@
      "base_total_rot": 0.0324,
      "base_total_t": 0.0079,
      "det_big": 0.3157894736842105,
+     "tot_big": 0.3263157894736842,
      "base_big": 0.0,
      "cphys_med": 0.713
     },
@@ -2815,6 +2891,7 @@
       "base_total_rot": 0.2899,
       "base_total_t": 0.7533000000000001,
       "det_big": 0.02040816326530612,
+      "tot_big": 0.02040816326530612,
       "base_big": 0.0,
       "cphys_med": 0.713
      },
@@ -2841,6 +2918,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.713
      }
@@ -2887,6 +2965,7 @@
      "base_total_rot": 0.05535,
      "base_total_t": 0.0071,
      "det_big": 0.0,
+     "tot_big": 0.375,
      "base_big": 0.0,
      "cphys_med": 3.067
     },
@@ -2914,6 +2993,7 @@
       "base_total_rot": 0.4249,
       "base_total_t": 0.7344,
       "det_big": 0.0,
+      "tot_big": 0.47619047619047616,
       "base_big": 0.0,
       "cphys_med": 3.067
      },
@@ -2940,6 +3020,7 @@
       "base_total_rot": 0.2078,
       "base_total_t": 0.027,
       "det_big": 0.05660377358490566,
+      "tot_big": 0.41509433962264153,
       "base_big": 0.0,
       "cphys_med": 3.067
      }
@@ -2979,6 +3060,7 @@
      "base_total_rot": 0.03165,
      "base_total_t": 0.00795,
      "det_big": 0.66,
+     "tot_big": 0.28,
      "base_big": 0.0,
      "cphys_med": 0.8745
     },
@@ -3006,6 +3088,7 @@
       "base_total_rot": 0.2899,
       "base_total_t": 0.7533000000000001,
       "det_big": 0.030612244897959183,
+      "tot_big": 0.030612244897959183,
       "base_big": 0.0,
       "cphys_med": 0.8745
      },
@@ -3032,6 +3115,7 @@
       "base_total_rot": 0.1668,
       "base_total_t": 0.0313,
       "det_big": 0.02,
+      "tot_big": 0.02,
       "base_big": 0.0,
       "cphys_med": 0.8745
      }
@@ -3071,6 +3155,7 @@
      "base_total_rot": 0.0351,
      "base_total_t": 0.0079,
      "det_big": 0.5483870967741935,
+     "tot_big": 0.5591397849462365,
      "base_big": 0.0,
      "cphys_med": 1.44
     },
@@ -3098,6 +3183,7 @@
       "base_total_rot": 0.29245,
       "base_total_t": 0.75195,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.44
      },
@@ -3124,6 +3210,7 @@
       "base_total_rot": 0.1682,
       "base_total_t": 0.0305,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.44
      }
@@ -3163,6 +3250,7 @@
      "base_total_rot": 0.0438,
      "base_total_t": 0.0227,
      "det_big": 0.3902439024390244,
+     "tot_big": 0.7560975609756098,
      "base_big": 0.0,
      "cphys_med": 2.5534999999999997
     },
@@ -3190,6 +3278,7 @@
       "base_total_rot": 0.26145,
       "base_total_t": 0.81945,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.5534999999999997
      },
@@ -3216,6 +3305,7 @@
       "base_total_rot": 0.1423,
       "base_total_t": 0.038,
       "det_big": 0.02040816326530612,
+      "tot_big": 0.02040816326530612,
       "base_big": 0.0,
       "cphys_med": 2.5534999999999997
      }
@@ -3224,7 +3314,8 @@
      "L1",
      "L3",
      "L5",
-     "W1"
+     "W1",
+     "W7"
     ],
     "skipped": false
    },
@@ -3260,6 +3351,7 @@
      "base_total_rot": 0.0662,
      "base_total_t": 0.0186,
      "det_big": 0.04,
+     "tot_big": 0.76,
      "base_big": 0.0,
      "cphys_med": 4.4705
     },
@@ -3287,6 +3379,7 @@
       "base_total_rot": 0.30775,
       "base_total_t": 0.86865,
       "det_big": 0.0,
+      "tot_big": 0.7727272727272727,
       "base_big": 0.0,
       "cphys_med": 4.4705
      },
@@ -3313,6 +3406,7 @@
       "base_total_rot": 0.1438,
       "base_total_t": 0.038,
       "det_big": 0.0,
+      "tot_big": 0.7307692307692307,
       "base_big": 0.0,
       "cphys_med": 4.4705
      }
@@ -3355,6 +3449,7 @@
      "base_total_rot": 0.0509,
      "base_total_t": 0.0244,
      "det_big": 0.1643835616438356,
+     "tot_big": 0.547945205479452,
      "base_big": 0.0,
      "cphys_med": 1.407
     },
@@ -3382,6 +3477,7 @@
       "base_total_rot": 0.29495,
       "base_total_t": 0.8560000000000001,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.407
      },
@@ -3408,6 +3504,7 @@
       "base_total_rot": 0.1437,
       "base_total_t": 0.04295,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.407
      }
@@ -3454,6 +3551,7 @@
      "base_total_rot": 0.0441,
      "base_total_t": 0.022600000000000002,
      "det_big": 0.11666666666666667,
+     "tot_big": 0.6666666666666666,
      "base_big": 0.0,
      "cphys_med": 2.336
     },
@@ -3481,6 +3579,7 @@
       "base_total_rot": 0.3062,
       "base_total_t": 0.8514,
       "det_big": 0.0,
+      "tot_big": 0.5882352941176471,
       "base_big": 0.0,
       "cphys_med": 2.336
      },
@@ -3507,6 +3606,7 @@
       "base_total_rot": 0.1437,
       "base_total_t": 0.0416,
       "det_big": 0.0,
+      "tot_big": 0.5,
       "base_big": 0.0,
       "cphys_med": 2.336
      }
@@ -3554,6 +3654,7 @@
      "base_total_rot": 0.0482,
      "base_total_t": 0.0248,
      "det_big": 0.43157894736842106,
+     "tot_big": 0.43157894736842106,
      "base_big": 0.0,
      "cphys_med": 0.703
     },
@@ -3581,6 +3682,7 @@
       "base_total_rot": 0.3519,
       "base_total_t": 0.9543,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.703
      },
@@ -3607,6 +3709,7 @@
       "base_total_rot": 0.1452,
       "base_total_t": 0.053250000000000006,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.703
      }
@@ -3651,6 +3754,7 @@
      "base_total_rot": 0.04955,
      "base_total_t": 0.023850000000000003,
      "det_big": 0.10638297872340426,
+     "tot_big": 0.4148936170212766,
      "base_big": 0.0,
      "cphys_med": 1.2109999999999999
     },
@@ -3678,6 +3782,7 @@
       "base_total_rot": 0.3276,
       "base_total_t": 0.92675,
       "det_big": 0.025,
+      "tot_big": 0.375,
       "base_big": 0.0,
       "cphys_med": 1.2109999999999999
      },
@@ -3704,6 +3809,7 @@
       "base_total_rot": 0.1451,
       "base_total_t": 0.051,
       "det_big": 0.010752688172043012,
+      "tot_big": 0.3225806451612903,
       "base_big": 0.0,
       "cphys_med": 1.2109999999999999
      }
@@ -3748,6 +3854,7 @@
      "base_total_rot": 0.04955,
      "base_total_t": 0.0246,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.699
     },
@@ -3775,6 +3882,7 @@
       "base_total_rot": 0.3773,
       "base_total_t": 0.9431,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.699
      },
@@ -3801,6 +3909,7 @@
       "base_total_rot": 0.1423,
       "base_total_t": 0.0496,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.699
      }
@@ -3843,6 +3952,7 @@
      "base_total_rot": 0.0482,
      "base_total_t": 0.0234,
      "det_big": 0.05263157894736842,
+     "tot_big": 0.042105263157894736,
      "base_big": 0.0,
      "cphys_med": 1.222
     },
@@ -3870,6 +3980,7 @@
       "base_total_rot": 0.3239,
       "base_total_t": 0.9322,
       "det_big": 0.0,
+      "tot_big": 0.20987654320987653,
       "base_big": 0.0,
       "cphys_med": 1.222
      },
@@ -3896,6 +4007,7 @@
       "base_total_rot": 0.1451,
       "base_total_t": 0.0496,
       "det_big": 0.0,
+      "tot_big": 0.25274725274725274,
       "base_big": 0.0,
       "cphys_med": 1.222
      }
@@ -3940,6 +4052,7 @@
      "base_total_rot": 0.0509,
      "base_total_t": 0.0244,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 1.3915
     },
@@ -3967,6 +4080,7 @@
       "base_total_rot": 0.29495,
       "base_total_t": 0.88025,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.3915
      },
@@ -3993,6 +4107,7 @@
       "base_total_rot": 0.1437,
       "base_total_t": 0.04295,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.3915
      }
@@ -4036,6 +4151,7 @@
      "base_total_rot": 0.04765,
      "base_total_t": 0.022600000000000002,
      "det_big": 0.0967741935483871,
+     "tot_big": 0.06451612903225806,
      "base_big": 0.0,
      "cphys_med": 2.316
     },
@@ -4063,6 +4179,7 @@
       "base_total_rot": 0.2971,
       "base_total_t": 0.8481,
       "det_big": 0.0,
+      "tot_big": 0.24489795918367346,
       "base_big": 0.0,
       "cphys_med": 2.316
      },
@@ -4089,6 +4206,7 @@
       "base_total_rot": 0.1437,
       "base_total_t": 0.04295,
       "det_big": 0.0,
+      "tot_big": 0.3,
       "base_big": 0.0,
       "cphys_med": 2.316
      }
@@ -4135,6 +4253,7 @@
      "base_total_rot": 0.044050000000000006,
      "base_total_t": 0.0221,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 2.5010000000000003
     },
@@ -4162,6 +4281,7 @@
       "base_total_rot": 0.2928,
       "base_total_t": 0.7884,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.5010000000000003
      },
@@ -4188,6 +4308,7 @@
       "base_total_rot": 0.14245000000000002,
       "base_total_t": 0.037599999999999995,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.5010000000000003
      }
@@ -4231,6 +4352,7 @@
      "base_total_rot": 0.0553,
      "base_total_t": 0.01965,
      "det_big": 0.125,
+     "tot_big": 0.08333333333333333,
      "base_big": 0.0,
      "cphys_med": 4.417
     },
@@ -4258,6 +4380,7 @@
       "base_total_rot": 0.3519,
       "base_total_t": 0.8606,
       "det_big": 0.0,
+      "tot_big": 0.13043478260869565,
       "base_big": 0.0,
       "cphys_med": 4.417
      },
@@ -4284,6 +4407,7 @@
       "base_total_rot": 0.1453,
       "base_total_t": 0.038,
       "det_big": 0.0,
+      "tot_big": 0.24,
       "base_big": 0.0,
       "cphys_med": 4.417
      }
@@ -4291,7 +4415,8 @@
     "rules": [
      "L1",
      "L3",
-     "L5"
+     "L5",
+     "W7"
     ],
     "skipped": false
    },
@@ -4327,6 +4452,7 @@
      "base_total_rot": 0.0463,
      "base_total_t": 0.0239,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.351
     },
@@ -4354,6 +4480,7 @@
       "base_total_rot": 0.4182,
       "base_total_t": 0.9571,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.010309278350515464,
       "cphys_med": 0.351
      },
@@ -4380,6 +4507,7 @@
       "base_total_rot": 0.1452,
       "base_total_t": 0.053250000000000006,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.351
      }
@@ -4419,6 +4547,7 @@
      "base_total_rot": 0.0463,
      "base_total_t": 0.0239,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.35
     },
@@ -4446,6 +4575,7 @@
       "base_total_rot": 0.4185,
       "base_total_t": 0.9601999999999999,
       "det_big": 0.01020408163265306,
+      "tot_big": 0.01020408163265306,
       "base_big": 0.01020408163265306,
       "cphys_med": 0.35
      },
@@ -4472,6 +4602,7 @@
       "base_total_rot": 0.1452,
       "base_total_t": 0.053250000000000006,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.35
      }
@@ -4511,6 +4642,7 @@
      "base_total_rot": 0.0444,
      "base_total_t": 0.0244,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.1845
     },
@@ -4538,6 +4670,7 @@
       "base_total_rot": 0.4188,
       "base_total_t": 0.9633,
       "det_big": 0.010101010101010102,
+      "tot_big": 0.010101010101010102,
       "base_big": 0.010101010101010102,
       "cphys_med": 0.1845
      },
@@ -4564,6 +4697,7 @@
       "base_total_rot": 0.1452,
       "base_total_t": 0.053250000000000006,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.1845
      }
@@ -4603,6 +4737,7 @@
      "base_total_rot": 0.0482,
      "base_total_t": 0.0234,
      "det_big": 0.061855670103092786,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.369
     },
@@ -4630,6 +4765,7 @@
       "base_total_rot": 0.4182,
       "base_total_t": 0.9571,
       "det_big": 0.030927835051546393,
+      "tot_big": 0.030927835051546393,
       "base_big": 0.010309278350515464,
       "cphys_med": 0.369
      },
@@ -4656,6 +4792,7 @@
       "base_total_rot": 0.1452,
       "base_total_t": 0.05135,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.369
      }
@@ -4698,6 +4835,7 @@
      "base_total_rot": 0.05185,
      "base_total_t": 0.023850000000000003,
      "det_big": 0.3,
+     "tot_big": 0.022222222222222223,
      "base_big": 0.0,
      "cphys_med": 0.7335
     },
@@ -4725,6 +4863,7 @@
       "base_total_rot": 0.35325,
       "base_total_t": 0.9487000000000001,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.7335
      },
@@ -4751,6 +4890,7 @@
       "base_total_rot": 0.1423,
       "base_total_t": 0.0496,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.7335
      }
@@ -4795,6 +4935,7 @@
      "base_total_rot": 0.0444,
      "base_total_t": 0.0244,
      "det_big": 0.061855670103092786,
+     "tot_big": 0.030927835051546393,
      "base_big": 0.0,
      "cphys_med": 0.555
     },
@@ -4822,6 +4963,7 @@
       "base_total_rot": 0.4188,
       "base_total_t": 0.9633,
       "det_big": 0.030303030303030304,
+      "tot_big": 0.030303030303030304,
       "base_big": 0.010101010101010102,
       "cphys_med": 0.555
      },
@@ -4848,6 +4990,7 @@
       "base_total_rot": 0.1453,
       "base_total_t": 0.0517,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.555
      }
@@ -4890,6 +5033,7 @@
      "base_total_rot": 0.0509,
      "base_total_t": 0.0234,
      "det_big": 0.021505376344086023,
+     "tot_big": 0.16129032258064516,
      "base_big": 0.0,
      "cphys_med": 1.109
     },
@@ -4917,6 +5061,7 @@
       "base_total_rot": 0.34455,
       "base_total_t": 0.9417500000000001,
       "det_big": 0.011111111111111112,
+      "tot_big": 0.011111111111111112,
       "base_big": 0.0,
       "cphys_med": 1.109
      },
@@ -4943,6 +5088,7 @@
       "base_total_rot": 0.1451,
       "base_total_t": 0.0496,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.109
      }
@@ -4985,6 +5131,7 @@
      "base_total_rot": 0.0463,
      "base_total_t": 0.0246,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.5465
     },
@@ -5012,6 +5159,7 @@
       "base_total_rot": 0.4185,
       "base_total_t": 0.9601999999999999,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.01020408163265306,
       "cphys_med": 0.5465
      },
@@ -5038,6 +5186,7 @@
       "base_total_rot": 0.1453,
       "base_total_t": 0.0517,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.5465
      }
@@ -5077,6 +5226,7 @@
      "base_total_rot": 0.0482,
      "base_total_t": 0.0233,
      "det_big": 0.4235294117647059,
+     "tot_big": 0.4235294117647059,
      "base_big": 0.0,
      "cphys_med": 1.3075
     },
@@ -5104,6 +5254,7 @@
       "base_total_rot": 0.3324,
       "base_total_t": 0.9397,
       "det_big": 0.012048192771084338,
+      "tot_big": 0.012048192771084338,
       "base_big": 0.012048192771084338,
       "cphys_med": 1.3075
      },
@@ -5130,6 +5281,7 @@
       "base_total_rot": 0.1451,
       "base_total_t": 0.0496,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.3075
      }
@@ -5174,6 +5326,7 @@
      "base_total_rot": 0.04955,
      "base_total_t": 0.023,
      "det_big": 0.22857142857142856,
+     "tot_big": 0.5714285714285714,
      "base_big": 0.0,
      "cphys_med": 1.407
     },
@@ -5201,6 +5354,7 @@
       "base_total_rot": 0.3062,
       "base_total_t": 0.8606,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.407
      },
@@ -5227,6 +5381,7 @@
       "base_total_rot": 0.1437,
       "base_total_t": 0.04295,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.407
      }
@@ -5273,6 +5428,7 @@
      "base_total_rot": 0.0509,
      "base_total_t": 0.0233,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 1.3915
     },
@@ -5300,6 +5456,7 @@
       "base_total_rot": 0.2971,
       "base_total_t": 0.8838,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.3915
      },
@@ -5326,6 +5483,7 @@
       "base_total_rot": 0.1437,
       "base_total_t": 0.04295,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.3915
      }
@@ -5369,6 +5527,7 @@
      "base_total_rot": 0.0546,
      "base_total_t": 0.0206,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 2.5010000000000003
     },
@@ -5396,6 +5555,7 @@
       "base_total_rot": 0.2085,
       "base_total_t": 0.7908,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.5010000000000003
      },
@@ -5422,6 +5582,7 @@
       "base_total_rot": 0.14245000000000002,
       "base_total_t": 0.037599999999999995,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.5010000000000003
      }
@@ -5465,6 +5626,7 @@
      "base_total_rot": 0.04955,
      "base_total_t": 0.023850000000000003,
      "det_big": 0.29069767441860467,
+     "tot_big": 0.023255813953488372,
      "base_big": 0.0,
      "cphys_med": 0.7335
     },
@@ -5492,6 +5654,7 @@
       "base_total_rot": 0.34455,
       "base_total_t": 0.9417500000000001,
       "det_big": 0.03333333333333333,
+      "tot_big": 0.03333333333333333,
       "base_big": 0.0,
       "cphys_med": 0.7335
      },
@@ -5518,6 +5681,7 @@
       "base_total_rot": 0.14105,
       "base_total_t": 0.049,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.7335
      }
@@ -5563,6 +5727,7 @@
      "base_total_rot": 0.0509,
      "base_total_t": 0.0227,
      "det_big": 0.3246753246753247,
+     "tot_big": 0.3246753246753247,
      "base_big": 0.0,
      "cphys_med": 1.3075
     },
@@ -5590,6 +5755,7 @@
       "base_total_rot": 0.3313,
       "base_total_t": 0.9397,
       "det_big": 0.024691358024691357,
+      "tot_big": 0.024691358024691357,
       "base_big": 0.0,
       "cphys_med": 1.3075
      },
@@ -5616,6 +5782,7 @@
       "base_total_rot": 0.1437,
       "base_total_t": 0.049,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.3075
      }
@@ -5662,6 +5829,7 @@
      "base_total_rot": 0.0246,
      "base_total_t": 0.00485,
      "det_big": 0.18085106382978725,
+     "tot_big": 0.6595744680851063,
      "base_big": 0.0,
      "cphys_med": 2.959
     },
@@ -5689,6 +5857,7 @@
       "base_total_rot": 0.1046,
       "base_total_t": 0.2593,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.959
      },
@@ -5715,6 +5884,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.959
      }
@@ -5762,6 +5932,7 @@
      "base_total_rot": 0.0267,
      "base_total_t": 0.0051,
      "det_big": 0.03614457831325301,
+     "tot_big": 0.6024096385542169,
      "base_big": 0.0,
      "cphys_med": 4.0835
     },
@@ -5789,6 +5960,7 @@
       "base_total_rot": 0.1121,
       "base_total_t": 0.25245,
       "det_big": 0.0,
+      "tot_big": 0.6282051282051282,
       "base_big": 0.0,
       "cphys_med": 4.0835
      },
@@ -5815,6 +5987,7 @@
       "base_total_rot": 0.09945000000000001,
       "base_total_t": 0.019200000000000002,
       "det_big": 0.03260869565217391,
+      "tot_big": 0.5,
       "base_big": 0.0,
       "cphys_med": 4.0835
      }
@@ -5861,6 +6034,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.2,
+     "tot_big": 0.24,
      "base_big": 0.0,
      "cphys_med": 1.448
     },
@@ -5888,6 +6062,7 @@
       "base_total_rot": 0.1041,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.448
      },
@@ -5914,6 +6089,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.448
      }
@@ -5958,6 +6134,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.02,
+     "tot_big": 0.34,
      "base_big": 0.0,
      "cphys_med": 1.709
     },
@@ -5985,6 +6162,7 @@
       "base_total_rot": 0.1041,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.30303030303030304,
       "base_big": 0.0,
       "cphys_med": 1.709
      },
@@ -6011,6 +6189,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.3,
       "base_big": 0.0,
       "cphys_med": 1.709
      }
@@ -6053,6 +6232,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.7175
     },
@@ -6080,6 +6260,7 @@
       "base_total_rot": 0.1043,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.7175
      },
@@ -6106,6 +6287,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.7175
      }
@@ -6145,6 +6327,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.0,
+     "tot_big": 0.02,
      "base_big": 0.0,
      "cphys_med": 0.8454999999999999
     },
@@ -6172,6 +6355,7 @@
       "base_total_rot": 0.1041,
       "base_total_t": 0.2594,
       "det_big": 0.010101010101010102,
+      "tot_big": 0.1414141414141414,
       "base_big": 0.0,
       "cphys_med": 0.8454999999999999
      },
@@ -6198,6 +6382,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.02,
+      "tot_big": 0.13,
       "base_big": 0.0,
       "cphys_med": 0.8454999999999999
      }
@@ -6237,6 +6422,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.7004999999999999
     },
@@ -6264,6 +6450,7 @@
       "base_total_rot": 0.10389999999999999,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.7004999999999999
      },
@@ -6290,6 +6477,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.7004999999999999
      }
@@ -6329,6 +6517,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 1.005
     },
@@ -6356,6 +6545,7 @@
       "base_total_rot": 0.1041,
       "base_total_t": 0.2594,
       "det_big": 0.020202020202020204,
+      "tot_big": 0.12121212121212122,
       "base_big": 0.0,
       "cphys_med": 1.005
      },
@@ -6382,6 +6572,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.12,
       "base_big": 0.0,
       "cphys_med": 1.005
      }
@@ -6421,6 +6612,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 1.383
     },
@@ -6448,6 +6640,7 @@
       "base_total_rot": 0.1041,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.383
      },
@@ -6474,6 +6667,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.383
      }
@@ -6517,6 +6711,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 2.1879999999999997
     },
@@ -6544,6 +6739,7 @@
       "base_total_rot": 0.1041,
       "base_total_t": 0.2594,
       "det_big": 0.010101010101010102,
+      "tot_big": 0.23232323232323232,
       "base_big": 0.0,
       "cphys_med": 2.1879999999999997
      },
@@ -6570,6 +6766,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.01,
+      "tot_big": 0.23,
       "base_big": 0.0,
       "cphys_med": 2.1879999999999997
      }
@@ -6613,6 +6810,7 @@
      "base_total_rot": 0.0235,
      "base_total_t": 0.0051,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 2.8434999999999997
     },
@@ -6640,6 +6838,7 @@
       "base_total_rot": 0.1053,
       "base_total_t": 0.2568,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.8434999999999997
      },
@@ -6666,6 +6865,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.8434999999999997
      }
@@ -6711,6 +6911,7 @@
      "base_total_rot": 0.0262,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.04878048780487805,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 5.2035
     },
@@ -6738,6 +6939,7 @@
       "base_total_rot": 0.1104,
       "base_total_t": 0.2568,
       "det_big": 0.0,
+      "tot_big": 0.06329113924050633,
       "base_big": 0.0,
       "cphys_med": 5.2035
      },
@@ -6764,6 +6966,7 @@
       "base_total_rot": 0.1039,
       "base_total_t": 0.0193,
       "det_big": 0.0,
+      "tot_big": 0.13186813186813187,
       "base_big": 0.0,
       "cphys_med": 5.2035
      }
@@ -6809,6 +7012,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.356
     },
@@ -6836,6 +7040,7 @@
       "base_total_rot": 0.1041,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.356
      },
@@ -6862,6 +7067,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.356
      }
@@ -6901,6 +7107,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.352
     },
@@ -6928,6 +7135,7 @@
       "base_total_rot": 0.10389999999999999,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.352
      },
@@ -6954,6 +7162,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.352
      }
@@ -6993,6 +7202,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.2005
     },
@@ -7020,6 +7230,7 @@
       "base_total_rot": 0.1041,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.2005
      },
@@ -7046,6 +7257,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.2005
      }
@@ -7085,6 +7297,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.403
     },
@@ -7112,6 +7325,7 @@
       "base_total_rot": 0.1041,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.403
      },
@@ -7138,6 +7352,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.403
      }
@@ -7177,6 +7392,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.08,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.7995000000000001
     },
@@ -7204,6 +7420,7 @@
       "base_total_rot": 0.10389999999999999,
       "base_total_t": 0.25934999999999997,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.7995000000000001
      },
@@ -7230,6 +7447,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.7995000000000001
      }
@@ -7273,6 +7491,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.5825
     },
@@ -7300,6 +7519,7 @@
       "base_total_rot": 0.1041,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.5825
      },
@@ -7326,6 +7546,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.5825
      }
@@ -7365,6 +7586,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.04,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 1.1655
     },
@@ -7392,6 +7614,7 @@
       "base_total_rot": 0.1041,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.1655
      },
@@ -7418,6 +7641,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.1655
      }
@@ -7460,6 +7684,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.5025
     },
@@ -7487,6 +7712,7 @@
       "base_total_rot": 0.1041,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.5025
      },
@@ -7513,6 +7739,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.5025
      }
@@ -7552,6 +7779,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 1.3335
     },
@@ -7579,6 +7807,7 @@
       "base_total_rot": 0.1041,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.3335
      },
@@ -7605,6 +7834,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.3335
      }
@@ -7647,6 +7877,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.24,
+     "tot_big": 0.28,
      "base_big": 0.0,
      "cphys_med": 1.448
     },
@@ -7674,6 +7905,7 @@
       "base_total_rot": 0.1041,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.448
      },
@@ -7700,6 +7932,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.448
      }
@@ -7744,6 +7977,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 1.383
     },
@@ -7771,6 +8005,7 @@
       "base_total_rot": 0.10389999999999999,
       "base_total_t": 0.25934999999999997,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.383
      },
@@ -7797,6 +8032,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.383
      }
@@ -7840,6 +8076,7 @@
      "base_total_rot": 0.0229,
      "base_total_t": 0.005,
      "det_big": 0.011363636363636364,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 2.8434999999999997
     },
@@ -7867,6 +8104,7 @@
       "base_total_rot": 0.1053,
       "base_total_t": 0.2568,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.8434999999999997
      },
@@ -7893,6 +8131,7 @@
       "base_total_rot": 0.102,
       "base_total_t": 0.0182,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.8434999999999997
      }
@@ -7939,6 +8178,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.08,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.7995000000000001
     },
@@ -7966,6 +8206,7 @@
       "base_total_rot": 0.1037,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.7995000000000001
      },
@@ -7992,6 +8233,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.7995000000000001
      }
@@ -8035,6 +8277,7 @@
      "base_total_rot": 0.0235,
      "base_total_t": 0.005,
      "det_big": 0.0,
+     "tot_big": 0.010101010101010102,
      "base_big": 0.0,
      "cphys_med": 1.3335
     },
@@ -8062,6 +8305,7 @@
       "base_total_rot": 0.1041,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.3335
      },
@@ -8088,6 +8332,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.3335
      }
@@ -8131,6 +8376,7 @@
      "base_total_rot": 0.029150000000000002,
      "base_total_t": 0.005,
      "det_big": 0.029411764705882353,
+     "tot_big": 0.5588235294117647,
      "base_big": 0.0,
      "cphys_med": 5.4955
     },
@@ -8158,6 +8404,7 @@
       "base_total_rot": 0.13995000000000002,
       "base_total_t": 0.2546,
       "det_big": 0.045454545454545456,
+      "tot_big": 0.5,
       "base_big": 0.0,
       "cphys_med": 5.4955
      },
@@ -8184,6 +8431,7 @@
       "base_total_rot": 0.1532,
       "base_total_t": 0.0191,
       "det_big": 0.0392156862745098,
+      "tot_big": 0.6274509803921569,
       "base_big": 0.0,
       "cphys_med": 5.4955
      }
@@ -8223,6 +8471,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.32,
+     "tot_big": 0.05,
      "base_big": 0.0,
      "cphys_med": 1.5385
     },
@@ -8250,6 +8499,7 @@
       "base_total_rot": 0.1037,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.5385
      },
@@ -8276,6 +8526,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.02,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.5385
      }
@@ -8315,6 +8566,7 @@
      "base_total_rot": 0.0242,
      "base_total_t": 0.005050000000000001,
      "det_big": 0.18,
+     "tot_big": 0.22,
      "base_big": 0.0,
      "cphys_med": 2.6125
     },
@@ -8342,6 +8594,7 @@
       "base_total_rot": 0.1041,
       "base_total_t": 0.2594,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.6125
      },
@@ -8368,6 +8621,7 @@
       "base_total_rot": 0.099,
       "base_total_t": 0.018000000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.6125
      }
@@ -8407,6 +8661,7 @@
      "base_total_rot": 0.01295,
      "base_total_t": 0.00475,
      "det_big": 0.16666666666666666,
+     "tot_big": 0.4166666666666667,
      "base_big": 0.0,
      "cphys_med": 5.501
     },
@@ -8434,6 +8689,7 @@
       "base_total_rot": 0.0918,
       "base_total_t": 0.3226,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 5.501
      },
@@ -8460,6 +8716,7 @@
       "base_total_rot": 0.04725,
       "base_total_t": 0.019950000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 5.501
      }
@@ -8468,7 +8725,8 @@
      "L1",
      "L3",
      "L5",
-     "W1"
+     "W1",
+     "W7"
     ],
     "skipped": false
    },
@@ -8504,6 +8762,7 @@
      "base_total_rot": 0.0171,
      "base_total_t": 0.008549999999999999,
      "det_big": 0.09090909090909091,
+     "tot_big": 0.8636363636363636,
      "base_big": 0.0,
      "cphys_med": 9.019
     },
@@ -8531,6 +8790,7 @@
       "base_total_rot": 0.0856,
       "base_total_t": 0.3226,
       "det_big": 0.0,
+      "tot_big": 0.8571428571428571,
       "base_big": 0.0,
       "cphys_med": 9.019
      },
@@ -8557,6 +8817,7 @@
       "base_total_rot": 0.0735,
       "base_total_t": 0.025,
       "det_big": 0.0,
+      "tot_big": 0.6923076923076923,
       "base_big": 0.0,
       "cphys_med": 9.019
      }
@@ -8564,7 +8825,8 @@
     "rules": [
      "L1",
      "L3",
-     "L5"
+     "L5",
+     "W7"
     ],
     "skipped": false
    },
@@ -8600,6 +8862,7 @@
      "base_total_rot": 0.013000000000000001,
      "base_total_t": 0.0076,
      "det_big": 0.3170731707317073,
+     "tot_big": 0.3170731707317073,
      "base_big": 0.0,
      "cphys_med": 2.7664999999999997
     },
@@ -8627,6 +8890,7 @@
       "base_total_rot": 0.1021,
       "base_total_t": 0.3768,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.7664999999999997
      },
@@ -8653,6 +8917,7 @@
       "base_total_rot": 0.0466,
       "base_total_t": 0.0252,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.7664999999999997
      }
@@ -8699,6 +8964,7 @@
      "base_total_rot": 0.01485,
      "base_total_t": 0.0078,
      "det_big": 0.04411764705882353,
+     "tot_big": 0.47058823529411764,
      "base_big": 0.0,
      "cphys_med": 4.422
     },
@@ -8726,6 +8992,7 @@
       "base_total_rot": 0.1017,
       "base_total_t": 0.3463,
       "det_big": 0.017543859649122806,
+      "tot_big": 0.49122807017543857,
       "base_big": 0.0,
       "cphys_med": 4.422
      },
@@ -8752,6 +9019,7 @@
       "base_total_rot": 0.04655,
       "base_total_t": 0.023600000000000003,
       "det_big": 0.013513513513513514,
+      "tot_big": 0.3918918918918919,
       "base_big": 0.0,
       "cphys_med": 4.422
      }
@@ -8796,6 +9064,7 @@
      "base_total_rot": 0.013000000000000001,
      "base_total_t": 0.00825,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 1.3784999999999998
     },
@@ -8823,6 +9092,7 @@
       "base_total_rot": 0.1107,
       "base_total_t": 0.3942,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.3784999999999998
      },
@@ -8849,6 +9119,7 @@
       "base_total_rot": 0.0465,
       "base_total_t": 0.0258,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.3784999999999998
      }
@@ -8891,6 +9162,7 @@
      "base_total_rot": 0.01345,
      "base_total_t": 0.00825,
      "det_big": 0.1702127659574468,
+     "tot_big": 0.1702127659574468,
      "base_big": 0.0,
      "cphys_med": 2.1265
     },
@@ -8918,6 +9190,7 @@
       "base_total_rot": 0.1085,
       "base_total_t": 0.3817,
       "det_big": 0.011494252873563218,
+      "tot_big": 0.1724137931034483,
       "base_big": 0.0,
       "cphys_med": 2.1265
      },
@@ -8944,6 +9217,7 @@
       "base_total_rot": 0.0458,
       "base_total_t": 0.0252,
       "det_big": 0.0,
+      "tot_big": 0.17894736842105263,
       "base_big": 0.0,
       "cphys_med": 2.1265
      }
@@ -8988,6 +9262,7 @@
      "base_total_rot": 0.013000000000000001,
      "base_total_t": 0.00825,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 1.362
     },
@@ -9015,6 +9290,7 @@
       "base_total_rot": 0.1107,
       "base_total_t": 0.3894,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.362
      },
@@ -9041,6 +9317,7 @@
       "base_total_rot": 0.0465,
       "base_total_t": 0.0258,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.362
      }
@@ -9083,6 +9360,7 @@
      "base_total_rot": 0.0132,
      "base_total_t": 0.00805,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 2.154
     },
@@ -9110,6 +9388,7 @@
       "base_total_rot": 0.10885,
       "base_total_t": 0.37965,
       "det_big": 0.0,
+      "tot_big": 0.19318181818181818,
       "base_big": 0.0,
       "cphys_med": 2.154
      },
@@ -9136,6 +9415,7 @@
       "base_total_rot": 0.0458,
       "base_total_t": 0.0252,
       "det_big": 0.0,
+      "tot_big": 0.21052631578947367,
       "base_big": 0.0,
       "cphys_med": 2.154
      }
@@ -9178,6 +9458,7 @@
      "base_total_rot": 0.0132,
      "base_total_t": 0.0078,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 2.684
     },
@@ -9205,6 +9486,7 @@
       "base_total_rot": 0.10175000000000001,
       "base_total_t": 0.37165000000000004,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.684
      },
@@ -9231,6 +9513,7 @@
       "base_total_rot": 0.0466,
       "base_total_t": 0.0238,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.684
      }
@@ -9275,6 +9558,7 @@
      "base_total_rot": 0.0151,
      "base_total_t": 0.0081,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 4.481
     },
@@ -9302,6 +9586,7 @@
       "base_total_rot": 0.10175000000000001,
       "base_total_t": 0.34635,
       "det_big": 0.0,
+      "tot_big": 0.14285714285714285,
       "base_big": 0.0,
       "cphys_med": 4.481
      },
@@ -9328,6 +9613,7 @@
       "base_total_rot": 0.0465,
       "base_total_t": 0.0234,
       "det_big": 0.0,
+      "tot_big": 0.2465753424657534,
       "base_big": 0.0,
       "cphys_med": 4.481
      }
@@ -9373,6 +9659,7 @@
      "base_total_rot": 0.0131,
      "base_total_t": 0.0052,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 5.1825
     },
@@ -9400,6 +9687,7 @@
       "base_total_rot": 0.0954,
       "base_total_t": 0.316,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 5.1825
      },
@@ -9426,6 +9714,7 @@
       "base_total_rot": 0.0423,
       "base_total_t": 0.0187,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 5.1825
      }
@@ -9469,6 +9758,7 @@
      "base_total_rot": 0.0206,
      "base_total_t": 0.0092,
      "det_big": 0.09523809523809523,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 8.758
     },
@@ -9496,6 +9786,7 @@
       "base_total_rot": 0.0791,
       "base_total_t": 0.3203,
       "det_big": 0.0,
+      "tot_big": 0.10526315789473684,
       "base_big": 0.0,
       "cphys_med": 8.758
      },
@@ -9522,6 +9813,7 @@
       "base_total_rot": 0.06525,
       "base_total_t": 0.022199999999999998,
       "det_big": 0.0,
+      "tot_big": 0.16666666666666666,
       "base_big": 0.0,
       "cphys_med": 8.758
      }
@@ -9529,7 +9821,8 @@
     "rules": [
      "L1",
      "L3",
-     "L5"
+     "L5",
+     "W7"
     ],
     "skipped": false
    },
@@ -9565,6 +9858,7 @@
      "base_total_rot": 0.013000000000000001,
      "base_total_t": 0.00825,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.688
     },
@@ -9592,6 +9886,7 @@
       "base_total_rot": 0.1133,
       "base_total_t": 0.3894,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.688
      },
@@ -9618,6 +9913,7 @@
       "base_total_rot": 0.04615,
       "base_total_t": 0.025500000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.688
      }
@@ -9657,6 +9953,7 @@
      "base_total_rot": 0.013000000000000001,
      "base_total_t": 0.00825,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.6845
     },
@@ -9684,6 +9981,7 @@
       "base_total_rot": 0.1133,
       "base_total_t": 0.3894,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.6845
      },
@@ -9710,6 +10008,7 @@
       "base_total_rot": 0.04615,
       "base_total_t": 0.025500000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.6845
      }
@@ -9749,6 +10048,7 @@
      "base_total_rot": 0.013000000000000001,
      "base_total_t": 0.00825,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.409
     },
@@ -9776,6 +10076,7 @@
       "base_total_rot": 0.1133,
       "base_total_t": 0.3894,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.409
      },
@@ -9802,6 +10103,7 @@
       "base_total_rot": 0.04615,
       "base_total_t": 0.025500000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.409
      }
@@ -9841,6 +10143,7 @@
      "base_total_rot": 0.013000000000000001,
      "base_total_t": 0.00825,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 0.8174999999999999
     },
@@ -9868,6 +10171,7 @@
       "base_total_rot": 0.1133,
       "base_total_t": 0.3894,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.8174999999999999
      },
@@ -9894,6 +10198,7 @@
       "base_total_rot": 0.04615,
       "base_total_t": 0.025500000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 0.8174999999999999
      }
@@ -9933,6 +10238,7 @@
      "base_total_rot": 0.013000000000000001,
      "base_total_t": 0.00805,
      "det_big": 0.09375,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 1.616
     },
@@ -9960,6 +10266,7 @@
       "base_total_rot": 0.10815,
       "base_total_t": 0.38865000000000005,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.616
      },
@@ -9986,6 +10293,7 @@
       "base_total_rot": 0.0465,
       "base_total_t": 0.0252,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.616
      }
@@ -10031,6 +10339,7 @@
      "base_total_rot": 0.013000000000000001,
      "base_total_t": 0.00825,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 1.1345
     },
@@ -10058,6 +10367,7 @@
       "base_total_rot": 0.1133,
       "base_total_t": 0.3894,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.1345
      },
@@ -10084,6 +10394,7 @@
       "base_total_rot": 0.04615,
       "base_total_t": 0.025500000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.1345
      }
@@ -10126,6 +10437,7 @@
      "base_total_rot": 0.013000000000000001,
      "base_total_t": 0.00805,
      "det_big": 0.0625,
+     "tot_big": 0.020833333333333332,
      "base_big": 0.0,
      "cphys_med": 2.2645
     },
@@ -10153,6 +10465,7 @@
       "base_total_rot": 0.10995,
       "base_total_t": 0.38570000000000004,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.2645
      },
@@ -10179,6 +10492,7 @@
       "base_total_rot": 0.04655,
       "base_total_t": 0.025500000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.2645
      }
@@ -10223,6 +10537,7 @@
      "base_total_rot": 0.013000000000000001,
      "base_total_t": 0.00825,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 1.05
     },
@@ -10250,6 +10565,7 @@
       "base_total_rot": 0.11245,
       "base_total_t": 0.39180000000000004,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.05
      },
@@ -10276,6 +10592,7 @@
       "base_total_rot": 0.04615,
       "base_total_t": 0.025500000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.05
      }
@@ -10318,6 +10635,7 @@
      "base_total_rot": 0.0129,
      "base_total_t": 0.0084,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 2.6715
     },
@@ -10345,6 +10663,7 @@
       "base_total_rot": 0.10850000000000001,
       "base_total_t": 0.38645,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.6715
      },
@@ -10371,6 +10690,7 @@
       "base_total_rot": 0.04655,
       "base_total_t": 0.0252,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.6715
      }
@@ -10414,6 +10734,7 @@
      "base_total_rot": 0.01285,
      "base_total_t": 0.0075,
      "det_big": 0.32142857142857145,
+     "tot_big": 0.32142857142857145,
      "base_big": 0.0,
      "cphys_med": 2.7664999999999997
     },
@@ -10441,6 +10762,7 @@
       "base_total_rot": 0.1021,
       "base_total_t": 0.3768,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.7664999999999997
      },
@@ -10467,6 +10789,7 @@
       "base_total_rot": 0.04655,
       "base_total_t": 0.0245,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.7664999999999997
      }
@@ -10513,6 +10836,7 @@
      "base_total_rot": 0.0133,
      "base_total_t": 0.008,
      "det_big": 0.0,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 2.684
     },
@@ -10540,6 +10864,7 @@
       "base_total_rot": 0.1018,
       "base_total_t": 0.3768,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.684
      },
@@ -10566,6 +10891,7 @@
       "base_total_rot": 0.0466,
       "base_total_t": 0.0238,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.684
      }
@@ -10610,6 +10936,7 @@
      "base_total_rot": 0.0151,
      "base_total_t": 0.0074,
      "det_big": 0.030303030303030304,
+     "tot_big": 0.030303030303030304,
      "base_big": 0.0,
      "cphys_med": 5.1825
     },
@@ -10637,6 +10964,7 @@
       "base_total_rot": 0.09815,
       "base_total_t": 0.3127,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 5.1825
      },
@@ -10663,6 +10991,7 @@
       "base_total_rot": 0.042749999999999996,
       "base_total_t": 0.0181,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 5.1825
      }
@@ -10706,6 +11035,7 @@
      "base_total_rot": 0.0131,
      "base_total_t": 0.0081,
      "det_big": 0.09473684210526316,
+     "tot_big": 0.0,
      "base_big": 0.0,
      "cphys_med": 1.616
     },
@@ -10733,6 +11063,7 @@
       "base_total_rot": 0.10850000000000001,
       "base_total_t": 0.38865000000000005,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.616
      },
@@ -10759,6 +11090,7 @@
       "base_total_rot": 0.04655,
       "base_total_t": 0.025500000000000002,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 1.616
      }
@@ -10804,6 +11136,7 @@
      "base_total_rot": 0.013000000000000001,
      "base_total_t": 0.00805,
      "det_big": 0.011111111111111112,
+     "tot_big": 0.011111111111111112,
      "base_big": 0.0,
      "cphys_med": 2.6715
     },
@@ -10831,6 +11164,7 @@
       "base_total_rot": 0.1078,
       "base_total_t": 0.3894,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.6715
      },
@@ -10857,6 +11191,7 @@
       "base_total_rot": 0.0466,
       "base_total_t": 0.0252,
       "det_big": 0.0,
+      "tot_big": 0.0,
       "base_big": 0.0,
       "cphys_med": 2.6715
      }
@@ -11570,6 +11905,12 @@
   [
    48,
    45,
+   "cyl+0.8@45",
+   "W7"
+  ],
+  [
+   48,
+   45,
    "cyl-0.2@0",
    "L2"
   ],
@@ -11752,6 +12093,12 @@
    45,
    "cyl-0.8@0",
    "W1"
+  ],
+  [
+   48,
+   45,
+   "cyl-0.8@0",
+   "W7"
   ],
   [
    48,
@@ -12440,6 +12787,12 @@
   [
    96,
    45,
+   "cyl+0.8@45",
+   "W7"
+  ],
+  [
+   96,
+   45,
    "cyl-0.2@0",
    "L2"
   ],
@@ -12596,6 +12949,12 @@
   [
    96,
    45,
+   "cyl-0.8@0",
+   "W7"
+  ],
+  [
+   96,
+   45,
    "cyl-0.8@45",
    "L1"
   ],
@@ -12610,6 +12969,12 @@
    45,
    "cyl-0.8@45",
    "L5"
+  ],
+  [
+   96,
+   45,
+   "cyl-0.8@45",
+   "W7"
   ],
   [
    96,
@@ -13360,6 +13725,18 @@
   [
    48,
    45,
+   "cyl+0.8@45",
+   "L1"
+  ],
+  [
+   48,
+   45,
+   "cyl+0.8@45",
+   "L3"
+  ],
+  [
+   48,
+   45,
    "cyl-0.2@0",
    "L2"
   ],
@@ -13542,6 +13919,24 @@
    45,
    "cyl-0.8@0",
    "W1"
+  ],
+  [
+   48,
+   45,
+   "cyl-0.8@0",
+   "W7"
+  ],
+  [
+   48,
+   45,
+   "cyl-0.8@45",
+   "L1"
+  ],
+  [
+   48,
+   45,
+   "cyl-0.8@45",
+   "L3"
   ],
   [
    48,
@@ -14128,6 +14523,30 @@
   [
    96,
    45,
+   "cyl+0.8@45",
+   "L1"
+  ],
+  [
+   96,
+   45,
+   "cyl+0.8@45",
+   "L3"
+  ],
+  [
+   96,
+   45,
+   "cyl+0.8@45",
+   "L5"
+  ],
+  [
+   96,
+   45,
+   "cyl+0.8@45",
+   "W7"
+  ],
+  [
+   96,
+   45,
    "cyl-0.2@0",
    "L2"
   ],
@@ -14280,6 +14699,24 @@
    45,
    "cyl-0.8@0",
    "W1"
+  ],
+  [
+   96,
+   45,
+   "cyl-0.8@0",
+   "W7"
+  ],
+  [
+   96,
+   45,
+   "cyl-0.8@45",
+   "L1"
+  ],
+  [
+   96,
+   45,
+   "cyl-0.8@45",
+   "L3"
   ],
   [
    96,
@@ -14371,5 +14808,6 @@
    "wave0.02/1@0",
    "W2"
   ]
- ]
+ ],
+ "replication_unmeasured": []
 }
