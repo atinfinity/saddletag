@@ -1827,11 +1827,9 @@ def _refine(gray, d):
     if DENSE_FROM > 0 and mpx < SKIP_SADDLE_MPX:
         Hd = _dense(gray, d, H, mpx)
         if Hd is not None:
-            proj = cv2.perspectiveTransform(obj, Hd)
-            if np.linalg.norm(proj - cv2.perspectiveTransform(obj, H), axis=2).max() < 1.5 * mpx:
-                d.saddles = proj.reshape(-1, 2)
-                d.H = Hd
-                return
+            d.saddles = cv2.perspectiveTransform(obj, Hd).reshape(-1, 2)
+            d.H = Hd
+            return
     H, pts, keep = _saddle_fit(gray, obj, H)
     if pts is None or keep.sum() < 6:        # fall back to the coarse quad
         d.saddles = cv2.perspectiveTransform(obj, d.H).reshape(-1, 2)
@@ -1847,11 +1845,10 @@ def _refine(gray, d):
                 keep = np.ones(len(obj), bool)
         Hd = _dense(gray, d, H, mpx)
         if Hd is not None:
-            proj = cv2.perspectiveTransform(obj, Hd)
-            if np.linalg.norm(proj - cv2.perspectiveTransform(obj, H), axis=2).max() < mpx:
-                d.saddles = proj.reshape(-1, 2)      # all saddles, consistent with the dense fit
-                d.H = Hd
-                return
+            # However far it moved: under a strong blur the saddles are what is off, by up to several modules (#178)
+            d.saddles = cv2.perspectiveTransform(obj, Hd).reshape(-1, 2)     # all saddles, consistent with the dense fit
+            d.H = Hd
+            return
     d.saddles = pts[keep].reshape(-1, 2).astype(np.float64)
     d.obj_modules = d.obj_modules[keep]
     d.H = H
