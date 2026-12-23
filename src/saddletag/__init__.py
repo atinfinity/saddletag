@@ -1438,6 +1438,24 @@ def _line_blur(img, length, theta, presmooth=0.5):
 MODEL_MIN_STD = 0.5     # a blur model flatter than this (std over the mask) scores 0
 
 
+def _area_resize(img, size):
+    """Shrink an 8-bit image to `size` = (w, h) by the area mean, like cv2.resize(INTER_AREA) (a pixel may
+    differ by 1 level from rounding). With a fractional factor cv2.resize takes a slow path; here the cell
+    sums come from the integral image, read between its grid points by linear interpolation (exact, since
+    a pixel is constant over its area). The int32 sums hold for images up to 8.4 Mpx."""
+    (w, h), (ow, oh) = img.shape[::-1], size
+    if ow > w or oh > h or (w % ow == 0 and h % oh == 0):   # not a shrink, or a whole-number factor (fast in cv2)
+        return cv2.resize(img, size, interpolation=cv2.INTER_AREA)
+    s = cv2.integral(img, sdepth=cv2.CV_32S)
+    y, x = np.arange(oh + 1) * (h / oh), np.arange(ow + 1) * (w / ow)
+    y0, x0 = np.minimum(y.astype(np.intp), h - 1), np.minimum(x.astype(np.intp), w - 1)
+    ty, tx = (y - y0)[:, None], x - x0
+    r = s[y0] * (1 - ty) + s[y0 + 1] * ty
+    r = r[:, x0] * (1 - tx) + r[:, x0 + 1] * tx
+    r = r[1:] - r[:-1]
+    return np.rint((r[:, 1:] - r[:, :-1]) * (ow * oh / (w * h))).astype(np.uint8)
+
+
 class _Model:
     """Rendering of the decoded tag under homography H, cropped to the tag's bounding box and
     optionally decimated by `scale`. The image is modelled as
@@ -1463,7 +1481,7 @@ class _Model:
         if scale < 0.8:
             size = (max(12, int(round(w * scale))), max(12, int(round(h * scale))))
             sx, sy = size[0] / w, size[1] / h
-            real = cv2.resize(real, size, interpolation=cv2.INTER_AREA)
+            real = _area_resize(real, size)
             G = np.array([[sx, 0, 0.5 * sx - 0.5], [0, sy, 0.5 * sy - 0.5], [0, 0, 1]]) @ G
             self.scale = float(np.sqrt(sx * sy))
         self.G, self.H = G, H                                        # G: image px -> model px
