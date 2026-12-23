@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.4.0](https://github.com/atinfinity/saddletag/compare/v0.3.0...v0.4.0) (2026-12-23)
+
+
+### Features
+
+* Tracker が見失ったとき、予測した四隅の位置をそのまま読む ([#177](https://github.com/atinfinity/saddletag/issues/177)) ([2647dcd](https://github.com/atinfinity/saddletag/commit/2647dcd9ea2ab7642a925914f2f26e2349f879ed))
+* Tracker が見失ったとき、切り出しの中だけ遮蔽に強い読み直しを既定で行う ([#174](https://github.com/atinfinity/saddletag/issues/174)) ([de093ea](https://github.com/atinfinity/saddletag/commit/de093ea87aeb299973a662c4771f7f0a12ab2737))
+
+
+### Bug Fixes
+
+* 強いブレで、正しい合わせ込みを捨てて四隅がずれるのを直す ([#179](https://github.com/atinfinity/saddletag/issues/179)) ([b2f0e7a](https://github.com/atinfinity/saddletag/commit/b2f0e7a14e4b1503ab82a273c5ac237519d73602))
+* 曲がった紙で、Tracker.pose() の投票が正しい姿勢を戻してしまうのを減らす ([#194](https://github.com/atinfinity/saddletag/issues/194)) ([6f0c333](https://github.com/atinfinity/saddletag/commit/6f0c333956bd6ff2bcb9a3f67aaa0eadfc2ac0f3))
+* 曲がった紙で、姿勢の 2 つの候補を取り違えて大きく外れるのを減らす ([#192](https://github.com/atinfinity/saddletag/issues/192)) ([97524b2](https://github.com/atinfinity/saddletag/commit/97524b2bea7ffdd19a26a0084eb12eca31e06191))
+
+
+### Performance Improvements
+
+* 精密化の前の縮小を積分画像の面積平均にして速くする ([#172](https://github.com/atinfinity/saddletag/issues/172)) ([35eeb96](https://github.com/atinfinity/saddletag/commit/35eeb961d97d65c3566f57c835d85017db999eb1))
+
 ## [0.3.0](https://github.com/atinfinity/saddletag/compare/v0.2.0...v0.3.0) (2026-12-22)
 
 
