@@ -497,6 +497,8 @@ def cmd_figure(a):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    matplotlib.rcParams["font.sans-serif"] = ["Hiragino Sans", "Hiragino Maru Gothic Pro", "Arial Unicode MS", "Noto Sans CJK JP",
+                                              "IPAexGothic", "Yu Gothic", "DejaVu Sans"]
     rows = load(a.cur)
     off = list(rows[0]["april_off"])
     out = Path(a.out)

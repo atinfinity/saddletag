@@ -225,3 +225,16 @@ def test_run_task_reproducible_and_resumable():
     assert eu.run_task(dict(a, chunk=1, n=1))["imgs"][0] == r1["imgs"][1]           # the numbering continues across chunks
     f = eu.run_task(dict(a, size=0, tilt=0, n=1))
     assert f["imgs"][0]["none"]["SaddleTag"] == 0
+
+
+def test_pick_examples_rule():
+    good, bad = [1, 0, 0, 0.2], [0, 0, 0, None]
+    def img(none, proc_v):
+        return {p: {m: (none if p == "none" else proc_v) for m in eu.METHODS} for p in eu.PROC_NAMES}
+    rows = [_row(s, [img(good, good) for _ in range(10)]) for s in (16, 24, 48)]
+    ex = eu.pick_examples(rows)
+    assert [c["size"] for c in ex["success"]] == [16, 24, 48] and ex["failure"] == [] and not ex["reference"]   # no failure at all
+    # a failure only in a reference condition is shown as a reference; 5 failures -> the 3 with the smallest image numbers
+    rows = [_row(24, [img(good, good) if i not in (2, 4, 5, 7, 9) else {**img(good, good), "x4 cubic": {m: bad for m in eu.METHODS}} for i in range(10)])]
+    ex = eu.pick_examples(rows)
+    assert ex["reference"] and [(c["proc"], c["i"]) for c in ex["failure"]] == [("x4 cubic", 2), ("x4 cubic", 4), ("x4 cubic", 5)]
