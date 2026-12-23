@@ -109,7 +109,7 @@ flowchart TD
 |---|---|
 | 復号 | `id`、`hamming`、`H`（四角形から）、`obj_modules` |
 | サドル点の読み | `saddles`、`H`、`obj_modules`（外れ値を除く） |
-| 合わせ込み | `score`、`blur`、`iso`、`fit`（合わせ込みの結果を使わなかったときも残ることがある）、（使ったとき）`saddles`、`H` |
+| 合わせ込み | `score`、`blur`、`iso`、`fit`（合わせ込みの結果を使わなかったときは `None`）、（使ったとき）`saddles`、`H` |
 | 最後 | `corners`（`H` で黒枠の外側の四隅を写す） |
 
 ## 主要な定数
