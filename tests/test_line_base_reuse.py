@@ -96,9 +96,9 @@ def test_failed_second_round_falls_back_to_fine_first_round(monkeypatch):
     calls = {"n": 0, "fine": 0}
     real_align, real_fine = st._Model.align, st._dense_fine_first
 
-    def align(self, s):
+    def align(self, s, dof=8):
         calls["n"] += 1
-        return None if calls["n"] == 2 else real_align(self, s)
+        return None if calls["n"] == 2 else real_align(self, s, dof)
 
     def fine(*a):
         calls["fine"] += 1

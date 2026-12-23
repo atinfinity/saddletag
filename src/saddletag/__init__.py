@@ -1366,6 +1366,9 @@ def _measure(img, H, obj):
 
 
 GATE_MPX = 6.0          # the blur gate / pattern check works on a copy with about this many px per module
+AFFINE_FIT_BELOW = 0.94  # a dense fit below this (or none) is tried again with an affine model (0 = never)
+AFFINE_MAX_SIDE = 40.0   # ... and the tag is at most this many px wide (S^2 / (8 f) < 0.5 px for f >= 400 px)
+AFFINE_MAX_ERR = 0.5     # ... and the start pose is within this many px of its own affine approximation
 DENSE_MIN_FIT = 0.85     # the dense result is used only if the fitted model correlates at least this well
 MOTION_BELOW = 0.995      # ... and the isotropic model correlates worse than this
 BLUR_WIDE = 0.5         # blur std (modules) from which the fitted model must correlate at least BLUR_MIN_FIT to count
@@ -1611,8 +1614,9 @@ class _Model:
     def rescaled(self, other_scale):
         return other_scale / self.scale
 
-    def align(self, sigma):
-        """Align the blurred model to the image (photometrically normalised). Returns the refined H."""
+    def align(self, sigma, dof=8):
+        """Align the blurred model to the image (photometrically normalised). Returns the refined H.
+        dof=6 moves only the affine part (the ECC aligner always takes all 8)."""
         tm = self._model(sigma)
         if ALIGNER == "ecc":
             W = np.eye(3, dtype=np.float32)
@@ -1622,7 +1626,7 @@ class _Model:
                 return None
             W = W.astype(np.float64)
         else:
-            W = _ic_align(tm, self.real, self.mask)
+            W = _ic_align(tm, self.real, self.mask, dof=dof)
             if W is None:
                 return None
         return np.linalg.inv(self.G) @ W @ self.G @ self.H
@@ -1638,11 +1642,12 @@ def _inv3(m):
                      [d * h - e * g, b * g - a * h, a * e - b * d]]) / det
 
 
-def _ic_align(tmpl, real, mask, iters=10):
+def _ic_align(tmpl, real, mask, iters=10, dof=8):
     """Inverse-compositional Gauss-Newton alignment of `real` to `tmpl` with a homography.
     The Jacobian and Hessian depend only on the template, so they are built once; every iteration
     is one warp of the crop plus a few dot products. Brightness and contrast are normalised inside
-    the mask at each iteration. Returns P with real(P x) ~ tmpl(x), or None."""
+    the mask at each iteration. dof=6 leaves the two projective terms at zero (an affine fit).
+    Returns P with real(P x) ~ tmpl(x), or None."""
     h, w = tmpl.shape
     idx = np.flatnonzero(mask.ravel())
     n = len(idx)
@@ -1656,8 +1661,9 @@ def _ic_align(tmpl, real, mask, iters=10):
     q = -(gx * x + gy * y)
     J = np.empty((8, n), np.float32)
     J[0], J[1], J[2], J[3], J[4], J[5], J[6], J[7] = gx * x, gx * y, gx, gy * x, gy * y, gy, q * x, q * y
+    J = J[:dof]
     try:
-        Hinv = np.linalg.inv((J @ J.T).astype(np.float64) + 1e-9 * np.eye(8))
+        Hinv = np.linalg.inv((J @ J.T).astype(np.float64) + 1e-9 * np.eye(dof))
     except np.linalg.LinAlgError:
         return None
     t0 = tmpl.ravel()[idx]
@@ -1677,7 +1683,8 @@ def _ic_align(tmpl, real, mask, iters=10):
         g = tstd / sd
         # J @ (g * (iw - m) + tmean - t0), without forming the residual
         r = (g * (J @ iw) + (tmean - g * m) * Jsum - Jt0).astype(np.float64)
-        dp = Hinv @ r
+        dp = np.zeros(8)
+        dp[:dof] = Hinv @ r
         dWi = _inv3(np.array([[1 + dp[0], dp[1], dp[2]], [dp[3], 1 + dp[4], dp[5]], [dp[6], dp[7], 1.0]]))
         if dWi is None:
             return None
@@ -1690,7 +1697,7 @@ def _ic_align(tmpl, real, mask, iters=10):
     return P
 
 
-def _dense_fine_first(gray, tag_id, H, mpx, sd, sigma, L, theta):
+def _dense_fine_first(gray, tag_id, H, mpx, sd, sigma, L, theta, dof=8):
     """Round 0 at the full crop size (what the coarse-first shortcut skipped). Used when round 1 fails after a
     round 0 on the coarse gate model, so that the result is never less precise than without the shortcut.
     Returns the refined H, or the original H if this fails too."""
@@ -1698,11 +1705,11 @@ def _dense_fine_first(gray, tag_id, H, mpx, sd, sigma, L, theta):
     if not m.ok:
         return H
     m.L, m.theta = L * m.scale, theta
-    H2 = m.align(sigma * m.scale)
+    H2 = m.align(sigma * m.scale, dof)
     return H if H2 is None else H2
 
 
-def _dense(gray, d, H, mpx):
+def _dense_fit(gray, d, H, mpx, dof=8):
     """Pattern check, blur gate and - only for blurred or tiny tags - dense refinement.
     Saddle points drift under heavy blur because neighbouring modules bleed into the window; once
     the id is known the whole pattern is known, so fit it directly. Returns the refined H or None."""
@@ -1739,7 +1746,7 @@ def _dense(gray, d, H, mpx):
             m = _Model(gray, d.id, H1, mpx, sd)
         if not m.ok:
             if it > 0 and coarse_first:
-                H1 = _dense_fine_first(gray, d.id, H, mpx, sd, sigma0, L, theta)
+                H1 = _dense_fine_first(gray, d.id, H, mpx, sd, sigma0, L, theta, dof)
             break
         m.L, m.theta = L * m.scale, theta
         s = sigma * m.scale
@@ -1751,10 +1758,10 @@ def _dense(gray, d, H, mpx):
             # the correlation: such a fit may lift the score only if it is very good
             if fit >= BLUR_MIN_FIT[min(d.hamming, 1)] or sigma * sigma + L * L / 12.0 < (BLUR_WIDE * mpx) ** 2:
                 d.score = max(d.score, fit)
-        H2 = m.align(s)
+        H2 = m.align(s, dof)
         if H2 is None:
             if it > 0 and coarse_first:
-                H1 = _dense_fine_first(gray, d.id, H, mpx, sd, sigma0, L, theta)
+                H1 = _dense_fine_first(gray, d.id, H, mpx, sd, sigma0, L, theta, dof)
             break
         H1 = H2
     if H1 is H or fit < DENSE_MIN_FIT:      # e.g. a shadow edge or an occluder: the model does not explain
@@ -1762,6 +1769,48 @@ def _dense(gray, d, H, mpx):
     d.blur = (sigma, L, theta)
     d.fit = fit
     return H1
+
+
+def _flatten(H, obj):
+    """The affine map closest (least squares over the pattern's points `obj`) to H, and the largest distance
+    in px by which H moves a point of the pattern away from it."""
+    X = np.c_[obj.reshape(-1, 2), np.ones(len(obj))].astype(np.float64)
+    q = X @ H.T
+    q = q[:, :2] / q[:, 2:]
+    A = np.linalg.lstsq(X, q, rcond=None)[0].T
+    return np.vstack([A, [0.0, 0.0, 1.0]]), float(np.abs(X @ A.T - q).max())
+
+
+def _dense(gray, d, H, mpx):
+    """_dense_fit, then - for a poor fit of a small tag - once more with an affine model (6 instead of 8 degrees
+    of freedom). Under a heavy compression the 8 parameters adapt to the distorted pattern and the corners
+    go off by pixels (#182); the two projective terms are what the image cannot pin down. The affine result
+    replaces the first one only if it is a valid dense fit itself, and then the detection checks that follow
+    (d.score, d.fit) see the better of the two, so that nothing that was detected before is lost."""
+    H1 = _dense_fit(gray, d, H, mpx)
+    if (AFFINE_FIT_BELOW <= 0 or ALIGNER != "ic" or d.iso is None
+            or (H1 is not None and d.fit >= AFFINE_FIT_BELOW)):
+        return H1
+    # The best affine approximation of a homography is off by about tan(tilt) * S^2 / (8 f) px over a tag of side
+    # S px (the 1/z term across the tag), f the focal length in px. For tilt <= 45 deg, f >= 400 px (a field of
+    # view up to 90 deg on a frame 800 px wide or more) and S <= AFFINE_MAX_SIDE this is under AFFINE_MAX_ERR,
+    # whatever the pose - which is not known well here: the start may be projectively off.
+    side = float(np.sqrt(abs(cv2.contourArea(cv2.perspectiveTransform(_SRC_SQ.reshape(-1, 1, 2).astype(np.float64), H)
+                                           .astype(np.float32)))))
+    if side > AFFINE_MAX_SIDE:
+        return H1
+    Hf, off = _flatten(H, d.obj_modules)
+    if off > AFFINE_MAX_ERR:             # the start itself is visibly projective: do not flatten it
+        return H1
+    keep = (d.blur, d.fit, d.score, d.iso)
+    H2 = _dense_fit(gray, d, Hf, mpx, 6)
+    if H2 is None:
+        d.blur, d.fit, d.score, d.iso = keep
+        return H1
+    d.score = max(d.score, keep[2])
+    if H1 is not None and keep[1] > d.fit:
+        d.fit, d.blur = keep[1], keep[0]
+    return H2
 
 
 def _homography(obj, pts):
