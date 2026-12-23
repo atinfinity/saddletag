@@ -71,6 +71,32 @@ def test_tracker_keeps_the_id_through_a_finger(sid, seed, occ, kw):
     assert ids[4:] == [[]] * 8        # turned off: the tag is lost for as long as the finger is there
 
 
+@pytest.mark.parametrize("occ", [DARK, BRIGHT])
+def test_tracker_keeps_the_id_across_periodic_full_frames(occ):
+    frames = _video(4, 1, occ, n=14)
+    trk = st.Tracker(redetect_every=5)
+    assert [[d.id for d in trk.update(f)] for f in frames] == [[4]] * 14
+    assert trk.full_frames == 3       # the first frame, n=5 and n=10
+    plain = st.Tracker(redetect_every=5, occluded=False)
+    assert [[d.id for d in plain.update(f)] for f in frames] == [[4]] * 4 + [[]] * 10
+
+
+@pytest.mark.parametrize("first", [0, 1])      # the covered tag is before / after the lost one in `tracks`
+def test_tracker_keeps_a_covered_tag_when_another_tag_is_lost(first):
+    a, b = _video(4, 1, DARK, n=6), _video(17, 2, None, n=6)
+    empty = np.full((H, W), 120, np.uint8)
+    trk = st.Tracker(redetect_every=0)
+    dets = trk.update(np.hstack([a[0], b[0]]))
+    assert sorted(d.id for d in dets) == [4, 17]
+    trk.tracks = sorted(dets, key=lambda d: d.id, reverse=bool(first))
+    for i in range(1, 6):
+        right = b[i] if i < 4 else empty
+        ids = [d.id for d in trk.update(np.hstack([a[i], right]))]
+        assert sorted(ids) == ([4, 17] if i < 4 else [4]), f"frame {i}"
+    assert trk.full_frames == 3       # the first frame, the loss, and the first search for the lost tag (1 frame later)
+    assert trk._lost == {17}
+
+
 def test_tracker_full_frame_detection_never_uses_the_rescue(monkeypatch):
     calls, real, depth = [], st.detect, [0]
 
