@@ -339,12 +339,13 @@ def _align(c, gt):
 
 
 def detect_full(method, img, april_off):
-    """[(id, 四隅 4x2, モジュール座標 (N, 2)（SaddleTag の saddles の元、ほかは四隅の 0/1）, 画素の点 (N, 2))]"""
+    """[(id, 四隅 4x2, モジュール座標 (N, 2)（SaddleTag の saddles の元、ほかは四隅の 0/1）, 画素の点 (N, 2), Detection か None)]
+    SaddleTag の姿勢は Detection.pose() で出す（測ったままの点を使う補正が入るため。saddles に自前の IPPE を掛けると素通りする, #190）。"""
     unit = np.float64([[0, 0], [1, 0], [1, 1], [0, 1]])
     if method == "SaddleTag":
-        return [(int(d.id), np.asarray(d.corners, float), np.asarray(d.obj_modules, float), np.asarray(d.saddles, float))
+        return [(int(d.id), np.asarray(d.corners, float), np.asarray(d.obj_modules, float), np.asarray(d.saddles, float), d)
                 for d in st.detect(img)]
-    return [(i, c, unit, c) for i, c in ec.detect_corners(method, img, april_off)]
+    return [(i, c, unit, c, None) for i, c in ec.detect_corners(method, img, april_off)]
 
 
 def judge_image(method, img, tid, geo, sc, size, april_off, k):
@@ -353,13 +354,13 @@ def judge_image(method, img, tid, geo, sc, size, april_off, k):
     ok = wrong = False
     far = 0
     best = None
-    for did, c, mod, pts in detect_full(method, img, april_off):
+    for did, c, mod, pts, det_obj in detect_full(method, img, april_off):
         dist = float(np.linalg.norm(c.mean(0) - center))
         if dist < 0.3 * S and did == tid:
             ok = True
             e = ec.corner_max_err(c, gt)
             if best is None or e < best[0]:
-                best = (e, c, mod, pts)
+                best = (e, c, mod, pts, det_obj)
         elif dist < 0.5 * S:
             wrong = True
         else:
@@ -367,13 +368,17 @@ def judge_image(method, img, tid, geo, sc, size, april_off, k):
     out = [int(ok), int(wrong), far, None if best is None else round(best[0], 3)] + [None] * 6
     if best is None:
         return out
-    _, c, mod, pts = best
+    _, c, mod, pts, det_obj = best
     if method != "SaddleTag":
         pts = _align(c, gt)
     kk = st.M if method == "SaddleTag" else 1
     obj = np.c_[(mod - kk / 2.0) * (SIZE / kk), np.zeros(len(mod))]
     K = sc["K"]
-    det = solve_pose(obj, pts, K)
+    if det_obj is not None:
+        r, t = det_obj.pose(K, None, SIZE)
+        det = (cv2.Rodrigues(r)[0], np.asarray(t, float).ravel())
+    else:
+        det = solve_pose(obj, pts, K)
     ora = solve_pose(obj, project(sc, geo["prof"], geo["phi"], mod, kk), K)
     for j, (a, b) in enumerate(((det, geo["truth"]), (det, ora), (ora, geo["truth"]))):
         d = pose_diff(a, b)
@@ -778,8 +783,8 @@ def render_example(size, tilt, cond, i, seed):
             geo1 = geo
             if cand:
                 d = cand[0]
-                obj = np.c_[(np.asarray(d.obj_modules, float) - k / 2.0) * (SIZE / k), np.zeros(len(d.obj_modules))]
-                det_pose = solve_pose(obj, np.asarray(d.saddles, float), sc["K"])
+                r, tv = d.pose(sc["K"], None, SIZE)
+                det_pose = (cv2.Rodrigues(r)[0], np.asarray(tv, float).ravel())
     t = tiles[1]
     err = None if t[2] is None else ec.corner_max_err(t[2], t[1])
     rot = None if det_pose is None else pose_diff(det_pose, geo1["truth"])[0]
