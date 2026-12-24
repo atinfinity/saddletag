@@ -924,7 +924,7 @@ def auto_work_size(h, w):
     return max(float(WORK_MIN), L / math.ceil(L / WORK_MAX))
 
 
-def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None, strong_blur=False, backlight=False, _quads=None):
+def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None, strong_blur=False, backlight=False, _quads=None, far_tags=False):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
 
     small_tags controls the second look at small quad-like blobs that did not decode in the
@@ -977,8 +977,17 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     into pieces and so has no outline of its own (the crop fits the blob's bounding rectangle).
     Default None (automatic): only a frame in which nothing at all was found gets the fine-texture look, for
     at most TILT_AUTO_MAX places whose long side is at most TILT_AUTO_LONG work px; a frame with a detection
-    is unchanged; a read with 2 corrected bits needs SMALL_MIN_SCORE2 as in the small-tag look. False: never (the result before this automatic look); True: the full look above. Cost: a
+    is unchanged (unless far_tags=True, below); a read with 2 corrected bits needs SMALL_MIN_SCORE2 as in the small-tag look. False: never (the result before this automatic look); True: the full look above. Cost: a
     frame without any tag takes longer (see docs/user/limitations.md).
+
+    far_tags=True (#195): a frame in which a tag was found also gets the automatic fine-texture look above, so a small
+    tag far away is not dropped just because a big one is in view. The places where a tag was already read (its four
+    corners, scaled FAR_ERASE times about its centre) are taken out of the texture map first, so that a small tag
+    next to a big one does not merge into the big one's blob. It acts only with tilted=None and small_tags other than
+    "off" (tilted=False never looks at texture, tilted=True already does it in every frame), and not in the nested
+    calls of `lens=` and `Tracker` crops. Cost: a frame with a tag takes about 18 to 31 % longer on
+    synthetic 720p / 1080p frames (one tag; measured in #195). Default False: results and speed are those of the
+    plain call, which looks at the texture only when nothing else was found.
 
     backlight=True: a bright window or lamp behind a dim tag (a paper tag against a window) lifts the local mean of
     the binarisation above the whole tag, so paper and frame merge into one blob and no quad comes out. A frame in
@@ -1187,8 +1196,10 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     if tilted and _quads is None:       # (the second look at the unlit threshold has the same texture)
         out += _second_pass(gray, _tilt_texture(small_img), out, fx, fy, f, TILT_TEX_MAX, kc, grow=1.1, up=TILT_TEX_UP,
                              rect=True)
-    elif tilted is None and not out and _k is None and small_tags != "off":
-        out += _second_pass(gray, _tilt_texture(small_img, TILT_AUTO_LONG), out, fx, fy, f, TILT_AUTO_MAX, kc,
+    elif tilted is None and (far_tags or not out) and _k is None and small_tags != "off":
+        tex = (_tilt_texture(small_img, TILT_AUTO_LONG, out, fx, fy) if far_tags
+               else _tilt_texture(small_img, TILT_AUTO_LONG))
+        out += _second_pass(gray, tex, out, fx, fy, f, TILT_AUTO_MAX, kc,
                              grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2)
     if strong_blur and refine and not out and _quads is None and _k is None: out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy)
     if backlight and _quads is None and _k is None and _has_glare(small_img):
@@ -1309,15 +1320,22 @@ TILT_TEX_UP = 1.75     # ... and are re-read with this much up-sampling (#146)
 TILT_TEX_DIM = (6, 140)  # ... and whose bounding box short side is at least / long side at most this (work px)
 TILT_AUTO_MAX = 2      # tilted=None: a frame with no detection gets the texture look for at most this many places
 TILT_AUTO_LONG = 80    # ... whose bounding box long side is at most this (work px)
+FAR_ERASE = 1.3        # far_tags=True: a tag that was read is erased from the texture map, corners scaled this much (#195)
 
 
-def _tilt_texture(img, long_max=TILT_TEX_DIM[1]):
+def _tilt_texture(img, long_max=TILT_TEX_DIM[1], found=(), fx=1.0, fy=1.0):
     """Where is fine texture dense? (strength, bounding box) of blobs of |img - blur(img)|, found on a
-    half-size map, in work-image px. Needs no outline, so it also works when the tag's black frame is broken."""
+    half-size map, in work-image px. Needs no outline, so it also works when the tag's black frame is broken.
+    `found` (detections, original pixels; fx, fy = original px per work px) are erased from the map first
+    (their corners scaled FAR_ERASE times about the centre)."""
     if min(img.shape[:2]) < 4:
         return []
     d = cv2.absdiff(img, cv2.blur(img, (5, 5)))
     q = cv2.blur(cv2.resize(d, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA), (3, 3))
+    for t in found or ():
+        c = t.corners.mean(0)
+        p = (c + (t.corners - c) * FAR_ERASE + 0.5) / (2.0 * fx, 2.0 * fy) - 0.5
+        cv2.fillConvexPoly(q, np.rint(p).astype(np.int32), 0)
     m = cv2.threshold(q, TILT_TEX_T, 255, cv2.THRESH_BINARY)[1]
     n, lab, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
     s = stats[1:]
@@ -2050,6 +2068,11 @@ class Tracker:
     second look in the crop (see `detect`). With `backlight=True`, `detect(..., backlight=True)` is used for the
     full-frame detections only (see `detect`).
 
+    With `far_tags` (default `None`, same as `True`; `False` turns it off, #195), the full-frame detections use
+    `detect(..., far_tags=True)`: a small tag far away is found in a frame in which a big tag is also read, not
+    only in a frame with no tag. The crops never use it. It costs about +1 to 3 % on the mean time of a frame
+    (measured with one tag, 720p, default `redetect_every`): only full-frame detections get slower.
+
     A tracked tag that is not found in its region is looked for once more in the same crop with
     `detect(..., occluded=True)` before falling back to a full-frame detection. This is the default
     (`occluded=None`, same as `True`); `occluded=False` turns it off
@@ -2072,7 +2095,8 @@ class Tracker:
     video, not always: it can replace a correct first solution with a wrong one."""
 
     def __init__(self, work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=None,
-                 K=None, dist=None, size=None, strong_blur=False, backlight=False, predicted=None):
+                 K=None, dist=None, size=None, strong_blur=False, backlight=False, predicted=None, far_tags=None):
+        self.far_tags = far_tags is None or bool(far_tags)     # small far tags next to a read tag (#195); False: never
         self.predicted = predicted is None or bool(predicted)  # last look at the predicted outline (#176); False: never
         self._step = {}                       # id -> how far each corner moved in the last frame
         self.occluded = occluded is None or bool(occluded)     # second look in the crop (#171); False: never
@@ -2128,7 +2152,7 @@ class Tracker:
         if full:
             self.full_frames += 1
             out = detect(gray, self.work_size, small_tags=self.small_tags, strong_blur=self.strong_blur,
-                         backlight=self.backlight)
+                         backlight=self.backlight, far_tags=self.far_tags)
             if self.occluded or self.predicted:     # a tracked tag the full frame misses may still be found in its crop (#171, #176)
                 seen = {d.id for d in out}
                 for i, p in enumerate(self.tracks):
