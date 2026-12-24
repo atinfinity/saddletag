@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/atinfinity/saddletag/compare/v0.4.0...v0.5.0) (2026-12-24)
+
+
+### Features
+
+* 近いタグと一緒に写った、遠くの小さいタグを拾う（detect の far_tags、Tracker は既定） ([#197](https://github.com/atinfinity/saddletag/issues/197)) ([bdb9eab](https://github.com/atinfinity/saddletag/commit/bdb9eab39c4726871bcb121d6d78e52ffd9933f6))
+* 雑然とした背景の遠い小さいタグを、小さい輪郭の見直しで拾う（far_tags、Tracker は既定） ([#200](https://github.com/atinfinity/saddletag/issues/200)) ([b9502ab](https://github.com/atinfinity/saddletag/commit/b9502abe30983fa38b534f658dc8b0033e506983))
+
 ## [0.4.0](https://github.com/atinfinity/saddletag/compare/v0.3.0...v0.4.0) (2026-12-23)
 
 
