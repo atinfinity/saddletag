@@ -84,9 +84,9 @@ def test_default_and_off_are_the_same_as_tilted_false_when_a_tag_is_found(far, a
 
 
 def test_a_small_tag_next_to_the_big_one_needs_the_erasing(adjacent, monkeypatch):
-    assert _ids(st.detect(adjacent, far_tags=True)) == [BIG, SMALL]
+    assert _ids(st.detect(adjacent, far_tags=True, _fine=False)) == [BIG, SMALL]
     monkeypatch.setattr(st, "FAR_ERASE", 0.0)       # nothing erased: the two blobs of texture are one
-    assert _ids(st.detect(adjacent, far_tags=True)) == [BIG]
+    assert _ids(st.detect(adjacent, far_tags=True, _fine=False)) == [BIG]
 
 
 def test_every_found_tag_is_erased_at_its_place_on_the_half_size_map(monkeypatch):

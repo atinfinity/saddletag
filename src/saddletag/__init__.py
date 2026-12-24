@@ -924,7 +924,7 @@ def auto_work_size(h, w):
     return max(float(WORK_MIN), L / math.ceil(L / WORK_MAX))
 
 
-def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None, strong_blur=False, backlight=False, _quads=None, far_tags=False):
+def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None, strong_blur=False, backlight=False, _quads=None, far_tags=False, _fine=True):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
 
     small_tags controls the second look at small quad-like blobs that did not decode in the
@@ -995,6 +995,20 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     in a frame with a detection or without, after every other look (whose reads stay as they are), when tilted=None,
     small_tags is not "off", the call is not nested and the work image is less than twice the frame's size. A read with 2
     corrected bits needs SMALL_MIN_SCORE2.
+    far_tags=True finally looks for small quadrilaterals in the full-resolution image (#201), when the work image is a
+    reduced copy (the frame's long side is more than 1x and at most 2x the work size: the default of 720p and 1080p
+    frames; a frame of more than 2x gets no such look, the cost grows with the pixel count). The 3x3 mean of the frame is
+    thresholded with a small window (FAR_FINE_WIN, offset FAR_FINE_C), and the outer outline of each dark blob of
+    FAR_FINE_PTS points whose polygon (tolerance FAR_FINE_EPS of its length) has four corners and is convex gets a score
+    from a 12 x 12 module sampling: the quiet zone brighter than the black frame by at least FAR_FINE_MIN[0] grey levels,
+    a pattern inside with a standard deviation of at least FAR_FINE_MIN[1], and at least FAR_FINE_MIN[2] of the quiet zone
+    brighter than the frame. The best FAR_FINE_MAX places (outside every tag read so far) get a look up-sampled 2x, like the
+    look at small outlines. It is added last, after every other look: what was read before stays as it is, in the
+    same order, with the same corners; a read of the same ID within 4 px of one that is already there is dropped. Same
+    conditions as the look at small outlines (tilted=None, small_tags not "off", not nested). Cost (1 thread, synthetic
+    frames): a frame with one tag takes about +93 % (720p) and +73 % (1080p) with far_tags=True; on indoor photographs
+    (long side 1280) the added time is a median of 6 ms, at most about 25 ms (the outlines of a frame with a lot of
+    texture). `Tracker` runs it in only one full-frame detection out of 4 while nothing is tracked.
 
     backlight=True: a bright window or lamp behind a dim tag (a paper tag against a window) lifts the local mean of
     the binarisation above the whole tag, so paper and frame merge into one blob and no quad comes out. A frame in
@@ -1216,6 +1230,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         far_small = _far_small(contours, binary, small_img, min_std)
         if far_small:
             out += _second_pass(gray, far_small, out, fx, fy, f, FAR_SMALL_MAX, kc, up=2.0, min2=SMALL_MIN_SCORE2)
+    if far_tags and second and _fine and _k is None and tilted is None and _quads is None and 1.0 + 1e-3 < f <= 2.0 + 1e-3:
+        out += _fine_look(gray, out)
     if lens is not None:
         from .lens import relook
         out = relook(gray, _dedupe(out), lens, work_size=work_size, refine=refine, small_tags=small_tags,
@@ -1335,6 +1351,64 @@ FAR_ERASE = 1.3        # far_tags=True: a tag that was read is erased from the t
 FAR_SMALL_MIN = 20     # far_tags=True: the second look at small outlines also takes outlines of at least this many points (#199)
 FAR_SMALL_MAX = 2      # ... for at most this many places per frame (a quota of its own: SMALL_MAX is not used up)
 FAR_SMALL_CROSS = 6    # ... whose pattern changes black/white at least this many times (SMALL_CROSS counts the 40-point outlines)
+
+
+FAR_FINE_WIN = 7       # far_tags=True: the small quadrilaterals of the full-resolution frame (#201): window of the local threshold
+FAR_FINE_C = 7         # ... its offset (grey levels)
+FAR_FINE_PTS = (36, 200)   # ... outlines of at least / fewer than this many points
+FAR_FINE_EPS = 0.05    # ... the polygon tolerance, times the outline's point count
+FAR_FINE_MIN = (12, 8, 0.8)   # ... a place needs this much quiet-zone / frame difference, inner deviation, bright share
+FAR_FINE_MAX = 4       # ... and at most this many places per frame get a look (a quota of its own)
+
+
+def _fine_score(gray, q):
+    """(g, s, frac) of the quadrilateral q (4 x 2, float32): sampled as 12 x 12 modules, g = quiet zone mean - black frame
+    mean, s = standard deviation of the inner modules, frac = share of the quiet zone brighter than the frame mean."""
+    H = cv2.getPerspectiveTransform(_SRC_SQ, q)
+    p = cv2.warpPerspective(gray, H @ _CAN, (_MQ * 4,) * 2, flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                            borderMode=cv2.BORDER_REPLICATE)
+    m = p.reshape(_MQ, 4, _MQ, 4)[:, 1:3, :, 1:3].astype(np.float32).mean((1, 3))
+    ring = m[1:-1, 1:-1][_RING]
+    quiet = m[_QRING]
+    return float(quiet.mean() - ring.mean()), float(m[2:-2, 2:-2].std()), float((quiet > ring.mean()).mean())
+
+
+def _fine_quads(gray, found):
+    """[((s, g), (x, y, w, h))] of the small quadrilaterals of the full-resolution frame (see FAR_FINE_*), outside the
+    tags in `found`, in the form `_second_pass` takes."""
+    b = cv2.adaptiveThreshold(cv2.blur(gray, (3, 3)), 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV,
+                              FAR_FINE_WIN, FAR_FINE_C)
+    lo, hi = FAR_FINE_PTS
+    done = [(d.corners.mean(0), 0.5 * np.linalg.norm(d.corners[0] - d.corners[2])) for d in found]
+    cands = []
+    for c in cv2.findContours(b, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]:
+        n = len(c)
+        if not lo <= n < hi:
+            continue
+        a = cv2.contourArea(c, True)
+        if a >= 0 or -a <= SMALL_COMPACT * (n / 4.0) ** 2:      # the outer outline of a dark blob, compact
+            continue
+        ap = cv2.approxPolyDP(c, FAR_FINE_EPS * n, True)
+        if len(ap) != 4 or not cv2.isContourConvex(ap):
+            continue
+        q = ap.reshape(4, 2).astype(np.float32)[::-1]
+        m = q.mean(0)
+        if any(np.hypot(m[0] - p[0], m[1] - p[1]) < r for p, r in done):
+            continue
+        g, s, frac = _fine_score(gray, q)
+        if g < FAR_FINE_MIN[0] or s < FAR_FINE_MIN[1] or frac < FAR_FINE_MIN[2]:
+            continue
+        cands.append(((s, g), cv2.boundingRect(q)))
+    return cands
+
+
+def _fine_look(gray, out):
+    """The reads of the small quadrilaterals of the full-resolution frame (#201), without those of an ID that `out`
+    already has within 4 px (so the merging of `_dedupe` never replaces what is there)."""
+    new = _second_pass(gray, _fine_quads(gray, out), out, 1.0, 1.0, 1.0, FAR_FINE_MAX, None, grow=1.6, up=2.0,
+                       min2=SMALL_MIN_SCORE2)
+    return [d for d in new
+            if not any(o.id == d.id and np.linalg.norm(d.corners.mean(0) - o.corners.mean(0)) <= 4 for o in out)]
 
 
 def _tilt_texture(img, long_max=TILT_TEX_DIM[1], found=(), fx=1.0, fy=1.0):
@@ -2095,6 +2169,9 @@ def _read_predicted(crop, quad, side, tag_id):
             and np.sqrt(((d.corners - quad) ** 2).sum(1).mean()) <= _PRED_MAX_DEV * side]
 
 
+_FAR_FINE_IDLE = 4          # Tracker: while nothing is tracked, the look at small quadrilaterals runs in one full-frame detection of this many (#201)
+
+
 class Tracker:
     """Video mode: once a tag is found, only a region around its last position is searched, so the
     per-frame cost no longer depends on the image resolution. A full-frame detection runs when a
@@ -2129,6 +2206,10 @@ class Tracker:
     (`predicted=None`, same as `True`); `predicted=False` turns it off. If the previous frame had wrong corners,
     the read can confirm them.
 
+    The look of `far_tags` at small quadrilaterals of the full-resolution frame (#201) costs about as much as the rest of
+    a full-frame detection, so while nothing is tracked it runs in the first frame and then only in every 4th frame
+    (a tag that appears is found at most 3 frames later); while a tag is tracked, every full-frame detection runs it.
+
     With `K` and `size` (and optionally `dist`) the tracker also remembers, per ID, the two IPPE
     solutions of the last frames, and `pose(d)` returns the one a vote over the last 5 frames
     prefers (#65). The first frame of an ID (and any frame where the same ID is seen twice) gives
@@ -2149,6 +2230,7 @@ class Tracker:
         self.work_size, self.margin, self.redetect_every = work_size, margin, redetect_every
         self.small_tags = small_tags          # used for full-frame detections only
         self.tracks, self.vel, self.n = [], {}, 0
+        self._fine_n = -_FAR_FINE_IDLE        # frame of the last full-frame detection that looked for small quadrilaterals (#201)
         self.full_frames = 0
         self._lost, self._gap, self._next = set(), 1, 0   # redetect_every=0: lost ids, backoff
 
@@ -2193,8 +2275,11 @@ class Tracker:
                 out.append(d)
         if full:
             self.full_frames += 1
+            fine = bool(self.tracks) or self.n - self._fine_n >= _FAR_FINE_IDLE
+            if fine:
+                self._fine_n = self.n
             out = detect(gray, self.work_size, small_tags=self.small_tags, strong_blur=self.strong_blur,
-                         backlight=self.backlight, far_tags=self.far_tags)
+                         backlight=self.backlight, far_tags=self.far_tags, _fine=fine)
             if self.occluded or self.predicted:     # a tracked tag the full frame misses may still be found in its crop (#171, #176)
                 seen = {d.id for d in out}
                 for i, p in enumerate(self.tracks):

@@ -183,11 +183,11 @@ def test_the_look_keeps_every_read_of_the_texture_look_as_it_is(monkeypatch):
         (sid,), img = _clutter(seed, px=20)
         with monkeypatch.context() as m:
             m.setattr(st, "_far_small", lambda *a, **k: [])
-            before = _key(st.detect(img, far_tags=True))
+            before = _key(st.detect(img, far_tags=True, _fine=False))
         boxes = []
         with monkeypatch.context() as m:
             m.setattr(st, "_far_small", lambda *a, **k: boxes.append(real(*a, **k)) or boxes[-1])
-            after = _key(st.detect(img, far_tags=True))
+            after = _key(st.detect(img, far_tags=True, _fine=False))
         assert _same(after[:len(before)], before)
         # frames where the small outline is a candidate as well: the other order would read the tag from another crop
         shared += any(bx <= c.mean(0)[0] / 2 <= bx + bw and by <= c.mean(0)[1] / 2 <= by + bh
