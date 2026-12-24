@@ -95,6 +95,8 @@ def test_a_read_at_the_same_place_does_not_replace_a_weak_one(monkeypatch):
     (d,) = st.detect(img, far_tags=True)
     real = st._fine_quads
     monkeypatch.setattr(st, "_fine_quads", lambda gray, found: real(gray, []))      # the candidate is not excluded
+    second = st._second_pass      # ... nor is its read: only the filter of _fine_look is left
+    monkeypatch.setattr(st, "_second_pass", lambda gray, c, found, *a, **k: second(gray, c, (), *a, **k))
     assert [e.id for e in st._fine_look(img, [])] == [sid]
     d._weak = True
     out = [d]
@@ -148,6 +150,8 @@ def test_a_weak_read_stays_through_the_last_dedupe_of_detect(monkeypatch):
     weak = SimpleNamespace(id=d.id, corners=d.corners.copy(), _weak=True)
     real = st._fine_quads
     monkeypatch.setattr(st, "_fine_quads", lambda gray, found: real(gray, []))      # the candidate is not excluded
+    second = st._second_pass      # ... nor is its read: only the filter of _fine_look is left
+    monkeypatch.setattr(st, "_second_pass", lambda gray, c, found, *a, **k: second(gray, c, (), *a, **k))
     monkeypatch.setattr(st, "_has_glare", lambda *a, **k: True)
     monkeypatch.setattr(st, "_unlit_pass", lambda *a, **k: [weak])
     ds = st.detect(img, far_tags=True, backlight=True)
