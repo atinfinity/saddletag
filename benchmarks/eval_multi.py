@@ -101,12 +101,12 @@ def small_img(sc, n, method, bg, q):
     return ec.to_u8(img + s * n)
 
 
-def patch(modules):
+def patch(modules, e):
     """近いタグ: 一辺 TAG px (モジュールは最近傍で拡大。SaddleTag は 10 px / モジュールちょうど)、外側に余白 MARGIN px、
-    基本ぼけ 0.7 px (描画と同じ明暗 40〜210)。ArUco / AprilTag (8 モジュール) も同じ 100 px。"""
+    基本ぼけ 0.7 px と画質の追加のぼけ e px (描画と同じ明暗 40〜210)。背景は ed.render と同じでぼかさない。ArUco / AprilTag (8 モジュール) も同じ 100 px。"""
     m = cv2.resize(modules.astype(np.float32), (TAG, TAG), interpolation=cv2.INTER_NEAREST)
     m = np.pad(m, MARGIN, constant_values=1)
-    return cv2.GaussianBlur(m * 170 + 40, (0, 0), ed.BASE_SIGMA)
+    return cv2.GaussianBlur(m * 170 + 40, (0, 0), float(np.hypot(ed.BASE_SIGMA, e)))
 
 
 def layout_pos(layout, sc, W, H):
@@ -132,11 +132,11 @@ def layout_pos(layout, sc, W, H):
 
 def with_near(a1, n, q, method, sc, pos):
     """小さいタグだけの画像に、近いタグ (その方式のタグ) を貼る。戻り値: (画像, [(ID, 中心)])"""
-    s = QUAL[q][1]
+    e, s = QUAL[q]
     a2, bcs = a1.copy(), []
     for j, x, y in pos:
         bid = (sc["ids"][method] + 37 + j) % ed.n_ids(method)
-        p = patch(ed.modules_of(method, bid))
+        p = patch(ed.modules_of(method, bid), e)
         a2[y:y + PW, x:x + PW] = ec.to_u8(p + s * n[y:y + PW, x:x + PW])
         bcs.append((bid, np.array([x + PW / 2 - .5, y + PW / 2 - .5])))
     return a2, bcs
@@ -252,7 +252,7 @@ def run_static(a):
             else:
                 a4 = small_img(sc, nz, kind, "busy", q)
             bid = (tid + 37) % len(st.CODES)
-            p = patch(st.module_matrix(bid))
+            p = patch(st.module_matrix(bid), QUAL[q][0])
             x, y = negpos[0][1], negpos[0][2]
             a3 = a4.copy()
             a3[y:y + PW, x:x + PW] = ec.to_u8(p + QUAL[q][1] * nz[y:y + PW, x:x + PW])
@@ -305,7 +305,7 @@ class Video:
         self.tid = int(r.integers(0, len(st.CODES)))
         self.big = (self.tid + 37) % len(st.CODES)
         self.bg = rd.background(W, H, r)
-        self.mod_s, self.patch = st.module_matrix(self.tid), patch(st.module_matrix(self.big))
+        self.mod_s, self.mod_n = st.module_matrix(self.tid), st.module_matrix(self.big)
 
     def small_c(self, k):
         return bounce(self.c0, self.vs, self.s_lo, self.s_hi, k)
@@ -328,12 +328,13 @@ class Video:
         b = self.bg if bg == "busy" else np.full_like(self.bg, 120)
         rng = np.random.default_rng(np.random.SeedSequence(seedkey))
         out, truth = [], []
+        near = patch(self.mod_n, e)
         n = np.empty((self.H, self.W), np.float32)
         for k in range(NFRAMES):
             sc = self.sc(k)
             img = ed.render(self.mod_s, self.size, self.K, sc["R"], sc["t"], b, ("gauss", e))
             x, y = self.near_xy(k)
-            img[y:y + PW, x:x + PW] = self.patch
+            img[y:y + PW, x:x + PW] = near
             cv2.setRNGSeed(int(rng.integers(1, 2 ** 31 - 1)))
             cv2.randn(n, 0, 1.0)
             out.append(ec.to_u8(img + s * n))
@@ -540,6 +541,7 @@ def collect(path, seeds):
         for r in load_rows(f):
             if r["seed"] not in seeds or r["only"]:
                 continue
+            assert (r["seed"], r["cond"], r["size"], r["chunk"]) not in tasks, ("同じ塊が 2 回ある", f, r["size"], r["chunk"])
             tasks.add((r["seed"], r["cond"], r["size"], r["chunk"]))
             srcs.add(r["src"])
             for im in r["imgs"]:
@@ -598,6 +600,7 @@ def collect_video(path, seeds):
         for r in load_rows(f):
             if r["seed"] not in seeds or r["only"]:
                 continue
+            assert (r["seed"], r["size"], r["chunk"]) not in tasks, ("同じ塊が 2 回ある", f, r["size"], r["chunk"])
             tasks.add((r["seed"], r["size"], r["chunk"]))
             srcs.add(r["src"])
             for v in r["vids"]:
@@ -730,7 +733,7 @@ def cmd_table(a):
                 continue
             fr = x["n"] * NFRAMES
             on, off = x["on"], x["off"]
-            j = on["small"] >= off["small"] and on["near"] >= off["near"] and on["wrong"] + on["nwrong"] <= off["wrong"] + off["nwrong"]
+            j = on["small"] >= off["small"] and on["near"] >= off["near"] and on["wrong"] <= off["wrong"] and on["nwrong"] <= off["nwrong"]
             j = j and on["far"] <= off["far"] and on["full"] <= FULL_MAX * off["full"]
             if (bg, q) == ("plain", "sharp"):
                 j = j and pct(on["small"], fr) >= 95.0 - EPS
@@ -745,14 +748,21 @@ def cmd_table(a):
     # ---- まとめ
     print("\n### 判定のまとめ\n")
     n1 = len(rows)
+    n_vid = len(SIZES) * a.nvideo * len(seeds)
+    full_s = not miss_s and n1 == 42 and all(x["n"] == n_unit for x in rows) \
+        and all(S["neg"].get((c, k), {}).get("n") == n_unit for c in CONDS for k in NEG_KINDS)
+    full_v = not miss_v and len(V["ev"]) == 6 and all(x["n"] == n_vid for x in V["ev"].values())
+    same_v = bool(cmp_v) and len(haveV) == len(cmp_v) and not diffV      # 「変更前」を far_tags=False で代えてよい
     out = [
-        ("1 小さいタグの検出 (オン >= 1枚 − 3.0 点、かつ 720p 正面 鮮明 無地 far のオン >= 95.0%)", all(c1) and n1 == 42, f"{sum(c1)}/{n1} 評価で合格"),
-        ("2 すでに読めているタグ (近いタグがちょうど 1 回ずつ、既定の検出がオンでも同じ)", all(c2) and n1 == 42, f"{sum(c2)}/{n1} 評価で合格"),
-        ("3 既定の出力が変更前と完全一致", c3, f"比べた {len(have)}/{len(cmp_s)}、違い {len(diff)}"),
-        ("5a 別 ID (オン、評価の合計で 0)", c5w == 0 and n1 == 42, f"{c5w} 件"),
-        ("5b 陰性 (オンの余分 <= 1枚の既定の検出、条件ごと)", bool(neg_ok) and all(neg_ok) and len(neg_ok) == len(CONDS), f"{sum(neg_ok)}/{len(neg_ok)} 条件で合格"),
-        ("7 Tracker (小さい・近いタグのフレーム数、別 ID、遠方の余分、無地鮮明 95%、全画面検出 <= off の 1.10 倍)", bool(c7) and all(c7) and len(c7) == 6, f"{sum(c7)}/{len(c7)} 評価で合格"),
-        ("配置 (画面の外に出ない・重ならない)", geo_ok and not any(V["geo"][1:]), ""),
+        ("1 小さいタグの検出 (オン >= 1枚 − 3.0 点、かつ 720p 正面 鮮明 無地 far のオン >= 95.0%)", all(c1) and full_s, f"{sum(c1)}/{n1} 評価で合格"),
+        ("2 すでに読めているタグ (近いタグがちょうど 1 回ずつ、既定の検出がオンでも同じ)", all(c2) and full_s, f"{sum(c2)}/{n1} 評価で合格"),
+        ("3 既定の出力が変更前と完全一致", c3 and full_s, f"比べた {len(have)}/{len(cmp_s)}、違い {len(diff)}"),
+        ("5a 別 ID (オン、評価の合計で 0)", c5w == 0 and full_s, f"{c5w} 件"),
+        ("5b 陰性 (オンの余分 <= 1枚の既定の検出、条件ごと)", bool(neg_ok) and all(neg_ok) and len(neg_ok) == len(CONDS) and full_s, f"{sum(neg_ok)}/{len(neg_ok)} 条件で合格"),
+        ("7 Tracker (小さい・近いタグのフレーム数、別 ID、近い周りと遠方の余分、無地鮮明 95%、全画面検出 <= off の 1.10 倍)", bool(c7) and all(c7) and full_v, f"{sum(c7)}/{len(c7)} 評価で合格"),
+        ("7 の「変更前」= far_tags=False の Tracker が、変更前の Tracker() と完全一致", same_v and full_v, f"比べた {len(haveV)}/{len(cmp_v)}、違い {len(diffV)}"),
+        ("枚数がそろっている (静止画と陰性は 1 評価 %d 枚、動画は 1 評価 %d 本)" % (n_unit, n_vid), full_s and full_v, f"足りない塊: 静止画 {len(miss_s)}、動画 {len(miss_v)}"),
+        ("配置 (画面の外に出ない・重ならない)", geo_ok and full_s and full_v and not any(V["geo"][1:]), ""),
     ]
     res["crit"] = {k: dict(ok=bool(ok), note=note) for k, ok, note in out}
     for k, ok, note in out:

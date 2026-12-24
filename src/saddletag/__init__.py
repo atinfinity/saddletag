@@ -2070,8 +2070,10 @@ class Tracker:
 
     With `far_tags` (default `None`, same as `True`; `False` turns it off, #195), the full-frame detections use
     `detect(..., far_tags=True)`: a small tag far away is found in a frame in which a big tag is also read, not
-    only in a frame with no tag. The crops never use it. It costs about +1 to 3 % on the mean time of a frame
-    (measured with one tag, 720p, default `redetect_every`): only full-frame detections get slower.
+    only in a frame with no tag. The crops never use it. With one tag in view it costs about +1 to 3 % on the mean
+    time of a frame (720p, default `redetect_every`), all of it in the full-frame detections. A small tag that is
+    found this way is then tracked like any other, and its crop is read in every frame (about +6 to 16 % on the mean
+    with one big and one small tag).
 
     A tracked tag that is not found in its region is looked for once more in the same crop with
     `detect(..., occluded=True)` before falling back to a full-frame detection. This is the default

@@ -89,6 +89,27 @@ def test_a_small_tag_next_to_the_big_one_needs_the_erasing(adjacent, monkeypatch
     assert _ids(st.detect(adjacent, far_tags=True)) == [BIG]
 
 
+def test_every_found_tag_is_erased_at_its_place_on_the_half_size_map(monkeypatch):
+    """Work image = original / (2, 3); the map is half of that. Corners are pixel centres, scaled 1.3 times."""
+    polys = []
+    real = cv2.fillConvexPoly
+
+    def spy(img, pts, *a, **k):
+        polys.append(np.asarray(pts).reshape(-1, 2).tolist())
+        return real(img, pts, *a, **k)
+
+    class Found:
+        def __init__(self, dx, dy):
+            self.corners = np.array([[100.5, 151], [220.5, 151], [220.5, 331], [100.5, 331]]) + (dx, dy)
+
+    monkeypatch.setattr(cv2, "fillConvexPoly", spy)
+    img = np.random.default_rng(0).integers(0, 255, (240, 320), np.uint8)
+    st._tilt_texture(img, 80, [Found(0, 0), Found(240, 120)], 2.0, 3.0)
+    # x: 160.5 -/+ 78 -> (82.5 + 0.5) / 4 - 0.5 = 20.25, 59.25;  y: 241 -/+ 117 -> (124 + 0.5) / 6 - 0.5 = 20.25, 59.25
+    a = [[20, 20], [59, 20], [59, 59], [20, 59]]
+    assert polys == [a, [[x + 60, y + 20] for x, y in a]]
+
+
 def test_the_texture_look_runs_only_when_asked(far, texture_calls):
     st.detect(far)
     st.detect(far, far_tags=False)
