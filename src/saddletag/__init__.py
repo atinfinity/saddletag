@@ -992,7 +992,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     starts at 4 * M) a second look, up-sampled 2x, for at most FAR_SMALL_MAX places per frame of their own (they do not use
     up SMALL_MAX): the same kind of blobs (outer outline of a dark blob, compact, convex, textured middle) that
     change black/white at least FAR_SMALL_CROSS times along four lines through the box, the most changes first. It runs
-    in a frame with a detection or without, before the texture look, under the same conditions as the texture look
+    in a frame with a detection or without, after the texture look (whose reads stay as they are), under the same conditions as the texture look
     (tilted=None, small_tags other than "off", not nested). A read with 2 corrected bits needs SMALL_MIN_SCORE2.
 
     backlight=True: a bright window or lamp behind a dim tag (a paper tag against a window) lifts the local mean of
@@ -1197,10 +1197,6 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     if small:
         out += _second_pass(gray, small, out, fx, fy, f, SMALL_MAX if small_tags == "auto" else 10 ** 9, kc,
                              min2=SMALL_MIN_SCORE2)
-    if far_tags and second and _k is None and tilted is None and _quads is None:
-        far_small = _far_small(contours, binary, small_img, min_std)
-        if far_small:
-            out += _second_pass(gray, far_small, out, fx, fy, f, FAR_SMALL_MAX, kc, up=2.0, min2=SMALL_MIN_SCORE2)
     if tilt:
         out += _second_pass(gray, tilt, out, fx, fy, f, TILT_MAX, kc)
     if tilted and _quads is None:       # (the second look at the unlit threshold has the same texture)
@@ -1211,6 +1207,10 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
                else _tilt_texture(small_img, TILT_AUTO_LONG))
         out += _second_pass(gray, tex, out, fx, fy, f, TILT_AUTO_MAX, kc,
                              grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2)
+    if far_tags and second and _k is None and tilted is None and _quads is None:
+        far_small = _far_small(contours, binary, small_img, min_std)
+        if far_small:
+            out += _second_pass(gray, far_small, out, fx, fy, f, FAR_SMALL_MAX, kc, up=2.0, min2=SMALL_MIN_SCORE2)
     if strong_blur and refine and not out and _quads is None and _k is None: out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy)
     if backlight and _quads is None and _k is None and _has_glare(small_img):
         out += _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occluded, refine,

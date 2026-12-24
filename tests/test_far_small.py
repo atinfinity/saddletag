@@ -173,3 +173,23 @@ def test_far_small_uses_its_constants(monkeypatch):
     monkeypatch.setattr(st, "FAR_SMALL_CROSS", 6)
     monkeypatch.setattr(st, "FAR_SMALL_MIN", 37)
     assert _cands(g, b)[0] == []
+
+
+def test_the_look_keeps_every_read_of_the_texture_look_as_it_is(monkeypatch):
+    """The look runs last: what far_tags=True read without it stays, with the same corners to the last bit (#199)."""
+    shared = 0
+    real = st._far_small
+    for seed in range(12):
+        (sid,), img = _clutter(seed, px=20)
+        with monkeypatch.context() as m:
+            m.setattr(st, "_far_small", lambda *a, **k: [])
+            before = _key(st.detect(img, far_tags=True))
+        boxes = []
+        with monkeypatch.context() as m:
+            m.setattr(st, "_far_small", lambda *a, **k: boxes.append(real(*a, **k)) or boxes[-1])
+            after = _key(st.detect(img, far_tags=True))
+        assert _same(after[:len(before)], before)
+        # frames where the small outline is a candidate as well: the other order would read the tag from another crop
+        shared += any(bx <= c.mean(0)[0] / 2 <= bx + bw and by <= c.mean(0)[1] / 2 <= by + bh
+                      for _, c in before for _, (bx, by, bw, bh) in boxes[0])
+    assert shared >= 3
