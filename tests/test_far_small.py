@@ -193,3 +193,13 @@ def test_the_look_keeps_every_read_of_the_texture_look_as_it_is(monkeypatch):
         shared += any(bx <= c.mean(0)[0] / 2 <= bx + bw and by <= c.mean(0)[1] / 2 <= by + bh
                       for _, c in before for _, (bx, by, bw, bh) in boxes[0])
     assert shared >= 3
+
+
+def test_strong_blur_still_gets_a_frame_where_only_this_look_reads(monkeypatch):
+    """strong_blur=True looks only when nothing was read so far: this look must not take that away (a near tag may be lost)."""
+    (sid,), img = _clutter(SEEDS[0])
+    calls = []
+    real = st._strong_motion
+    monkeypatch.setattr(st, "_strong_motion", lambda *a, **k: calls.append(1) or real(*a, **k))
+    assert [d.id for d in st.detect(img, far_tags=True, strong_blur=True)] == [sid]
+    assert calls == [1]
