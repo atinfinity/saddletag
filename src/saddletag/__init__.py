@@ -1007,8 +1007,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     the same order, with the same corners; a read of the same ID within 4 px of one that is already there is dropped.
     With `lens=` the reads of this look are only added at the end: they do not get the look through the lens. Same
     conditions as the look at small outlines (tilted=None, small_tags not "off", not nested). Cost (1 thread, synthetic
-    frames): a frame with one tag takes about +93 % (720p) and +73 % (1080p) with far_tags=True; on indoor photographs
-    (long side 1280) the added time is a median of 6 ms, at most about 25 ms (the outlines of a frame with a lot of
+    frames): a frame with one tag takes about +85 % (720p) and +72 % (1080p) on top of far_tags=True without it; on indoor photographs
+    (long side 1280) the added time is a median of 6 ms, at most 27 ms (the outlines of a frame with a lot of
     texture). `Tracker` runs it in only one full-frame detection out of 4 while nothing is tracked.
 
     backlight=True: a bright window or lamp behind a dim tag (a paper tag against a window) lifts the local mean of
