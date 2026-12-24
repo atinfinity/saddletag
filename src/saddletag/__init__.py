@@ -1003,8 +1003,9 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     from a 12 x 12 module sampling: the quiet zone brighter than the black frame by at least FAR_FINE_MIN[0] grey levels,
     a pattern inside with a standard deviation of at least FAR_FINE_MIN[1], and at least FAR_FINE_MIN[2] of the quiet zone
     brighter than the frame. The best FAR_FINE_MAX places (outside every tag read so far) get a look up-sampled 2x, like the
-    look at small outlines. It is added last, after every other look: what was read before stays as it is, in the
-    same order, with the same corners; a read of the same ID within 4 px of one that is already there is dropped. Same
+    look at small outlines. It is added last, after every other look and after the look through `lens=`: what was read before stays as it is, in
+    the same order, with the same corners; a read of the same ID within 4 px of one that is already there is dropped.
+    With `lens=` the reads of this look are only added at the end: they do not get the look through the lens. Same
     conditions as the look at small outlines (tilted=None, small_tags not "off", not nested). Cost (1 thread, synthetic
     frames): a frame with one tag takes about +93 % (720p) and +73 % (1080p) with far_tags=True; on indoor photographs
     (long side 1280) the added time is a median of 6 ms, at most about 25 ms (the outlines of a frame with a lot of
@@ -1230,12 +1231,12 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         far_small = _far_small(contours, binary, small_img, min_std)
         if far_small:
             out += _second_pass(gray, far_small, out, fx, fy, f, FAR_SMALL_MAX, kc, up=2.0, min2=SMALL_MIN_SCORE2)
-    if far_tags and second and _fine and _k is None and tilted is None and _quads is None and 1.0 + 1e-3 < f <= 2.0 + 1e-3:
-        out += _fine_look(gray, out)
     if lens is not None:
         from .lens import relook
         out = relook(gray, _dedupe(out), lens, work_size=work_size, refine=refine, small_tags=small_tags,
                      occluded=occluded, strong_blur=strong_blur)
+    if far_tags and second and _fine and _k is None and tilted is None and _quads is None and 1.0 + 1e-3 < f <= 2.0 + 1e-3:
+        out += _fine_look(gray, out)      # after the look through `lens`: its reads are not re-looked, only added
     return _dedupe(out)
 
 

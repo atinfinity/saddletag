@@ -988,7 +988,9 @@ def table_crit(spec, a, S, V, seeds, n_unit, c3, same_v, res):
             print(f"| {bg} {q} | {x['n']} | {pct(rf.get('small', 0), fr):.1f} → {pct(on['small'], fr):.1f} | {pct(on['small'] - rf.get('small', 0), fr):+.1f} | "
                   f"{pct(rf.get('near', 0), fr):.1f} → {pct(on['near'], fr):.1f} | {rf.get('wrong', 0)} → {on['wrong']} | {rf.get('nwrong', 0)} → {on['nwrong']} | "
                   f"{rf.get('far', 0)} → {on['far']} | {rf.get('full', 0) / x['n']:.2f} → {on['full'] / x['n']:.2f} | {'ok' if j else 'NG'} |")
-    out["8"] = (ok8 and n8 == 6, f"{n8} 評価 (各 {n_vid} 本)。小さいタグ ≥ 変更前、下限の増え {', '.join(f'{b} {q} +{g}' for (b, q), g in spec['vgain'].items())} 点以上、近いタグ ≥、別 ID・余分 ≤、全画面検出 ≤ {FULL_MAX} 倍")
+    gain = (f"雑然 鮮明は +{VIDEO_GAIN} 点以上" if spec["label"] == "#199"       # #199 の説明文は元のまま
+            else f"下限の増え {', '.join(f'{b} {q} +{g}' for (b, q), g in spec['vgain'].items())} 点以上")
+    out["8"] = (ok8 and n8 == 6, f"{n8} 評価 (各 {n_vid} 本)。小さいタグ ≥ 変更前、{gain}、近いタグ ≥、別 ID・余分 ≤、全画面検出 ≤ {FULL_MAX} 倍")
     if spec["need_full"]:      # #201: 枚数・本数がそろっていない評価は、どの基準も合格にしない
         n_vid = len(SIZES) * a.nvideo * len(seeds)
         full_all = (len(ev) == 42 and all(x["n"] == n_unit for x in ev.values()) and len(S["one"]) == 14 and all(x["n"] == n_unit for x in S["one"].values())

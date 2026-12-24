@@ -103,6 +103,57 @@ def test_a_read_at_the_same_place_does_not_replace_a_weak_one(monkeypatch):
     assert [e.id for e in st._fine_look(img, [d2])] == [sid]      # another ID, or another place: kept
 
 
+@pytest.mark.parametrize("kw", [dict(occluded=True), dict(strong_blur=True), dict(backlight=True), dict(refine=False),
+                                dict(occluded=True, strong_blur=True, backlight=True), dict(small_tags="thorough")])
+@pytest.mark.parametrize("seed,n,px", [(19, 1, 16), (0, 3, 20), (8, 4, 24)])
+def test_the_look_only_adds_with_the_other_options(monkeypatch, seed, n, px, kw):
+    _, img = _clutter(seed, n=n, px=px)
+    with monkeypatch.context() as m:
+        m.setattr(st, "_fine_look", lambda *a, **k: [])
+        before = _key(st.detect(img, far_tags=True, **kw))
+    after = _key(st.detect(img, far_tags=True, **kw))
+    assert _same(after[:len(before)], before) and len(after) >= len(before)
+
+
+LENS_K = np.array([[F, 0, W / 2 - .5], [0, F, H / 2 - .5], [0, 0, 1]])
+
+
+@pytest.mark.parametrize("seed,n,px", [(19, 1, 16), (0, 3, 20), (8, 4, 24)])
+@pytest.mark.parametrize("refine", [True, False])
+def test_the_look_only_adds_with_a_lens(monkeypatch, seed, n, px, refine):
+    """With `lens=`, what was read before keeps its corners and its place at the front: the added reads come at the end."""
+    _, img = _clutter(seed, n=n, px=px)
+    lens = st.lens.Brown(LENS_K, np.array([-0.1, 0.01, 0, 0]))
+    with monkeypatch.context() as m:
+        m.setattr(st, "_fine_look", lambda *a, **k: [])
+        before = _key(st.detect(img, far_tags=True, lens=lens, refine=refine))
+    after = _key(st.detect(img, far_tags=True, lens=lens, refine=refine))
+    assert _same(after[:len(before)], before) and len(after) >= len(before)
+
+
+def test_what_the_look_adds_is_not_given_to_the_look_through_the_lens(monkeypatch):
+    _, img = _clutter(19, n=1, px=16)
+    lens = st.lens.Brown(LENS_K, np.array([-0.1, 0.01, 0, 0]))
+    seen = []
+    real = st.lens.relook
+    monkeypatch.setattr(st.lens, "relook", lambda gray, dets, *a, **k: seen.append(list(dets)) or real(gray, dets, *a, **k))
+    ds = st.detect(img, far_tags=True, lens=lens)
+    assert len(seen) == 1 and seen[0] == []          # nothing was read before: the read of this look is not in it
+    assert len(ds) == 1
+
+
+def test_a_weak_read_stays_through_the_last_dedupe_of_detect(monkeypatch):
+    (sid,), img = _clutter(SEEDS[0])
+    (d,) = st.detect(img, far_tags=True)
+    weak = SimpleNamespace(id=d.id, corners=d.corners.copy(), _weak=True)
+    real = st._fine_quads
+    monkeypatch.setattr(st, "_fine_quads", lambda gray, found: real(gray, []))      # the candidate is not excluded
+    monkeypatch.setattr(st, "_has_glare", lambda *a, **k: True)
+    monkeypatch.setattr(st, "_unlit_pass", lambda *a, **k: [weak])
+    ds = st.detect(img, far_tags=True, backlight=True)
+    assert len(ds) == 1 and ds[0] is weak
+
+
 @pytest.mark.parametrize("kw", [dict(tilted=True), dict(tilted=False), dict(small_tags="off"), dict(_fine=False),
                                 dict(_k=1.0), dict(work_size=1280), dict(work_size=400), dict(far_tags=False)])
 def test_the_look_does_not_run_where_it_does_not_apply(fine_calls, kw):
