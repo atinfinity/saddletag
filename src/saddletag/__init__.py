@@ -985,7 +985,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     corners, scaled FAR_ERASE times about its centre) are taken out of the texture map first, so that a small tag
     next to a big one does not merge into the big one's blob. It acts only with tilted=None and small_tags other than
     "off" (tilted=False never looks at texture, tilted=True already does it in every frame), and not in the nested
-    calls of `lens=` and `Tracker` crops. Cost: a frame with a tag takes about 18 to 31 % longer on
+    calls of `lens=` and `Tracker` crops. Cost: a frame with a tag takes about 19 to 29 % longer on
     synthetic 720p / 1080p frames (one tag; measured in #195). Default False: results and speed are those of the
     plain call, which looks at the texture only when nothing else was found.
 
@@ -2073,7 +2073,7 @@ class Tracker:
     only in a frame with no tag. The crops never use it. With one tag in view it costs about +1 to 3 % on the mean
     time of a frame (720p, default `redetect_every`), all of it in the full-frame detections. A small tag that is
     found this way is then tracked like any other, and its crop is read in every frame (about +6 to 16 % on the mean
-    with one big and one small tag).
+    with one big and one small tag, a rough figure).
 
     A tracked tag that is not found in its region is looked for once more in the same crop with
     `detect(..., occluded=True)` before falling back to a full-frame detection. This is the default
