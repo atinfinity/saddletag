@@ -13,11 +13,13 @@
 変更前の `far_tags=True` (#199): その木が `far_tags` を持つときは、同じ画像で `detect(far_tags=True)` の採点、検出ごとのハッシュ、
   陰性の余分、動画は `Tracker()` (far_tags 既定) の集計も取る。`table` は、オン (この木の `far_tags=True`) との差 (失った / 回復、
   変更前の検出が ID・四隅の配列ごとオンに残るか、陰性、Tracker の動画) を出し、#199 の基準 1〜6 と 8 を判定する (基準 7 は別の道具)。
+`table --crit 201` は、同じ比較で #201 の基準 1〜6 と 8 (効き目と動画の下限が違い、変更前の検出は同じ順で先頭に残ること) も判定し、
+  結果の JSON の鍵は crit201 (既定は #199 だけの crit199)。基準 6 の室内写真は photo201.py、基準 7 は speed201.py。
 
   PYTHONPATH=SRC OMP_NUM_THREADS=1 python benchmarks/eval_multi.py run   --out DIR [--cond 720_0_sharp ...] [--seeds 777 778]
         [--what static video] [--layouts far adj three] [--sizes 16 20 24 28 32] [--n 75] [--nvideo 10] [--workers 3]
         [--budget 55] [--root DIR_OF_SPEED_LOCK] [--tag far-eval] [--ref-src OTHER_SRC] [--only-ref]
-  python benchmarks/eval_multi.py table DIR [--seeds 777 778] [--write-json OUT.json]
+  python benchmarks/eval_multi.py table DIR [--seeds 777 778] [--write-json OUT.json] [--crit 199 201]
   python benchmarks/eval_multi.py dump  --dir IMGDIR [--cond 720_0_sharp] [--seed 777] [--size 16] [--idx 0 1]
 
 `run` は何度でも再開できる (DIR の JSONL に終わった塊を足していく。--budget 秒を過ぎたら新しい塊を始めない)。
@@ -606,7 +608,7 @@ def collect(path, seeds):
                 ikey = (r["seed"], r["cond"], r["size"], im["i"])
                 rr_all = rf.get(ikey, {})
                 for k, (ok1, keys1, pts1, wr1) in im.get("f1", {}).items():           # 1 枚の画像の far_tags=True: 変更前との差
-                    x = one.setdefault((r["cond"], k.split(".")[1]), dict(n=0, on=0, cmp=0, ref=0, lost=0, gain=0, kfail=0, kloose=0, wrong=0))
+                    x = one.setdefault((r["cond"], k.split(".")[1]), dict(n=0, on=0, cmp=0, ref=0, lost=0, gain=0, kfail=0, kpre=0, kloose=0, wrong=0))
                     x["n"] += 1
                     x["on"] += ok1
                     x["wrong"] += wr1
@@ -616,6 +618,7 @@ def collect(path, seeds):
                         x["lost"] += int(rr_all[k][0] == 1 and ok1 == 0)
                         x["gain"] += int(rr_all[k][0] == 0 and ok1 == 1)
                         x["kfail"] += int(not set(rr_all[k][1]) <= set(keys1))
+                        x["kpre"] += int(keys1[:len(rr_all[k][1])] != rr_all[k][1])
                         x["kloose"] += int(loose_missing(rr_all[k][2], pts1) > 0)
                 for k, e in im["ev"].items():
                     if k.startswith("one."):
@@ -643,6 +646,7 @@ def collect(path, seeds):
                                           ("rf_nearbad", (1 - rs[3]) + rs[4]), ("lost", int(rs[0] == 1 and e["o"][0] == 0)),
                                           ("gain", int(rs[0] == 0 and e["o"][0] == 1)),
                                           ("rkeep_fail", int(not set(rkeys) <= set(e["ko"]))),
+                                          ("rkeep_pre", int(e["ko"][:len(rkeys)] != rkeys)),
                                           ("rkeep_loose", int(loose_missing(rpts, e["kq"]) > 0))):
                             c[name] = c.get(name, 0) + val
                     c["prefix_fail"] = c.get("prefix_fail", 0) + 1 - e["kp"][1]
@@ -822,7 +826,9 @@ def cmd_table(a):
     res["video"] = {f"{k[0]}.{k[1]}": v for k, v in V["ev"].items()}
     print(f"\n動画の配置の確認 (動画数 {V['geo'][0]}、フレームの数えそこない): 小さいタグが画面外 {V['geo'][1]}、近いタグが画面外 {V['geo'][2]}、重なる {V['geo'][3]}")
     # ---- #199: 変更前の far_tags=True との比較 (基準 1〜6、8)
-    table_199(a, S, V, seeds, n_unit, c3, bool(cmp_v) and len(haveV) == len(cmp_v) and not diffV, res)
+    same_v1 = bool(cmp_v) and len(haveV) == len(cmp_v) and not diffV
+    for num in a.crit:
+        {"199": table_199, "201": table_201}[num](a, S, V, seeds, n_unit, c3, same_v1, res)
     # ---- まとめ
     print("\n### 判定のまとめ\n")
     n1 = len(rows)
@@ -853,18 +859,41 @@ EFFECT = {"720_0_sharp": 9.0, "720_45_sharp": 8.0, "720_60_sharp": 6.0, "720_0_b
           "1080_0_sharp": 4.5, "1080_45_blur": 3.0}      # 基準 2: 雑然、3 配置の合計の「オン − 変更前」の下限 [点] (#199)
 EFFECT_FAR = 87.0                                         # 基準 2: 720p 正面 鮮明 雑然 far のオンの検出率の下限 [%]
 VIDEO_GAIN = 8.0                                          # 基準 8: 雑然 鮮明の小さいタグのフレームの増え [点] の下限
+# 変更前の `far_tags=True` との比較の基準 (番号は各 issue の基準の番号)。#201 は、効き目の下限、動画の増えの下限、
+# 変更前の検出が「同じ順で先頭に」残ること (4) だけが #199 と違う。
+CRITS = {
+    "199": dict(label="#199", effect=EFFECT, effect_far=EFFECT_FAR, vgain={("busy", "sharp"): VIDEO_GAIN}, ordered=False, need_full=False),
+    "201": dict(label="#201",
+                effect={"720_0_sharp": 3.0, "720_45_sharp": 7.0, "720_60_sharp": 5.0, "720_0_blur": 6.0, "720_0_noise": 4.0,
+                        "1080_0_sharp": 4.5, "1080_45_blur": 3.0},
+                effect_far=97.0, vgain={("busy", "blur"): 10.0, ("busy", "sharp"): 3.0, ("busy", "noise"): 3.0}, ordered=True, need_full=True),
+}
 
 
 def table_199(a, S, V, seeds, n_unit, c3, same_v, res):
-    """#199 の基準 1〜6 と 8: オン (この木の far_tags=True) を、変更前の木の far_tags=True と同じ画像で比べる。"""
+    """#199 の基準 1〜6 と 8。"""
+    return table_crit(CRITS["199"], a, S, V, seeds, n_unit, c3, same_v, res)
+
+
+def table_201(a, S, V, seeds, n_unit, c3, same_v, res):
+    """#201 の基準 1〜6 と 8 (6 の室内写真は photo201.py。7 は speed201.py)。"""
+    return table_crit(CRITS["201"], a, S, V, seeds, n_unit, c3, same_v, res)
+
+
+def table_crit(spec, a, S, V, seeds, n_unit, c3, same_v, res):
+    """基準 1〜6 と 8: オン (この木の far_tags=True) を、変更前の木の far_tags=True と同じ画像で比べる。結果は res["crit<番号>"]。"""
     out = {}
+    lab, num, ordered = spec["label"], spec["label"][1:], spec["ordered"]
+    EFFECT, EFFECT_FAR = spec["effect"], spec["effect_far"]
+    kk, k1 = ("rkeep_pre", "kpre") if ordered else ("rkeep_fail", "kfail")
     have_ref = bool(S["rsrcs"])
-    print("\n### #199: オン (far_tags=True) と変更前 (--ref-src の木の far_tags=True) の比較\n")
+    print(f"\n### {lab}: オン (far_tags=True) と変更前 (--ref-src の木の far_tags=True) の比較\n")
     print(f"変更前の木: {sorted(S['rsrcs'])}\n")
     ev = S["ev"]
     full = {k: x["c"].get("rf_n", 0) == x["n"] for k, x in ev.items()}
     all_cmp = have_ref and bool(ev) and all(full.values()) and all(x["n"] == x["cmp"] for x in S["one"].values()) and bool(S["one"])
-    print("| 評価 | n | 変更前 | オン | オン−変更前 | 失った | 回復 | 変更前の検出が残らない (配列の一致) | (参考) 同じ ID で四隅 0.01 px 超のずれ | 近い不良 変更前/オン | 別ID 変更前/オン |\n|" + "---|" * 11)
+    keep_h = "変更前の検出が同じ順・同じ配列で先頭に残らない" if ordered else "変更前の検出が残らない (配列の一致)"
+    print(f"| 評価 | n | 変更前 | オン | オン−変更前 | 失った | 回復 | {keep_h} | (参考) 同じ ID で四隅 0.01 px 超のずれ | 近い不良 変更前/オン | 別ID 変更前/オン |\n|" + "---|" * 11)
     lost_tot, keep_tot, nb_on, wrong_on, loose_tot = 0, 0, 0, 0, 0
     for cond in CONDS:
         for lay in LAYOUTS:
@@ -874,19 +903,19 @@ def table_199(a, S, V, seeds, n_unit, c3, same_v, res):
                     continue
                 c, n = x["c"], x["n"]
                 lost_tot += c.get("lost", 0)
-                keep_tot += c.get("rkeep_fail", 0)
+                keep_tot += c.get(kk, 0)
                 loose_tot += c.get("rkeep_loose", 0)
                 nb_on += c["o_nearbad"]
                 wrong_on += c["o_wrong"]
                 print(f"| {cond} {lay} {bg} | {n} | {pct(c.get('rf_ok', 0), n):.1f} | {pct(c['o_ok'], n):.1f} | {pct(c['o_ok'] - c.get('rf_ok', 0), n):+.1f} | "
-                      f"{c.get('lost', 0)} | {c.get('gain', 0)} | {c.get('rkeep_fail', 0)} | {c.get('rkeep_loose', 0)} | {c.get('rf_nearbad', 0)}/{c['o_nearbad']} | {c.get('rf_wrong', 0)}/{c['o_wrong']} |")
+                      f"{c.get('lost', 0)} | {c.get('gain', 0)} | {c.get(kk, 0)} | {c.get('rkeep_loose', 0)} | {c.get('rf_nearbad', 0)}/{c['o_nearbad']} | {c.get('rf_wrong', 0)}/{c['o_wrong']} |")
     print(f"\n1 枚だけの画像 (far_tags=True。1 評価 = 条件 × 背景、{n_unit} 枚):\n")
-    print("| 評価 | n | 変更前 | オン | 失った | 回復 | 変更前の検出が残らない (配列の一致) | (参考) 同じ ID で四隅 0.01 px 超のずれ | 別ID オン |\n|" + "---|" * 9)
+    print(f"| 評価 | n | 変更前 | オン | 失った | 回復 | {keep_h} | (参考) 同じ ID で四隅 0.01 px 超のずれ | 別ID オン |\n|" + "---|" * 9)
     one_lost = one_keep = 0
     for (cond, bg), x in sorted(S["one"].items(), key=lambda kv: (list(CONDS).index(kv[0][0]), kv[0][1])):
         one_lost += x["lost"]
-        one_keep += x["kfail"]
-        print(f"| {cond} one {bg} | {x['n']} | {pct(x['ref'], x['n']):.1f} | {pct(x['on'], x['n']):.1f} | {x['lost']} | {x['gain']} | {x['kfail']} | {x['kloose']} | {x['wrong']} |")
+        one_keep += x[k1]
+        print(f"| {cond} one {bg} | {x['n']} | {pct(x['ref'], x['n']):.1f} | {pct(x['on'], x['n']):.1f} | {x['lost']} | {x['gain']} | {x[k1]} | {x['kloose']} | {x['wrong']} |")
     n_ev, n_one = len(ev), len(S["one"])
     # 基準 1
     out["1"] = (all_cmp and n_ev == 42 and n_one == 14 and lost_tot == 0 and one_lost == 0,
@@ -915,7 +944,7 @@ def table_199(a, S, V, seeds, n_unit, c3, same_v, res):
     out["3"] = (all_cmp and len(pl) == 21 and not bad3, f"無地 {len(pl)} 評価のうちオンが変更前を下回る評価 {len(bad3)}" + (f" {bad3[:3]}" if bad3 else ""))
     # 基準 4
     out["4"] = (all_cmp and n_ev == 42 and nb_on == 0 and keep_tot == 0 and one_keep == 0,
-                f"近いタグが 1 回ずつでない (オン) {nb_on}、変更前の検出が ID・四隅の配列ごとオンに残らない画像 {keep_tot} (1 枚だけ {one_keep})。"
+                f"近いタグが 1 回ずつでない (オン) {nb_on}、変更前の検出が{'同じ順で先頭に、' if ordered else ''} ID・四隅の配列ごとオンに残らない画像 {keep_tot} (1 枚だけ {one_keep})。"
                 f"参考: 同じ ID で四隅が {KEEP_TOL} px 超ずれる画像 {loose_tot} (1 枚だけ {sum(x['kloose'] for x in S['one'].values())})")
     # 基準 5
     out["5"] = (c3 and same_v and all_cmp and n_ev == 42 and len(V["ev"]) == 6, "既定の detect の出力 (全画像) と Tracker(far_tags=False) の出力 (全フレーム) が変更前と一致")
@@ -952,18 +981,26 @@ def table_199(a, S, V, seeds, n_unit, c3, same_v, res):
                 ok8 = False
             j = (x["rn"] == x["n"] and on["small"] >= rf.get("small", 0) and on["near"] >= rf.get("near", 0) and on["wrong"] <= rf.get("wrong", 0)
                  and on["nwrong"] <= rf.get("nwrong", 0) and on["far"] <= rf.get("far", 0) and on["full"] <= FULL_MAX * rf.get("full", 0) + EPS)
-            if (bg, q) == ("busy", "sharp"):
-                j = j and pct(on["small"] - rf.get("small", 0), fr) >= VIDEO_GAIN - EPS
+            if (bg, q) in spec["vgain"]:
+                j = j and pct(on["small"] - rf.get("small", 0), fr) >= spec["vgain"][(bg, q)] - EPS
             ok8 &= j
             n8 += 1
             print(f"| {bg} {q} | {x['n']} | {pct(rf.get('small', 0), fr):.1f} → {pct(on['small'], fr):.1f} | {pct(on['small'] - rf.get('small', 0), fr):+.1f} | "
                   f"{pct(rf.get('near', 0), fr):.1f} → {pct(on['near'], fr):.1f} | {rf.get('wrong', 0)} → {on['wrong']} | {rf.get('nwrong', 0)} → {on['nwrong']} | "
                   f"{rf.get('far', 0)} → {on['far']} | {rf.get('full', 0) / x['n']:.2f} → {on['full'] / x['n']:.2f} | {'ok' if j else 'NG'} |")
-    out["8"] = (ok8 and n8 == 6, f"{n8} 評価 (各 {n_vid} 本)。小さいタグ ≥ 変更前、雑然 鮮明は +{VIDEO_GAIN} 点以上、近いタグ ≥、別 ID・余分 ≤、全画面検出 ≤ {FULL_MAX} 倍")
-    print("\n### #199 の基準ごとの判定 (基準 7 は別の道具で測る)\n")
+    out["8"] = (ok8 and n8 == 6, f"{n8} 評価 (各 {n_vid} 本)。小さいタグ ≥ 変更前、下限の増え {', '.join(f'{b} {q} +{g}' for (b, q), g in spec['vgain'].items())} 点以上、近いタグ ≥、別 ID・余分 ≤、全画面検出 ≤ {FULL_MAX} 倍")
+    if spec["need_full"]:      # #201: 枚数・本数がそろっていない評価は、どの基準も合格にしない
+        n_vid = len(SIZES) * a.nvideo * len(seeds)
+        full_all = (len(ev) == 42 and all(x["n"] == n_unit for x in ev.values()) and len(S["one"]) == 14 and all(x["n"] == n_unit for x in S["one"].values())
+                    and all(S["neg"].get((c, k), {}).get("n") == n_unit for c in CONDS for k in NEG_KINDS)
+                    and len(V["ev"]) == 6 and all(x["n"] == n_vid for x in V["ev"].values()))
+        if not full_all:
+            print("\n枚数・本数がそろっていない: 基準 1〜6、8 は合格にしない")
+        out = {k: (ok and full_all, note + ("" if full_all else " [枚数・本数が足りない]")) for k, (ok, note) in out.items()}
+    print(f"\n### {lab} の基準ごとの判定 (基準 7 は別の道具で測る" + ("。基準 6 の室内写真は photo201.py" if ordered else "") + ")\n")
     for k in ("1", "2", "3", "4", "5", "6", "8"):
         print(f"- 基準 {k}: {'合格' if out[k][0] else '不合格/未完'} ({out[k][1]})")
-    res["crit199"] = {k: dict(ok=bool(v[0]), note=v[1]) for k, v in out.items()}
+    res[f"crit{num}"] = {k: dict(ok=bool(v[0]), note=v[1]) for k, v in out.items()}
     return out
 
 
@@ -1025,6 +1062,7 @@ def main():
     t.add_argument("--seeds", nargs="*", type=int, default=list(SEEDS))
     t.add_argument("--nvideo", type=int, default=NVIDEO)
     t.add_argument("--write-json", default="")
+    t.add_argument("--crit", nargs="*", default=["199"], choices=["199", "201"], help="変更前の far_tags=True との比較の基準 (#199 / #201)")
     d = sub.add_parser("dump")
     d.add_argument("--dir", required=True)
     d.add_argument("--cond", default="720_0_sharp", choices=list(CONDS))
