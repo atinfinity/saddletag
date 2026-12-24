@@ -105,6 +105,14 @@ def test_a_read_at_the_same_place_does_not_replace_a_weak_one(monkeypatch):
     assert [e.id for e in st._fine_look(img, [d2])] == [sid]      # another ID, or another place: kept
 
 
+@pytest.mark.parametrize("hamming,score,kept", [(0, 0.5, True), (1, 0.9, False), (1, 0.92, True), (1, 0.95, True), (1, None, True)])
+def test_a_read_with_a_corrected_bit_needs_a_high_score(monkeypatch, hamming, score, kept):
+    """1 corrected bit needs SMALL_MIN_SCORE2 (0.92) in this look; _second_pass checks 2 bits. An exact read has no limit."""
+    d = SimpleNamespace(id=5, corners=np.zeros((4, 2)), hamming=hamming, score=score)
+    monkeypatch.setattr(st, "_second_pass", lambda *a, **k: [d])
+    assert st._fine_look(np.full((H, W), 128, np.uint8), []) == ([d] if kept else [])
+
+
 @pytest.mark.parametrize("kw", [dict(occluded=True), dict(strong_blur=True), dict(backlight=True), dict(refine=False),
                                 dict(occluded=True, strong_blur=True, backlight=True), dict(small_tags="thorough")])
 @pytest.mark.parametrize("seed,n,px", [(19, 1, 16), (0, 3, 20), (8, 4, 24)])

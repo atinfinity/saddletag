@@ -1003,7 +1003,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     from a 12 x 12 module sampling: the quiet zone brighter than the black frame by at least FAR_FINE_MIN[0] grey levels,
     a pattern inside with a standard deviation of at least FAR_FINE_MIN[1], and at least FAR_FINE_MIN[2] of the quiet zone
     brighter than the frame. The best FAR_FINE_MAX places (outside every tag read so far) get a look up-sampled 2x, like the
-    look at small outlines. It is added last, after every other look and after the look through `lens=`: what was read before stays as it is, in
+    look at small outlines; a read with 1 or 2 corrected bits needs SMALL_MIN_SCORE2. It is added last, after every other look and after the look through `lens=`: what was read before stays as it is, in
     the same order, with the same corners; a read of the same ID within 4 px of one that is already there is dropped.
     With `lens=` the reads of this look are only added at the end: they do not get the look through the lens. Same
     conditions as the look at small outlines (tilted=None, small_tags not "off", not nested). Cost (1 thread, synthetic
@@ -1405,11 +1405,12 @@ def _fine_quads(gray, found):
 
 def _fine_look(gray, out):
     """The reads of the small quadrilaterals of the full-resolution frame (#201), without those of an ID that `out`
-    already has within 4 px (so the merging of `_dedupe` never replaces what is there)."""
+    already has within 4 px (so the merging of `_dedupe` never replaces what is there). A read with 1 corrected bit needs
+    SMALL_MIN_SCORE2 here too: this look visits other square patterns of a tag's size, which can fit an ID 1 bit off."""
     new = _second_pass(gray, _fine_quads(gray, out), out, 1.0, 1.0, 1.0, FAR_FINE_MAX, None, grow=1.6, up=2.0,
                        min2=SMALL_MIN_SCORE2)
-    return [d for d in new
-            if not any(o.id == d.id and np.linalg.norm(d.corners.mean(0) - o.corners.mean(0)) <= 4 for o in out)]
+    return [d for d in new if (d.hamming < 1 or d.score is None or d.score >= SMALL_MIN_SCORE2)
+            and not any(o.id == d.id and np.linalg.norm(d.corners.mean(0) - o.corners.mean(0)) <= 4 for o in out)]
 
 
 def _tilt_texture(img, long_max=TILT_TEX_DIM[1], found=(), fx=1.0, fy=1.0):
