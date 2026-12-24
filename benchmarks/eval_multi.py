@@ -7,8 +7,12 @@
 陰性: 小さい ArUco / 小さい AprilTag / なし + 近い SaddleTag、雑然、far の配置。
 動画: 720p、60 フレーム、近いタグと遠い小さいタグが動く (左右の半分に分けて、跳ね返りながら動く)。
   `Tracker()` (far_tags 既定) と `Tracker(far_tags=False)` を同じフレームで比べる。
-変更前との一致: `--ref-src 別の木の src` で、その木の既定の `detect` (動画は `Tracker()`) の出力 (ID、四隅の配列、順番) の
-  ハッシュを同じ画像で取り (子プロセス、PYTHONPATH だけ差し替え)、`table` が突き合わせる。
+変更前との一致: `--ref-src 別の木の src` で、その木の既定の `detect` (動画は、`far_tags` のある木なら `Tracker(far_tags=False)`、
+  ない木なら `Tracker()`) の出力 (ID、四隅の配列、順番) のハッシュを同じ画像で取り (子プロセス、PYTHONPATH だけ差し替え)、
+  `table` が突き合わせる。
+変更前の `far_tags=True` (#199): その木が `far_tags` を持つときは、同じ画像で `detect(far_tags=True)` の採点、検出ごとのハッシュ、
+  陰性の余分、動画は `Tracker()` (far_tags 既定) の集計も取る。`table` は、オン (この木の `far_tags=True`) との差 (失った / 回復、
+  変更前の検出が ID・四隅の配列ごとオンに残るか、陰性、Tracker の動画) を出し、#199 の基準 1〜6 と 8 を判定する (基準 7 は別の道具)。
 
   PYTHONPATH=SRC OMP_NUM_THREADS=1 python benchmarks/eval_multi.py run   --out DIR [--cond 720_0_sharp ...] [--seeds 777 778]
         [--what static video] [--layouts far adj three] [--sizes 16 20 24 28 32] [--n 75] [--nvideo 10] [--workers 3]
@@ -64,6 +68,7 @@ PW = TAG + 2 * MARGIN                              # 近いタグの正方形の
 EDGE = 20                                          # 近いタグと画像の端の間 [px]
 NEAR_R, NEAR_OK = 60.0, 30.0                       # 近いタグの中心から、この距離以内の検出は近いタグの検出 / 読めた判定
 EPS = 1e-9
+KEEP_TOL = 0.01                       # 参考: 変更前の検出が同じ ID で、四隅がこの px 以内で残るか (判定は配列の完全一致)
 SHORT = {"SaddleTag": "sd", "ArUco": "ar", "AprilTag": "ap"}
 # 動画
 VQUALS = ("sharp", "blur", "noise")
@@ -176,6 +181,26 @@ def digest(ds):
     return h.hexdigest()[:16] + f".{len(ds)}"
 
 
+def det_keys(ds):
+    """検出ごとのハッシュ (ID、四隅の配列 float64)。別プロセスの結果と、同じ検出が残っているかを突き合わせる。"""
+    return [hashlib.sha1(np.int64(d.id).tobytes() + np.ascontiguousarray(d.corners, np.float64).tobytes()).hexdigest()[:12] for d in ds]
+
+
+def det_pts(ds):
+    """検出ごとの (ID、四隅)。ハッシュが違うとき、四隅がどれだけ違うかを見る (許容 KEEP_TOL)。"""
+    return [[int(d.id), np.asarray(d.corners, np.float64).tolist()] for d in ds]
+
+
+def loose_missing(ref_pts, on_pts):
+    """変更前の検出のうち、同じ ID で四隅の差が KEEP_TOL px 以内の検出がオンにないものの数。"""
+    return sum(1 for i, c in ref_pts if not any(j == i and np.abs(np.array(c) - np.array(d)).max() <= KEEP_TOL for j, d in on_pts))
+
+
+def has_far():
+    import inspect
+    return "far_tags" in inspect.signature(st.detect).parameters and "far_tags" in inspect.signature(st.Tracker).parameters
+
+
 def to_dets(ds):
     return [(int(d.id), np.asarray(d.corners, float)) for d in ds]
 
@@ -213,6 +238,7 @@ def run_static(a):
     res, tilt, q = CONDS[cond]
     W, H = RES[res]
     only = a["digest_only"]
+    far = only and has_far()
     ed.detectors()
     t0 = time.time()
     imgs = []
@@ -221,13 +247,17 @@ def run_static(a):
         nz = noise(seed, res, size, tilt, i)
         tid = sc["ids"]["SaddleTag"]
         pos = {lay: layout_pos(lay, sc, W, H) for lay in a["layouts"]}
-        rec = dict(i=i, ev={}, dg={}, geo={lay: geometry(sc, pos[lay], W, H) for lay in a["layouts"]}, neg={})
+        rec = dict(i=i, ev={}, dg={}, geo={lay: geometry(sc, pos[lay], W, H) for lay in a["layouts"]}, neg={}, f1={}, rf={}, rneg={})
         for bg in BGS:
             base = {m: small_img(sc, nz, m, bg, q) for m in METHODS}
             ds1 = st.detect(base["SaddleTag"])
             rec["dg"][f"one.{bg}"] = digest(ds1)
             if not only:
                 rec["ev"][f"one.{bg}"] = ec.classify(to_dets(ds1), tid, sc["center"], sc["corners"], size)[0]
+            if not only or far:              # 1 枚の画像の far_tags=True (オン、または変更前の木のもの)
+                ds1o = far_on(base["SaddleTag"])
+                ok1, wr1 = (int(x) for x in ec.classify(to_dets(ds1o), tid, sc["center"], sc["corners"], size)[:2])
+                rec["rf" if only else "f1"][f"one.{bg}"] = [ok1, det_keys(ds1o), det_pts(ds1o), wr1]
             for lay in a["layouts"]:
                 e = {}
                 for m in METHODS:
@@ -235,12 +265,16 @@ def run_static(a):
                     ds = st.detect(a2)
                     rec["dg"][f"{lay}.{bg}.{SHORT[m]}"] = digest(ds)
                     if only:
+                        if far and m == "SaddleTag":
+                            dso = far_on(a2)
+                            rec["rf"][f"{lay}.{bg}"] = [[int(x) for x in score(to_dets(dso), tid, sc, size, bcs)], det_keys(dso), det_pts(dso)]
                         continue
                     mid = sc["ids"][m]
                     if m == "SaddleTag":
                         dso = far_on(a2)
                         e["d"], e["o"] = score(to_dets(ds), tid, sc, size, bcs), score(to_dets(dso), tid, sc, size, bcs)
                         e["kp"] = kept(ds, dso)
+                        e["ko"], e["kq"] = det_keys(dso), det_pts(dso)
                     else:
                         e[SHORT[m]] = score(ec.detect_corners(m, a2, a["april_off"]), mid, sc, size, bcs)
                 if not only:
@@ -261,9 +295,11 @@ def run_static(a):
             rec["dg"][f"neg.{kind}.near"], rec["dg"][f"neg.{kind}.one"] = digest(d3), digest(d4)
             if not only:
                 rec["neg"][kind] = [extras(d3, bcs), extras(far_on(a3), bcs), len(d4)]
+            elif far:
+                rec["rneg"][kind] = extras(far_on(a3), bcs)
         imgs.append(rec)
     return dict(kind="static", seed=seed, cond=cond, size=size, chunk=chunk, n=n, layouts=list(a["layouts"]), only=only,
-                src=str(st.__file__), imgs=imgs, sec=round(time.time() - t0, 1))
+                src=str(st.__file__), far=far, imgs=imgs, sec=round(time.time() - t0, 1))
 
 
 # ---------------------------------------------------------------- 動画
@@ -388,7 +424,11 @@ def run_video(a):
                 frames, truth = v.frames(bg, q, [seed, 4, size, vi, VQUALS.index(q), BGS.index(bg)])
                 rec = dict(vi=vi, bg=bg, q=q, geo=v.geometry(truth))
                 if only:
-                    rec["dg"] = run_tracker(st.Tracker(), frames, truth, v)[1]           # 変更前の木の Tracker() の出力
+                    if has_far():                # 変更前の木: far_tags=False の出力のハッシュと、Tracker() (far_tags 既定) の集計
+                        rec["dg"] = run_tracker(st.Tracker(far_tags=False), frames, truth, v)[1]
+                        rec["rf"] = run_tracker(st.Tracker(), frames, truth, v)[0]
+                    else:
+                        rec["dg"] = run_tracker(st.Tracker(), frames, truth, v)[1]
                 else:
                     on, _ = run_tracker(st.Tracker(), frames, truth, v)
                     off, rec["dg"] = run_tracker(st.Tracker(far_tags=False), frames, truth, v)
@@ -535,8 +575,19 @@ def pct(k, n):
 def collect(path, seeds):
     """静止画の行を、評価 (cond, layout, bg) ごとの足し込みと、陰性、変更前との突き合わせに."""
     d = Path(path)
-    ev, neg, geo = {}, {}, {}
+    ev, neg, geo, one = {}, {}, {}, {}
     dg, tasks, srcs = {}, set(), set()
+    ref, rf, rneg, rsrcs = {}, {}, {}, set()           # 変更前の木: 既定のハッシュ、far_tags=True の採点と検出のハッシュ、陰性の余分
+    for f in sorted((d / "ref").glob("s_*.jsonl")) if (d / "ref").exists() else []:
+        for r in load_rows(f):
+            if r["seed"] in seeds:
+                rsrcs.add(r["src"])
+                for im in r["imgs"]:
+                    for k, v in im["dg"].items():
+                        ref[(r["seed"], r["cond"], r["size"], im["i"], k)] = v
+                    if im.get("rf"):
+                        rf[(r["seed"], r["cond"], r["size"], im["i"])] = im["rf"]
+                        rneg[(r["seed"], r["cond"], r["size"], im["i"])] = im["rneg"]
     for f in sorted(d.glob("s_*.jsonl")):
         for r in load_rows(f):
             if r["seed"] not in seeds or r["only"]:
@@ -552,6 +603,20 @@ def collect(path, seeds):
                     x["n"] += 1
                     x["bad"] = [b + 1 - v for b, v in zip(x["bad"], g[:4])]
                     x["gap"].append(g[4])
+                ikey = (r["seed"], r["cond"], r["size"], im["i"])
+                rr_all = rf.get(ikey, {})
+                for k, (ok1, keys1, pts1, wr1) in im.get("f1", {}).items():           # 1 枚の画像の far_tags=True: 変更前との差
+                    x = one.setdefault((r["cond"], k.split(".")[1]), dict(n=0, on=0, cmp=0, ref=0, lost=0, gain=0, kfail=0, kloose=0, wrong=0))
+                    x["n"] += 1
+                    x["on"] += ok1
+                    x["wrong"] += wr1
+                    if k in rr_all:
+                        x["cmp"] += 1
+                        x["ref"] += rr_all[k][0]
+                        x["lost"] += int(rr_all[k][0] == 1 and ok1 == 0)
+                        x["gain"] += int(rr_all[k][0] == 0 and ok1 == 1)
+                        x["kfail"] += int(not set(rr_all[k][1]) <= set(keys1))
+                        x["kloose"] += int(loose_missing(rr_all[k][2], pts1) > 0)
                 for k, e in im["ev"].items():
                     if k.startswith("one."):
                         continue
@@ -572,30 +637,42 @@ def collect(path, seeds):
                         c[m + "_far"] = c.get(m + "_far", 0) + e[m][2]
                         c[m + "_nearbad"] = c.get(m + "_nearbad", 0) + (1 - e[m][3]) + e[m][4]
                     c["kept_fail"] = c.get("kept_fail", 0) + 1 - e["kp"][0]
+                    if k in rr_all:               # 変更前の far_tags=True と同じ画像で比べる
+                        rs, rkeys, rpts = rr_all[k]
+                        for name, val in (("rf_n", 1), ("rf_ok", rs[0]), ("rf_wrong", rs[1]), ("rf_far", rs[2]),
+                                          ("rf_nearbad", (1 - rs[3]) + rs[4]), ("lost", int(rs[0] == 1 and e["o"][0] == 0)),
+                                          ("gain", int(rs[0] == 0 and e["o"][0] == 1)),
+                                          ("rkeep_fail", int(not set(rkeys) <= set(e["ko"]))),
+                                          ("rkeep_loose", int(loose_missing(rpts, e["kq"]) > 0))):
+                            c[name] = c.get(name, 0) + val
                     c["prefix_fail"] = c.get("prefix_fail", 0) + 1 - e["kp"][1]
                     for m in ("ar", "ap"):
                         c[m + "_wrong"] = c.get(m + "_wrong", 0) + e[m][1]
                 for kind, v in im["neg"].items():
-                    x = neg.setdefault((r["cond"], kind), dict(n=0, d=0, o=0, one=0, o_img=0, one_img=0))
+                    x = neg.setdefault((r["cond"], kind), dict(n=0, d=0, o=0, one=0, o_img=0, one_img=0, rn=0, ro=0))
                     x["n"] += 1
+                    if kind in rneg.get(ikey, {}):
+                        x["rn"] += 1
+                        x["ro"] += rneg[ikey][kind]
                     x["d"] += v[0]
                     x["o"] += v[1]
                     x["one"] += v[2]
                     x["o_img"] += int(v[1] > 0)
                     x["one_img"] += int(v[2] > 0)
-    ref = {}
-    for f in sorted((d / "ref").glob("s_*.jsonl")) if (d / "ref").exists() else []:
-        for r in load_rows(f):
-            if r["seed"] in seeds:
-                for im in r["imgs"]:
-                    for k, v in im["dg"].items():
-                        ref[(r["seed"], r["cond"], r["size"], im["i"], k)] = v
-    return dict(ev=ev, neg=neg, geo=geo, dg=dg, ref=ref, tasks=tasks, srcs=srcs)
+    return dict(ev=ev, neg=neg, geo=geo, dg=dg, ref=ref, tasks=tasks, srcs=srcs, one=one, rsrcs=rsrcs)
 
 
 def collect_video(path, seeds):
     d = Path(path)
     ev, geo, dg, ref, tasks, srcs = {}, [0, 0, 0, 0], {}, {}, set(), set()
+    rfv = {}                                           # 変更前の木の Tracker() (far_tags 既定) の集計
+    for f in sorted((d / "ref").glob("v_*.jsonl")) if (d / "ref").exists() else []:
+        for r in load_rows(f):
+            if r["seed"] in seeds:
+                for v in r["vids"]:
+                    ref[(r["seed"], r["size"], v["vi"], v["bg"], v["q"])] = v["dg"]
+                    if v.get("rf"):
+                        rfv[(r["seed"], r["size"], v["vi"], v["bg"], v["q"])] = v["rf"]
     for f in sorted(d.glob("v_*.jsonl")):
         for r in load_rows(f):
             if r["seed"] not in seeds or r["only"]:
@@ -608,8 +685,12 @@ def collect_video(path, seeds):
                 dg[key] = v["dg"]
                 geo[0] += 1
                 geo[1:] = [g + b for g, b in zip(geo[1:], v["geo"])]
-                x = ev.setdefault((v["bg"], v["q"]), dict(n=0, on={}, off={}, sz={}))
+                x = ev.setdefault((v["bg"], v["q"]), dict(n=0, on={}, off={}, sz={}, rn=0, ref={}))
                 x["n"] += 1
+                if key in rfv:
+                    x["rn"] += 1
+                    for k, val in rfv[key].items():
+                        x["ref"][k] = x["ref"].get(k, 0) + val
                 s = x["sz"].setdefault(r["size"], dict(n=0, on=0, off=0))
                 s["n"] += 1
                 s["on"] += v["on"]["small"]
@@ -617,11 +698,6 @@ def collect_video(path, seeds):
                 for w in ("on", "off"):
                     for k, val in v[w].items():
                         x[w][k] = x[w].get(k, 0) + val
-    for f in sorted((d / "ref").glob("v_*.jsonl")) if (d / "ref").exists() else []:
-        for r in load_rows(f):
-            if r["seed"] in seeds:
-                for v in r["vids"]:
-                    ref[(r["seed"], r["size"], v["vi"], v["bg"], v["q"])] = v["dg"]
     return dict(ev=ev, geo=geo, dg=dg, ref=ref, tasks=tasks, srcs=srcs)
 
 
@@ -704,7 +780,7 @@ def cmd_table(a):
     cmp_v = [(k, v, V["ref"].get(k)) for k, v in V["dg"].items()]
     haveV = [(k, v, r) for k, v, r in cmp_v if r is not None]
     diffV = [(k, v, r) for k, v, r in haveV if v != r]
-    print(f"動画 (far_tags=False の Tracker と 変更前の Tracker()): 比べた {len(haveV)} / {len(cmp_v)}、違い {len(diffV)}")
+    print(f"動画 (far_tags=False の Tracker と 変更前の木の同じ設定 (far_tags がない木では Tracker())): 比べた {len(haveV)} / {len(cmp_v)}、違い {len(diffV)}")
     for k, v, r in diffV[:10]:
         print("  違い", k, v, r)
     by_cond = {}
@@ -745,6 +821,8 @@ def cmd_table(a):
                   f"{on['full'] / x['n']:.2f} / {off['full'] / x['n']:.2f} | {sz} | {'ok' if j else 'NG'} |")
     res["video"] = {f"{k[0]}.{k[1]}": v for k, v in V["ev"].items()}
     print(f"\n動画の配置の確認 (動画数 {V['geo'][0]}、フレームの数えそこない): 小さいタグが画面外 {V['geo'][1]}、近いタグが画面外 {V['geo'][2]}、重なる {V['geo'][3]}")
+    # ---- #199: 変更前の far_tags=True との比較 (基準 1〜6、8)
+    table_199(a, S, V, seeds, n_unit, c3, bool(cmp_v) and len(haveV) == len(cmp_v) and not diffV, res)
     # ---- まとめ
     print("\n### 判定のまとめ\n")
     n1 = len(rows)
@@ -760,7 +838,7 @@ def cmd_table(a):
         ("5a 別 ID (オン、評価の合計で 0)", c5w == 0 and full_s, f"{c5w} 件"),
         ("5b 陰性 (オンの余分 <= 1枚の既定の検出、条件ごと)", bool(neg_ok) and all(neg_ok) and len(neg_ok) == len(CONDS) and full_s, f"{sum(neg_ok)}/{len(neg_ok)} 条件で合格"),
         ("7 Tracker (小さい・近いタグのフレーム数、別 ID、近い周りと遠方の余分、無地鮮明 95%、全画面検出 <= off の 1.10 倍)", bool(c7) and all(c7) and full_v, f"{sum(c7)}/{len(c7)} 評価で合格"),
-        ("7 の「変更前」= far_tags=False の Tracker が、変更前の Tracker() と完全一致", same_v and full_v, f"比べた {len(haveV)}/{len(cmp_v)}、違い {len(diffV)}"),
+        ("7 の「変更前」= far_tags=False の Tracker が、変更前の木の同じ設定 (far_tags がない木では Tracker()) と完全一致", same_v and full_v, f"比べた {len(haveV)}/{len(cmp_v)}、違い {len(diffV)}"),
         ("枚数がそろっている (静止画と陰性は 1 評価 %d 枚、動画は 1 評価 %d 本)" % (n_unit, n_vid), full_s and full_v, f"足りない塊: 静止画 {len(miss_s)}、動画 {len(miss_v)}"),
         ("配置 (画面の外に出ない・重ならない)", geo_ok and full_s and full_v and not any(V["geo"][1:]), ""),
     ]
@@ -769,6 +847,124 @@ def cmd_table(a):
         print(f"- {'合格' if ok else '不合格/未完'}: {k} ({note})")
     if a.write_json:
         json.dump(res, open(a.write_json, "w"), ensure_ascii=False, indent=1, default=float)
+
+
+EFFECT = {"720_0_sharp": 9.0, "720_45_sharp": 8.0, "720_60_sharp": 6.0, "720_0_blur": 4.0, "720_0_noise": 9.0,
+          "1080_0_sharp": 4.5, "1080_45_blur": 3.0}      # 基準 2: 雑然、3 配置の合計の「オン − 変更前」の下限 [点] (#199)
+EFFECT_FAR = 87.0                                         # 基準 2: 720p 正面 鮮明 雑然 far のオンの検出率の下限 [%]
+VIDEO_GAIN = 8.0                                          # 基準 8: 雑然 鮮明の小さいタグのフレームの増え [点] の下限
+
+
+def table_199(a, S, V, seeds, n_unit, c3, same_v, res):
+    """#199 の基準 1〜6 と 8: オン (この木の far_tags=True) を、変更前の木の far_tags=True と同じ画像で比べる。"""
+    out = {}
+    have_ref = bool(S["rsrcs"])
+    print("\n### #199: オン (far_tags=True) と変更前 (--ref-src の木の far_tags=True) の比較\n")
+    print(f"変更前の木: {sorted(S['rsrcs'])}\n")
+    ev = S["ev"]
+    full = {k: x["c"].get("rf_n", 0) == x["n"] for k, x in ev.items()}
+    all_cmp = have_ref and bool(ev) and all(full.values()) and all(x["n"] == x["cmp"] for x in S["one"].values()) and bool(S["one"])
+    print("| 評価 | n | 変更前 | オン | オン−変更前 | 失った | 回復 | 変更前の検出が残らない (配列の一致) | (参考) 同じ ID で四隅 0.01 px 超のずれ | 近い不良 変更前/オン | 別ID 変更前/オン |\n|" + "---|" * 11)
+    lost_tot, keep_tot, nb_on, wrong_on, loose_tot = 0, 0, 0, 0, 0
+    for cond in CONDS:
+        for lay in LAYOUTS:
+            for bg in BGS:
+                x = ev.get((cond, lay, bg))
+                if not x:
+                    continue
+                c, n = x["c"], x["n"]
+                lost_tot += c.get("lost", 0)
+                keep_tot += c.get("rkeep_fail", 0)
+                loose_tot += c.get("rkeep_loose", 0)
+                nb_on += c["o_nearbad"]
+                wrong_on += c["o_wrong"]
+                print(f"| {cond} {lay} {bg} | {n} | {pct(c.get('rf_ok', 0), n):.1f} | {pct(c['o_ok'], n):.1f} | {pct(c['o_ok'] - c.get('rf_ok', 0), n):+.1f} | "
+                      f"{c.get('lost', 0)} | {c.get('gain', 0)} | {c.get('rkeep_fail', 0)} | {c.get('rkeep_loose', 0)} | {c.get('rf_nearbad', 0)}/{c['o_nearbad']} | {c.get('rf_wrong', 0)}/{c['o_wrong']} |")
+    print(f"\n1 枚だけの画像 (far_tags=True。1 評価 = 条件 × 背景、{n_unit} 枚):\n")
+    print("| 評価 | n | 変更前 | オン | 失った | 回復 | 変更前の検出が残らない (配列の一致) | (参考) 同じ ID で四隅 0.01 px 超のずれ | 別ID オン |\n|" + "---|" * 9)
+    one_lost = one_keep = 0
+    for (cond, bg), x in sorted(S["one"].items(), key=lambda kv: (list(CONDS).index(kv[0][0]), kv[0][1])):
+        one_lost += x["lost"]
+        one_keep += x["kfail"]
+        print(f"| {cond} one {bg} | {x['n']} | {pct(x['ref'], x['n']):.1f} | {pct(x['on'], x['n']):.1f} | {x['lost']} | {x['gain']} | {x['kfail']} | {x['kloose']} | {x['wrong']} |")
+    n_ev, n_one = len(ev), len(S["one"])
+    # 基準 1
+    out["1"] = (all_cmp and n_ev == 42 and n_one == 14 and lost_tot == 0 and one_lost == 0,
+                f"{n_ev} 評価で失った {lost_tot} 枚、1 枚だけの {n_one} 評価で失った {one_lost} 枚 (変更前と比べた評価 {sum(full.values())}/{n_ev})")
+    # 基準 2
+    print("\n基準 2 (雑然、3 配置の合計): 条件ごとの オン − 変更前 [点]\n")
+    print("| 条件 | n | 変更前 | オン | 差 | 下限 | 判定 |\n|---|---|---|---|---|---|---|")
+    ok2 = bool(ev)
+    for cond, lo in EFFECT.items():
+        xs = [ev.get((cond, lay, "busy")) for lay in LAYOUTS]
+        if not all(xs):
+            ok2 = False
+            continue
+        n = sum(x["n"] for x in xs)
+        ro, oo = sum(x["c"].get("rf_ok", 0) for x in xs), sum(x["c"]["o_ok"] for x in xs)
+        j = pct(oo - ro, n) >= lo - EPS and n == 3 * n_unit
+        ok2 &= j
+        print(f"| {cond} | {n} | {pct(ro, n):.1f} | {pct(oo, n):.1f} | {pct(oo - ro, n):+.1f} | {lo:+.1f} | {'ok' if j else 'NG'} |")
+    xf = ev.get(("720_0_sharp", "far", "busy"))
+    jf = bool(xf) and pct(xf["c"]["o_ok"], xf["n"]) >= EFFECT_FAR - EPS
+    print(f"\n720p 正面 鮮明 雑然 far のオン: {pct(xf['c']['o_ok'], xf['n']) if xf else float('nan'):.1f}% (下限 {EFFECT_FAR}%) {'ok' if jf else 'NG'}")
+    out["2"] = (all_cmp and ok2 and jf, f"7 条件の効き目と 720p 正面 鮮明 雑然 far の {EFFECT_FAR}% 以上")
+    # 基準 3
+    pl = [(k, x) for k, x in ev.items() if k[2] == "plain"]
+    bad3 = [k for k, x in pl if x["c"]["o_ok"] < x["c"].get("rf_ok", 0)]
+    out["3"] = (all_cmp and len(pl) == 21 and not bad3, f"無地 {len(pl)} 評価のうちオンが変更前を下回る評価 {len(bad3)}" + (f" {bad3[:3]}" if bad3 else ""))
+    # 基準 4
+    out["4"] = (all_cmp and n_ev == 42 and nb_on == 0 and keep_tot == 0 and one_keep == 0,
+                f"近いタグが 1 回ずつでない (オン) {nb_on}、変更前の検出が ID・四隅の配列ごとオンに残らない画像 {keep_tot} (1 枚だけ {one_keep})。"
+                f"参考: 同じ ID で四隅が {KEEP_TOL} px 超ずれる画像 {loose_tot} (1 枚だけ {sum(x['kloose'] for x in S['one'].values())})")
+    # 基準 5
+    out["5"] = (c3 and same_v and all_cmp and n_ev == 42 and len(V["ev"]) == 6, "既定の detect の出力 (全画像) と Tracker(far_tags=False) の出力 (全フレーム) が変更前と一致")
+    # 基準 6 (別 ID は、近いタグがある画像と 1 枚だけの画像の両方で 0)
+    one_wrong = sum(x["wrong"] for x in S["one"].values())
+    print("\n基準 6 (陰性): 条件ごとの余分な検出の数 (オン / 変更前)。種類ごとは参考、判定は条件の合計\n")
+    print("| 条件 | ArUco | AprilTag | なし | 合計 | 判定 |\n|---|---|---|---|---|---|")
+    ok6 = True
+    n_neg = 0
+    for cond in CONDS:
+        xs = [S["neg"].get((cond, k)) for k in NEG_KINDS]
+        if not all(xs):
+            ok6 = False
+            continue
+        n_neg += 1
+        to, tr = sum(x["o"] for x in xs), sum(x["ro"] for x in xs)
+        j = all(x["rn"] == x["n"] for x in xs) and to <= tr
+        ok6 &= j
+        print(f"| {cond} | " + " | ".join(f"{x['o']}/{x['ro']}" for x in xs) + f" | {to}/{tr} | {'ok' if j else 'NG'} |")
+    out["6"] = (all_cmp and wrong_on == 0 and one_wrong == 0 and ok6 and n_neg == len(CONDS), f"別 ID (オン) {wrong_on} 件、1 枚だけ {one_wrong} 件、陰性 {n_neg} 条件で変更前以下かどうか")
+    # 基準 8
+    print("\n基準 8 (Tracker の動画): 既定の Tracker() の、変更前 → オン\n")
+    print("| 背景 画質 | 本数 | 小さいタグ % 変更前 → オン | 差 | 近いタグ % | 別ID | 近い周りの余分 | 遠方の検出 | 全画面検出 (1 本あたり) | 判定 |\n|" + "---|" * 10)
+    ok8, n8, n_vid = True, 0, len(SIZES) * a.nvideo * len(seeds)
+    for bg in BGS:
+        for q in VQUALS:
+            x = V["ev"].get((bg, q))
+            if not x:
+                ok8 = False
+                continue
+            fr = x["n"] * NFRAMES
+            on, rf = x["on"], x["ref"]
+            if x["rn"] != x["n"] or x["n"] != n_vid:
+                ok8 = False
+            j = (x["rn"] == x["n"] and on["small"] >= rf.get("small", 0) and on["near"] >= rf.get("near", 0) and on["wrong"] <= rf.get("wrong", 0)
+                 and on["nwrong"] <= rf.get("nwrong", 0) and on["far"] <= rf.get("far", 0) and on["full"] <= FULL_MAX * rf.get("full", 0) + EPS)
+            if (bg, q) == ("busy", "sharp"):
+                j = j and pct(on["small"] - rf.get("small", 0), fr) >= VIDEO_GAIN - EPS
+            ok8 &= j
+            n8 += 1
+            print(f"| {bg} {q} | {x['n']} | {pct(rf.get('small', 0), fr):.1f} → {pct(on['small'], fr):.1f} | {pct(on['small'] - rf.get('small', 0), fr):+.1f} | "
+                  f"{pct(rf.get('near', 0), fr):.1f} → {pct(on['near'], fr):.1f} | {rf.get('wrong', 0)} → {on['wrong']} | {rf.get('nwrong', 0)} → {on['nwrong']} | "
+                  f"{rf.get('far', 0)} → {on['far']} | {rf.get('full', 0) / x['n']:.2f} → {on['full'] / x['n']:.2f} | {'ok' if j else 'NG'} |")
+    out["8"] = (ok8 and n8 == 6, f"{n8} 評価 (各 {n_vid} 本)。小さいタグ ≥ 変更前、雑然 鮮明は +{VIDEO_GAIN} 点以上、近いタグ ≥、別 ID・余分 ≤、全画面検出 ≤ {FULL_MAX} 倍")
+    print("\n### #199 の基準ごとの判定 (基準 7 は別の道具で測る)\n")
+    for k in ("1", "2", "3", "4", "5", "6", "8"):
+        print(f"- 基準 {k}: {'合格' if out[k][0] else '不合格/未完'} ({out[k][1]})")
+    res["crit199"] = {k: dict(ok=bool(v[0]), note=v[1]) for k, v in out.items()}
+    return out
 
 
 # ---------------------------------------------------------------- 画像を書き出して見る

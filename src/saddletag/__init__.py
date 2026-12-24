@@ -985,9 +985,16 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     corners, scaled FAR_ERASE times about its centre) are taken out of the texture map first, so that a small tag
     next to a big one does not merge into the big one's blob. It acts only with tilted=None and small_tags other than
     "off" (tilted=False never looks at texture, tilted=True already does it in every frame), and not in the nested
-    calls of `lens=` and `Tracker` crops. Cost: a frame with a tag takes about 19 to 29 % longer on
-    synthetic 720p / 1080p frames (one tag; measured in #195). Default False: results and speed are those of the
+    calls of `lens=` and `Tracker` crops. Cost: a frame with one tag takes about 27 to 33 % longer on
+    synthetic 1080p / 720p frames, with the look at small outlines below (measured in #199). Default False: results and speed are those of the
     plain call, which looks at the texture only when nothing else was found.
+    far_tags=True also gives the outlines of FAR_SMALL_MIN to 4 * M points (too short for the small-blob look above, which
+    starts at 4 * M) a second look, up-sampled 2x, for at most FAR_SMALL_MAX places per frame of their own (they do not use
+    up SMALL_MAX): the same kind of blobs (outer outline of a dark blob, compact, convex, textured middle) that
+    change black/white at least FAR_SMALL_CROSS times along four lines through the box, the most changes first. It runs
+    in a frame with a detection or without, after every other look (whose reads stay as they are), when tilted=None,
+    small_tags is not "off", the call is not nested and the work image is less than twice the frame's size. A read with 2
+    corrected bits needs SMALL_MIN_SCORE2.
 
     backlight=True: a bright window or lamp behind a dim tag (a paper tag against a window) lifts the local mean of
     the binarisation above the whole tag, so paper and frame merge into one blob and no quad comes out. A frame in
@@ -1205,6 +1212,10 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     if backlight and _quads is None and _k is None and _has_glare(small_img):
         out += _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occluded, refine,
                             small_tags, tilted)
+    if far_tags and second and _k is None and tilted is None and _quads is None:
+        far_small = _far_small(contours, binary, small_img, min_std)
+        if far_small:
+            out += _second_pass(gray, far_small, out, fx, fy, f, FAR_SMALL_MAX, kc, up=2.0, min2=SMALL_MIN_SCORE2)
     if lens is not None:
         from .lens import relook
         out = relook(gray, _dedupe(out), lens, work_size=work_size, refine=refine, small_tags=small_tags,
@@ -1321,6 +1332,9 @@ TILT_TEX_DIM = (6, 140)  # ... and whose bounding box short side is at least / l
 TILT_AUTO_MAX = 2      # tilted=None: a frame with no detection gets the texture look for at most this many places
 TILT_AUTO_LONG = 80    # ... whose bounding box long side is at most this (work px)
 FAR_ERASE = 1.3        # far_tags=True: a tag that was read is erased from the texture map, corners scaled this much (#195)
+FAR_SMALL_MIN = 20     # far_tags=True: the second look at small outlines also takes outlines of at least this many points (#199)
+FAR_SMALL_MAX = 2      # ... for at most this many places per frame (a quota of its own: SMALL_MAX is not used up)
+FAR_SMALL_CROSS = 6    # ... whose pattern changes black/white at least this many times (SMALL_CROSS counts the 40-point outlines)
 
 
 def _tilt_texture(img, long_max=TILT_TEX_DIM[1], found=(), fx=1.0, fy=1.0):
@@ -1346,6 +1360,32 @@ def _tilt_texture(img, long_max=TILT_TEX_DIM[1], found=(), fx=1.0, fy=1.0):
         x, y, bw, bh = (int(v) for v in s[i, :4])
         v = cv2.mean(q[y:y + bh, x:x + bw], (lab[y:y + bh, x:x + bw] == i + 1).astype(np.uint8))[0]
         res.append((v, (x * 2, y * 2, bw * 2, bh * 2)))
+    return res
+
+
+def _far_small(contours, binary, img, min_std):
+    """far_tags=True (#199): (changes, compactness) and bounding box of the small outlines of FAR_SMALL_MIN to 4 * M points
+    that the small-blob look does not take (it starts at 4 * M): the outer outline of a dark blob (no holes), compact,
+    convex, with a textured middle and at least FAR_SMALL_CROSS black/white changes along four lines through the box."""
+    res = []
+    for cnt in contours:
+        n = len(cnt)
+        if not FAR_SMALL_MIN <= n < 4 * M:
+            continue
+        area = cv2.contourArea(cnt, True)
+        if area >= 0:
+            continue
+        area = -area
+        comp = area / (n / 4.0) ** 2
+        if comp <= SMALL_COMPACT or area <= 0.85 * cv2.contourArea(cv2.convexHull(cnt)):
+            continue
+        bx, by, bw, bh = cv2.boundingRect(cnt)
+        inner = img[by + bh // 4:by + bh - bh // 4, bx + bw // 4:bx + bw - bw // 4]
+        if not inner.size or cv2.meanStdDev(inner)[1][0, 0] <= min_std:
+            continue
+        c = _crossings(binary, bx, by, bw, bh)
+        if c >= FAR_SMALL_CROSS:
+            res.append(((c, comp), (bx, by, bw, bh)))
     return res
 
 
