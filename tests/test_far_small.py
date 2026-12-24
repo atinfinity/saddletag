@@ -203,3 +203,15 @@ def test_strong_blur_still_gets_a_frame_where_only_this_look_reads(monkeypatch):
     monkeypatch.setattr(st, "_strong_motion", lambda *a, **k: calls.append(1) or real(*a, **k))
     assert [d.id for d in st.detect(img, far_tags=True, strong_blur=True)] == [sid]
     assert calls == [1]
+
+
+def test_backlight_looks_before_this_look(monkeypatch):
+    """This look comes after the backlight look, so the reads of that look stay as they are."""
+    _, img = _clutter(SEEDS[0])
+    order = []
+    unlit, small = st._unlit_pass, st._far_small
+    monkeypatch.setattr(st, "_has_glare", lambda *a, **k: True)
+    monkeypatch.setattr(st, "_unlit_pass", lambda *a, **k: order.append("backlight") or unlit(*a, **k))
+    monkeypatch.setattr(st, "_far_small", lambda *a, **k: order.append("far_small") or small(*a, **k))
+    st.detect(img, far_tags=True, backlight=True)
+    assert order == ["backlight", "far_small"]

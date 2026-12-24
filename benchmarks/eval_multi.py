@@ -780,7 +780,7 @@ def cmd_table(a):
     cmp_v = [(k, v, V["ref"].get(k)) for k, v in V["dg"].items()]
     haveV = [(k, v, r) for k, v, r in cmp_v if r is not None]
     diffV = [(k, v, r) for k, v, r in haveV if v != r]
-    print(f"動画 (far_tags=False の Tracker と 変更前の Tracker()): 比べた {len(haveV)} / {len(cmp_v)}、違い {len(diffV)}")
+    print(f"動画 (far_tags=False の Tracker と 変更前の木の同じ設定 (far_tags がない木では Tracker())): 比べた {len(haveV)} / {len(cmp_v)}、違い {len(diffV)}")
     for k, v, r in diffV[:10]:
         print("  違い", k, v, r)
     by_cond = {}
