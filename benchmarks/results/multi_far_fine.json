@@ -2771,5 +2771,16 @@
     }
    ]
   }
- ]
+ ],
+ "photo": {
+  "n": 575,
+  "ref_total": 0,
+  "new_total": 0,
+  "images_more": 0,
+  "more": [],
+  "prefix_fail": 0,
+  "default_diff": 0,
+  "ok": true,
+  "full": true
+ }
 }
