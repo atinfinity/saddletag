@@ -985,8 +985,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     corners, scaled FAR_ERASE times about its centre) are taken out of the texture map first, so that a small tag
     next to a big one does not merge into the big one's blob. It acts only with tilted=None and small_tags other than
     "off" (tilted=False never looks at texture, tilted=True already does it in every frame), and not in the nested
-    calls of `lens=` and `Tracker` crops. Cost: a frame with a tag takes about 19 to 29 % longer on
-    synthetic 720p / 1080p frames (one tag; measured in #195). Default False: results and speed are those of the
+    calls of `lens=` and `Tracker` crops. Cost: a frame with one tag takes about 27 to 33 % longer on
+    synthetic 1080p / 720p frames, with the look at small outlines below (measured in #199). Default False: results and speed are those of the
     plain call, which looks at the texture only when nothing else was found.
     far_tags=True also gives the outlines of FAR_SMALL_MIN to 4 * M points (too short for the small-blob look above, which
     starts at 4 * M) a second look, up-sampled 2x, for at most FAR_SMALL_MAX places per frame of their own (they do not use
