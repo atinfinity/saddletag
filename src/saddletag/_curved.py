@@ -65,24 +65,60 @@ def project(H, X, m):
     return _hom(H, m + _mono(m, 3) @ X)
 
 
+def _coarse_map(H, X, deg):
+    """image position of the coarse grid nodes (27 x 27 x 2, float32) for the sheet with displacement X (None: plane)"""
+    return _hom(H, _CG if X is None else _CG + _MG[deg] @ X).astype(np.float32)
+
+
 def _rectify(gray, H, X, deg):
-    p = _hom(H, _CG if X is None else _CG + _MG[deg] @ X).astype(np.float32)
+    p = _coarse_map(H, X, deg)
     # bilinear upsampling of the coarse map
     p = p[_i0] * (1 - _w)[:, None, None].astype(np.float32) + p[_i0 + 1] * _w[:, None, None].astype(np.float32)
     p = p[:, _i0] * (1 - _w)[None, :, None].astype(np.float32) + p[:, _i0 + 1] * _w[None, :, None].astype(np.float32)
     return cv2.remap(gray, p, None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
+_H2 = int(1.0 * S)                         # half width (rectified px) of the band across an edge
+_A, _Z = int(B * S), int((B + M) * S)      # rectified px of the near and far sides of the frame
+_PL = np.stack([(_T + B) * S, (_T + B) * S - 1], 1).astype(int)[:, :, None]      # (place, pixel and the one before it, 1)
+_NEAR = np.broadcast_to(_A + _H2 - 1 - np.arange(2 * _H2), (_nt, 2, 2 * _H2))   # across the edge, outside to inside
+_FAR = np.broadcast_to(_Z - _H2 + np.arange(2 * _H2), (_nt, 2, 2 * _H2))
+_PLB = np.broadcast_to(_PL, (_nt, 2, 2 * _H2))
+# pixels of the four edge bands in the rectified image (side, place, pixel and the one before it, across): top, right,
+# bottom, left (the top and left bands run from outside to inside, so they are read backwards)
+_ROWS = np.stack([_NEAR, _PLB, _FAR, _PLB])
+_COLS = np.stack([_PLB, _FAR, _PLB, _NEAR])
+
+
+_SR, _SC = (a.reshape(-1, 2 * _H2) for a in (_ROWS, _COLS))      # (4 * 20 * 2, 24)
+_NC = len(_CI)
+_f0 = (_i0[_SR] * _NC + _i0[_SC]).ravel()          # flat index of the coarse node at the top left of each pixel
+_wr, _wc = (_w[a].astype(np.float32)[..., None] for a in (_SR, _SC))
+_ar, _ac = ((1 - _w[a]).astype(np.float32)[..., None] for a in (_SR, _SC))
+
+
 def _edge_offsets(R):
     """outward offset (modules) of the paper/frame edge at _EDGE, by the half-level crossing nearest to the prediction"""
-    F = R.astype(np.float32)
-    h = int(1.0 * S)
-    i = ((_T + B) * S).astype(int)
-    a, b = int(B * S), int((B + M) * S)
-    st = np.stack([(F[a - h:a + h, :][:, i] + F[a - h:a + h, :][:, i - 1]).T[:, ::-1],
-                   (F[i, b - h:b + h] + F[i - 1, b - h:b + h]),
-                   (F[b - h:b + h, :][:, i] + F[b - h:b + h, :][:, i - 1]).T,
-                   (F[i, a - h:a + h] + F[i - 1, a - h:a + h])[:, ::-1]]).reshape(4 * _nt, 2 * h) / 2
+    return _offsets(R[_ROWS, _COLS].astype(np.float32))
+
+
+def _strip_offsets(gray, H, X, deg):
+    """`_edge_offsets` of the rectified image, sampled on the edge strips only (the rest of the image is not needed)"""
+    p = _coarse_map(H, X, deg)
+    # the same arithmetic, in the same order, as the upsampling in `_rectify`
+    p = p.reshape(-1, 2)
+    sh = _SR.shape + (2,)
+    q0 = p.take(_f0, 0).reshape(sh) * _ar + p.take(_f0 + _NC, 0).reshape(sh) * _wr
+    q1 = p.take(_f0 + 1, 0).reshape(sh) * _ar + p.take(_f0 + _NC + 1, 0).reshape(sh) * _wr
+    m = q0 * _ac + q1 * _wc
+    v = cv2.remap(gray, m, None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return _offsets(v.reshape(_ROWS.shape).astype(np.float32))
+
+
+def _offsets(v):
+    """`_edge_offsets` from the gray values `v` (4, places, 2, 24) at `_ROWS`, `_COLS`"""
+    st = ((v[:, :, 0] + v[:, :, 1]) / 2).reshape(4 * _nt, 2 * _H2)
+    h = _H2
     lo, hi = st[:, :h].min(1), st[:, h:].max(1)
     mid = ((lo + hi) / 2)[:, None]
     c = (st[:, :-1] <= mid) & (st[:, 1:] > mid)
@@ -244,7 +280,7 @@ def corners(gray, H, mod, pts):
     su = _hom(np.linalg.inv(H), pts) - mod
     if (su ** 2).sum(1).mean() < MIN_BEND ** 2:      # the measured saddles already lie on a plane
         return None
-    o, ok = _edge_offsets(_rectify(gray, H, None, 3))
+    o, ok = _strip_offsets(gray, H, None, 3)
     if ok.sum() < 76:
         return None
     ev = float(np.sqrt(np.mean(o ** 2)))
@@ -254,7 +290,7 @@ def corners(gray, H, mod, pts):
     for deg in (3, 4):
         X, er, sr = _fit(deg, o, ok, mod, su)
         for _ in range(2):
-            o2, ok2 = _edge_offsets(_rectify(gray, H, X, deg))
+            o2, ok2 = _strip_offsets(gray, H, X, deg)
             if ok2.sum() < 76:
                 return None
             X, er, sr = _fit(deg, _NE[deg] @ np.r_[X[:, 0], X[:, 1]] + o2, ok2, mod, su)
