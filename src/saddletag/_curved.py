@@ -112,6 +112,10 @@ def _strip_offsets(gray, H, X, deg):
     q0 = p.take(_f0, 0).reshape(sh) * _ar + p.take(_f0 + _NC, 0).reshape(sh) * _wr
     q1 = p.take(_f0 + 1, 0).reshape(sh) * _ar + p.take(_f0 + _NC + 1, 0).reshape(sh) * _wr
     m = q0 * _ac + q1 * _wc
+    h, w = gray.shape
+    if m[..., 0].min() < 0 or m[..., 1].min() < 0 or m[..., 0].max() > w - 1 or m[..., 1].max() > h - 1:
+        # the edge strips leave the image (a tag cut by the border): the replicated border would look like an edge
+        return np.zeros(4 * _nt), np.zeros(4 * _nt, bool)
     v = cv2.remap(gray, m, None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     return _offsets(v.reshape(_ROWS.shape).astype(np.float32))
 
