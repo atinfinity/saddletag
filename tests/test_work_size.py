@@ -10,6 +10,7 @@ from saddletag import render as rd
 @pytest.mark.parametrize("h, w, expect", [
     (720, 1280, 640), (1080, 1920, 960), (1920, 1080, 960), (2160, 3840, 960),
     (1440, 2560, 2560 / 3), (768, 1024, 640), (480, 640, 640), (240, 320, 640),
+    (480, 641, 641), (600, 800, 800), (720, 960, 960), (720, 961, 640), (720, 1279, 640),
 ])
 def test_auto_work_size_table(h, w, expect):
     assert st.auto_work_size(h, w) == pytest.approx(expect)
