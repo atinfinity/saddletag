@@ -58,7 +58,9 @@ def test_second_look_gives_no_other_id(images):
 
 
 def test_before_the_fix_another_id(images, monkeypatch):
+    # both IDs are what the mirrored tag reads as (13 -> 0, 30 -> 18), so the check of #207 drops them as well: off here
     monkeypatch.setattr(st, "SMALL_MIN_SCORE2", 0.0)
+    monkeypatch.setattr(st, "_is_mirror", lambda *a: False)
     got = [any(d.id != images[i][1] for d in st.detect(images[i][0], work_size=640)) for i in WRONG]
     assert got == [True, True]
 
