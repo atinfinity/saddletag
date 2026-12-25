@@ -244,6 +244,10 @@ def relook(gray, dets, lens, work_size=None, **kw):
             if Hm is None:
                 continue
             d.saddles, d.corners, d.H = sad, cor, Hm
+            plane = getattr(d, "_plane", None)
+            if plane is not None:
+                p2 = to_image(lens, v, plane)          # the corners of the plane, kept apart from the measured edge (#214)
+                d._plane = p2 if np.isfinite(p2).all() else cor
             meas = getattr(d, "_meas", None)
             if meas is not None:
                 m = to_image(lens, v, meas[1])

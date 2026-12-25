@@ -251,7 +251,7 @@ class Detection:
     as `hamming` 0, and so gets the looser `MIN_SCORE[0]`; its ID was chosen by correlation, not by bit distance.
     The same holds for one read by the disc/Gaussian templates (`_diskdec`; frame check passed, strong disc defocus, #145),
     which must also reach `_DISKDEC_MIN_SCORE`."""
-    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak", "_meas")
+    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak", "_meas", "_plane")
 
     def pose(self, K, dist, size):
         """Returns rvec, tvec (tag frame: origin at centre, x right, y down, z into the tag).
@@ -413,6 +413,7 @@ def _fit_quad(cnt, approx):
 
 
 SMALL_TAGS = "auto"    # default for detect(small_tags=...): "off", "auto" or "thorough"
+CURVED = True         # default for detect(curved=...) and Tracker(curved=...), #214
 SMALL_COMPACT = 0.45
 SMALL_MAX = 4          # "auto": at most this many regions get a second look per frame
 SMALL_BELOW = 3.5      # a blob counts as small when a tag of that size would have modules below this (work px)
@@ -522,14 +523,27 @@ def _curved_read(gray, cands, out, fx, fy, min_contrast, binary):
         d.H = _homography(obj, img)
         d._meas = (d.obj_modules, img.copy())
         d.corners = _curved.project(H, X, _CORNERS_SQ @ Rk[:2, :2].T + Rk[:2, 2])
+        d._plane = cv2.perspectiveTransform(_SRC_SQ.reshape(-1, 1, 2).astype(np.float64), d.H).reshape(4, 2)
         new.append(d)
     return new
 
 
+def _plane_corners(d):
+    """The corners of `d` as the plane `H` gives them. `corners` is the measured edge when the sheet was seen to be bent
+    (#214); everything that follows a tag from frame to frame or compares places keeps to the plane (`Detection._plane`;
+    absent on a detection that has not been looked at, a hand-built or an old pickled one: then `corners`)."""
+    p = getattr(d, "_plane", None)
+    return d.corners if p is None else p
+
+
 def _curved_corners(gray, dets):
     """Measure the corners of the detections on the edge of the sheet (#214). Only a sheet seen to be bent changes
-    `corners`; `H`, `saddles` and `_meas` stay."""
+    `corners`; `H`, `saddles` and `_meas` stay, and `_plane` keeps the corners of `H`. A detection that has `_plane`
+    (a second reading, or one looked at in a crop) is not measured again."""
     for d in dets:
+        if getattr(d, "_plane", None) is not None:
+            continue
+        d._plane = d.corners
         meas = getattr(d, "_meas", None)
         if meas is not None:
             c = _curved.corners(gray, d.H, *meas)
@@ -544,6 +558,9 @@ def _shift(d, x0, y0):
     if meas is not None:
         d._meas = (meas[0], meas[1] + (x0, y0))
     d.corners = d.corners + (x0, y0)
+    plane = getattr(d, "_plane", None)
+    if plane is not None:
+        d._plane = plane + (x0, y0)
     return d
 
 
@@ -572,7 +589,7 @@ def _adaptive_unlit(src, blk, c, level):
     return fg.astype(np.uint8) * 255
 
 
-def _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occluded, refine, small_tags, tilted):
+def _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occluded, refine, small_tags, tilted, curved=False):
     """A bright area (window, lamp) covers part of the image: look again at a binary image whose local mean leaves the
     bright pixels out (a tag in front of a window is dark next to it, but the plain mean lies above all of the tag).
     The outlines go through the normal decoding; a tag the plain look found comes out twice and `_dedupe` merges it."""
@@ -583,7 +600,7 @@ def _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occlu
             binary = cv2.bitwise_and(binary, cv2.threshold(cv2.blur(binary, (3, 3)), 255 * 2.5 / 9, 255, cv2.THRESH_BINARY)[1])
         contours = cv2.findContours(binary, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]
         out += detect(gray, work_size=work_size, small_tags="off", tilted=tilted, occluded=occluded, refine=refine,
-                      _k=kc, _quads=(contours, small_img, fx, fy, binary))
+                      _k=kc, _quads=(contours, small_img, fx, fy, binary), curved=curved, _top=False)
     return out
 
 
@@ -1048,7 +1065,7 @@ def auto_work_size(h, w):
     return max(float(WORK_MIN), L / math.ceil(L / WORK_MAX))
 
 
-def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None, strong_blur=None, backlight=None, _quads=None, far_tags=None, _fine=True):
+def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None, strong_blur=None, backlight=None, _quads=None, far_tags=None, _fine=True, curved=None, _top=True):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
 
     small_tags controls the second look at small quad-like blobs that did not decode in the
@@ -1157,8 +1174,21 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     unchanged. Cost: a frame with a bright area takes longer (median 4.4 to 11.2 ms on indoor photographs; about
     18 % of them, see docs/user/limitations.md). `lens=` re-looks and `Tracker` crops do not use it.
 
+    curved (#214): a tag on a sheet of paper that is not flat. Default None: `CURVED` (True). With refine=True,
+    (1) an outline that the plane reading could not decode (4 to 8 corners, the pattern of a tag along its box) is read
+    again on a sheet whose bend is fitted to its outline and to the 16 block centres; an exact dictionary word (hamming 0)
+    and a correlation of at least `_curved.MIN_SCORE` with the tag's pattern are needed. Such a detection has `saddles` and
+    `_meas` from the fitted sheet (not from points measured one by one), `H` the least-squares plane through them,
+    `score` the correlation of its 12 x 12 module means with the pattern, `blur`, `iso` and `fit` None, `hamming` 0.
+    (2) The corners of every detection are measured on the edge of the sheet when the sheet is seen to be bent (the
+    measured saddles or the edge leave the plane): `corners` is then the measured edge position and no longer equals
+    `cv2.perspectiveTransform` of the square by `H` (that is kept in `_plane`); `H`, `saddles`, `_meas` and `pose()` are
+    not changed by it. A flat sheet gives the same `corners` as before. False: neither (the output of before #214,
+    bit for bit). Nothing is done with refine=False (the saddles are not measured then). Cost: see docs/user/limitations.md.
+
     work_size: long side (px) of the work image. Default None: `auto_work_size(h, w)`.
     """
+    curved = CURVED if curved is None else bool(curved)
     small_tags = SMALL_TAGS if small_tags is None else small_tags
     if small_tags not in ("off", "auto", "thorough"):
         raise ValueError('small_tags must be "off", "auto" or "thorough"')
@@ -1236,7 +1266,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
                 _tilt_candidate(cnt, small_img, min_std, tilt)
             continue
         approx = cv2.approxPolyDP(cnt, 0.03 * len(cnt), True)
-        if refine and 4 <= len(approx) <= 8:
+        if refine and curved and 4 <= len(approx) <= 8:
             curve.append((cnt, approx.reshape(-1, 2)))
         resc = None
         if len(approx) != 4 or not cv2.isContourConvex(approx):
@@ -1328,6 +1358,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         d.iso = None
         d.fit = None
         d._meas = None
+        d._plane = None
         if refine:
             _refine(gray, d)
             # 16 bits alone are a weak check: also require the whole pattern to correlate with the image
@@ -1353,26 +1384,26 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         out += _curved_read(gray, curve, out, fx, fy, min_contrast, binary)
     if small:
         out += _second_pass(gray, small, out, fx, fy, f, SMALL_MAX if small_tags == "auto" else 10 ** 9, kc,
-                             min2=SMALL_MIN_SCORE2)
+                             min2=SMALL_MIN_SCORE2, curved=curved)
     if tilt:
-        out += _second_pass(gray, tilt, out, fx, fy, f, TILT_MAX, kc)
+        out += _second_pass(gray, tilt, out, fx, fy, f, TILT_MAX, kc, curved=curved)
     if auto and far_tags is None and not out and 1.0 + 1e-3 < f <= 2.0 + 1e-3:
         outlines = _fine_start(gray)       # used only when the two looks below find nothing either
     if tilted and _quads is None:       # (the second look at the unlit threshold has the same texture)
         out += _second_pass(gray, _tilt_texture(small_img), out, fx, fy, f, TILT_TEX_MAX, kc, grow=1.1, up=TILT_TEX_UP,
-                             rect=True)
+                             rect=True, curved=curved)
     elif tilted is None and (far_tags or not out) and _k is None and small_tags != "off":
         tex = (_tilt_texture(small_img, TILT_AUTO_LONG, out, fx, fy) if far_tags
                else _tilt_texture(small_img, TILT_AUTO_LONG))
         out += _second_pass(gray, tex, out, fx, fy, f, TILT_AUTO_MAX, kc,
-                             grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2)
+                             grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2, curved=curved)
 
     def blur_and_glare(out, blur, glare):
         if blur and refine and not out:
-            out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy)
+            out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy, curved)
         if glare and (backlight or not out) and _has_glare(small_img):
             out += _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occluded, refine,
-                               small_tags, tilted)
+                               small_tags, tilted, curved)
         return out
 
     if _quads is None and _k is None:
@@ -1381,10 +1412,11 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     if far_tags and second and _k is None and tilted is None and _quads is None:
         far_small = _far_small(contours, binary, small_img, min_std)
         if far_small:
-            out += _second_pass(gray, far_small, out, fx, fy, f, FAR_SMALL_MAX, kc, up=2.0, min2=SMALL_MIN_SCORE2)
+            out += _second_pass(gray, far_small, out, fx, fy, f, FAR_SMALL_MAX, kc, up=2.0, min2=SMALL_MIN_SCORE2,
+                             curved=curved)
     if lens is not None:
         from .lens import relook
-        kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=occluded, strong_blur=bool(strong_blur))
+        kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=occluded, strong_blur=bool(strong_blur), curved=curved)
         out = relook(gray, _dedupe(out), lens, **kw)
         if auto and not out:
             out = blur_and_glare(out, strong_blur is None, backlight is None)
@@ -1394,10 +1426,10 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         need = fine or not out
         found = outlines(need)       # waits also when they are not needed: no thread goes on after the return
         if need:
-            out += _fine_look(gray, out, found)       # after the look through `lens`: its reads are not re-looked, only added
+            out += _fine_look(gray, out, found, curved)       # after the look through `lens`: its reads are not re-looked, only added
     out = _dedupe(out)
-    if refine:
-        _curved_corners(gray, out)
+    if _top and refine and curved and lens is None:
+        _curved_corners(gray, out)     # a call inside another one (crop, look) leaves it to the call that made it
     return out
 
 
@@ -1485,7 +1517,7 @@ def _quad_outline(q):
     return np.round(pts).astype(np.int32).reshape(-1, 1, 2)
 
 
-def _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy):
+def _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy, curved=False):
     """Nothing was found: a strong straight blur cuts the thin side of the black frame, so the outline is no
     quad. Thicken the dark side of the binary image once (3x3), take the outlines again and turn each into a
     quad by its convex hull (_blur_quad); those go through the normal decoding. Such a read must also fit a
@@ -1494,7 +1526,8 @@ def _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy):
     quads = [_quad_outline(q) for q in (_blur_quad(c, small_img, min_std) for c in cs if BLUR_MIN_LEN <= len(c) <= BLUR_MAX_LEN) if q is not None]
     if not quads:
         return []
-    return [d for d in detect(gray, work_size=work_size, small_tags="off", tilted=False, _k=kc, _quads=(quads, small_img, fx, fy, binary))
+    return [d for d in detect(gray, work_size=work_size, small_tags="off", tilted=False, _k=kc, _quads=(quads, small_img, fx, fy, binary),
+                      curved=curved, _top=False)
             if d.fit is not None and d.fit >= _BLURDEC_MIN_FIT and d.blur is not None and d.blur[1] > 0.5]
 
 
@@ -1695,14 +1728,15 @@ def _fine_quads(gray, found, outlines=None):
     return cands
 
 
-def _fine_look(gray, out, outlines=None):
+def _fine_look(gray, out, outlines=None, curved=False):
     """The reads of the small quadrilaterals of the full-resolution frame (#201), without those of an ID that `out`
     already has within 4 px (so the merging of `_dedupe` never replaces what is there). A read with 1 corrected bit needs
     SMALL_MIN_SCORE2 here too: this look visits other square patterns of a tag's size, which can fit an ID 1 bit off."""
     new = _second_pass(gray, _fine_quads(gray, out, outlines), out, 1.0, 1.0, 1.0, FAR_FINE_MAX, None, grow=1.6, up=2.0,
-                       min2=SMALL_MIN_SCORE2)
+                       min2=SMALL_MIN_SCORE2, curved=curved)
     return [d for d in new if (d.hamming < 1 or d.score is None or d.score >= SMALL_MIN_SCORE2)
-            and not any(o.id == d.id and np.linalg.norm(d.corners.mean(0) - o.corners.mean(0)) <= 4 for o in out)]
+            and not any(o.id == d.id and np.linalg.norm(_plane_corners(d).mean(0) - _plane_corners(o).mean(0)) <= 4
+                        for o in out)]
 
 
 def _tilt_texture(img, long_max=TILT_TEX_DIM[1], found=(), fx=1.0, fy=1.0):
@@ -1789,7 +1823,7 @@ def _second_look_ok(d, min2):
     return d.hamming < 2 or d.score is None or d.score >= min2
 
 
-def _second_pass(gray, small, found, fx, fy, f, limit, kc=None, grow=1.6, up=None, rect=False, min2=0.0):
+def _second_pass(gray, small, found, fx, fy, f, limit, kc=None, grow=1.6, up=None, rect=False, min2=0.0, curved=False):
     """Small quad-like blobs get a second look in a crop of the full-resolution image whose work
     scale is 2x finer (up to 2x up-sampling). Costs little because the crops are tiny.
     rect=True cuts the crop to the blob's bounding rectangle instead of a square around its longer side
@@ -1814,7 +1848,8 @@ def _second_pass(gray, small, found, fx, fy, f, limit, kc=None, grow=1.6, up=Non
         if x1 - x0 < 16 or y1 - y0 < 16:
             continue
         ws = max(x1 - x0, y1 - y0) * (min(2.0, 2.0 / f) if up is None else up)
-        out += [_shift(d, x0, y0) for d in detect(gray[y0:y1, x0:x1], work_size=ws, small_tags="off", _k=kc)
+        out += [_shift(d, x0, y0) for d in detect(gray[y0:y1, x0:x1], work_size=ws, small_tags="off", _k=kc,
+                                                         curved=curved, _top=False)
                 if _second_look_ok(d, min2)]
         if len(boxes) >= limit:
             break
@@ -2401,8 +2436,8 @@ def _refine(gray, d):
 def _dedupe(dets):
     out = []
     for d in dets:
-        c = d.corners.mean(0)
-        same = [i for i, o in enumerate(out) if o.id == d.id and np.linalg.norm(c - o.corners.mean(0)) <= 4]
+        c = _plane_corners(d).mean(0)
+        same = [i for i, o in enumerate(out) if o.id == d.id and np.linalg.norm(c - _plane_corners(o).mean(0)) <= 4]
         if not same:
             out.append(d)
         elif getattr(out[same[0]], "_weak", False) and not getattr(d, "_weak", False):
@@ -2452,15 +2487,19 @@ def _vote_step(prev, hist, rvecs, rms, ev=False):
 _PRED_MAX_DEV = 0.04   # a read from the predicted outline may be this far (corner RMS / tag size in the image) from it
 
 
-def _read_predicted(crop, quad, side, tag_id):
+def _read_predicted(crop, quad, side, tag_id, curved=False):
     """Read `tag_id` in `crop` with the predicted corners `quad` as the only candidate, without looking for an outline
     (strong blur or an object over the frame breaks the outline, not the position the tracker expects).
     The crop is used at its own scale. A read that ends up far from the prediction is dropped."""
     crop = np.ascontiguousarray(crop)
     ds = detect(crop, work_size=max(crop.shape), small_tags="off", tilted=False,
-                _quads=([_quad_outline(quad.astype(np.float64))], crop, 1.0, 1.0, np.zeros(crop.shape, np.uint8)))
-    return [d for d in ds if d.id == tag_id
-            and np.sqrt(((d.corners - quad) ** 2).sum(1).mean()) <= _PRED_MAX_DEV * side]
+                _quads=([_quad_outline(quad.astype(np.float64))], crop, 1.0, 1.0, np.zeros(crop.shape, np.uint8)),
+                curved=curved, _top=False)
+    ds = [d for d in ds if d.id == tag_id
+          and np.sqrt(((_plane_corners(d) - quad) ** 2).sum(1).mean()) <= _PRED_MAX_DEV * side]
+    if curved:
+        _curved_corners(crop, ds)      # only the reads that survive the prediction test
+    return ds
 
 
 _FAR_FINE_IDLE = 4          # Tracker: while nothing is tracked, the look at small quadrilaterals runs in one full-frame detection of this many (#201)
@@ -2514,7 +2553,8 @@ class Tracker:
     video, not always: it can replace a correct first solution with a wrong one."""
 
     def __init__(self, work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=None,
-                 K=None, dist=None, size=None, strong_blur=None, backlight=None, predicted=None, far_tags=None):
+                 K=None, dist=None, size=None, strong_blur=None, backlight=None, predicted=None, far_tags=None, curved=None):
+        self.curved = CURVED if curved is None else bool(curved)    # #214; False: as before
         self.far_tags = far_tags is None or bool(far_tags)     # small far tags next to a read tag (#195); False: never
         self.predicted = predicted is None or bool(predicted)  # last look at the predicted outline (#176); False: never
         self._step = {}                       # id -> how far each corner moved in the last frame
@@ -2531,7 +2571,7 @@ class Tracker:
         self._lost, self._gap, self._next = set(), 1, 0   # redetect_every=0: lost ids, backoff
 
     def _roi(self, gray, prev):
-        c = prev.corners + self.vel.get(prev.id, 0.0)             # constant-velocity prediction
+        c = _plane_corners(prev) + self.vel.get(prev.id, 0.0)     # constant-velocity prediction
         lo, hi = c.min(0), c.max(0)
         side = float((hi - lo).max())
         pad = self.margin * side + 8
@@ -2544,14 +2584,15 @@ class Tracker:
             f = float(round(f))      # whole-number factor: cv2.resize keeps its fast integer area path (a big crop
                                      # with a fractional factor takes ~9 ms at 4K, ~0.5 ms with a whole number)
         crop, ws = gray[y0:y1, x0:x1], max(x1 - x0, y1 - y0) / f
-        ds = [d for d in detect(crop, work_size=ws, small_tags="off", tilted=False)
+        ds = [d for d in detect(crop, work_size=ws, small_tags="off", tilted=False, curved=self.curved)
               if d.id == prev.id]   # the crop is already scaled to the tag: no second look needed
         if not ds and (self.occluded or self.strong_blur):
             ds = [d for d in detect(crop, work_size=ws, small_tags="off", occluded=self.occluded, tilted=False,
-                                    strong_blur=self.strong_blur) if d.id == prev.id]
+                                    strong_blur=self.strong_blur, curved=self.curved) if d.id == prev.id]
         if not ds and self.predicted:
             # each corner moves on by its own last step: a turning tag moves its corners differently
-            ds = _read_predicted(crop, prev.corners + self._step.get(prev.id, 0.0) - (x0, y0), side, prev.id)
+            ds = _read_predicted(crop, _plane_corners(prev) + self._step.get(prev.id, 0.0) - (x0, y0), side, prev.id,
+                                 self.curved)
         if not ds:
             return None
         return _shift(ds[0], x0, y0)
@@ -2575,7 +2616,7 @@ class Tracker:
             if fine:
                 self._fine_n = self.n
             out = detect(gray, self.work_size, small_tags=self.small_tags, strong_blur=self.strong_blur,
-                         backlight=self.backlight, far_tags=self.far_tags, _fine=fine)
+                         backlight=self.backlight, far_tags=self.far_tags, _fine=fine, curved=self.curved)
             if self.occluded or self.predicted:     # a tracked tag the full frame misses may still be found in its crop (#171, #176)
                 seen = {d.id for d in out}
                 for i, p in enumerate(self.tracks):
@@ -2593,8 +2634,8 @@ class Tracker:
                     self._gap = min(2 * self._gap, _REACQUIRE_MAX_GAP)
                 self._next = self.n + self._gap
         prev = {p.id: p for p in self.tracks}
-        self.vel = {d.id: d.corners.mean(0) - prev[d.id].corners.mean(0) for d in out if d.id in prev}
-        self._step = {d.id: d.corners - prev[d.id].corners for d in out if d.id in prev}
+        self.vel = {d.id: _plane_corners(d).mean(0) - _plane_corners(prev[d.id]).mean(0) for d in out if d.id in prev}
+        self._step = {d.id: _plane_corners(d) - _plane_corners(prev[d.id]) for d in out if d.id in prev}
         self.tracks = out
         if self.K is not None and self.size is not None:
             self._update_poses(out)
