@@ -45,8 +45,8 @@ import threading
 
 import numpy as np
 import cv2
-import sys
-from . import _curve
+
+from . import _curved
 
 N = 4                 # blocks per side
 M = 2 * N + 2         # modules per side (incl. border)
@@ -429,6 +429,112 @@ def _crossings(binary, bx, by, bw, bh):
               binary[by:by + bh, bx + bw // 3], binary[by:by + bh, bx + 2 * bw // 3]):
         t += int(np.count_nonzero(r[1:] != r[:-1]))
     return t
+
+
+def _block_values(modq):
+    """Block values of the (M + 2) x (M + 2) module means `modq` (the tag with its quiet zone): the M x M modules, the
+    differential value of each of the N x N blocks, white and black levels, their middle, and the numbers of frame
+    modules that are dark and of quiet-zone modules that are bright."""
+    mod = modq[1:-1, 1:-1]
+    inner = mod[1:-1, 1:-1].reshape(N, 2, N, 2)
+    diag = inner[:, 0, :, 0] + inner[:, 1, :, 1]
+    anti = inner[:, 0, :, 1] + inner[:, 1, :, 0]
+    v = (diag - anti) * 0.5
+    white = np.maximum(diag, anti).mean() * 0.5
+    black = np.minimum(diag, anti).mean() * 0.5
+    mid = 0.5 * (white + black)
+    # black border and white quiet zone must both be there (allow ~10 % bad modules)
+    return mod, v, white, black, mid, int((mod[_RING] < mid).sum()), int((modq[_QRING] > mid).sum())
+
+
+_PATTERNS = {}
+_CORNERS_SQ = np.float64([[0, 0], [M, 0], [M, M], [0, M]])
+
+
+def _pattern(tid, k):
+    """The (M + 2) x (M + 2) pattern of tag `tid` (quiet zone white) as seen when the decoded rotation is `k`, flattened."""
+    p = _PATTERNS.get((tid, k))
+    if p is None:
+        tm = np.ones((M + 2, M + 2), np.float32)
+        tm[1:-1, 1:-1] = module_matrix(tid)
+        p = _PATTERNS[tid, k] = np.rot90(tm, -k).ravel()
+    return p
+
+
+def _curved_read(gray, cands, out, fx, fy, min_contrast, binary):
+    """Second reading (#214) of outlines whose plane reading failed because the sheet is bent: `cands` are the
+    (contour, polygon) pairs of the main loop, `out` the detections so far. Returns the new detections. `saddles`, `_meas`
+    and `H` come from the fitted sheet (not from points measured one by one), `score` is the correlation of the 12 x 12
+    module means with the tag's pattern, `blur`, `iso` and `fit` are None and `hamming` is 0."""
+    new = []
+    for cnt, ap in cands:
+        n = len(cnt)
+        if n < 56:
+            continue
+        ca = -cv2.contourArea(cnt, True)
+        if ca < .45 * (n / 4) ** 2:      # only the outer outline (not a hole) of a dark blob, not thin
+            continue
+        if _crossings(binary, *cv2.boundingRect(cnt)) < _curved.CROSS:
+            continue
+        if ca < .65 * cv2.contourArea(cv2.convexHull(cnt)):
+            continue
+        c = cnt.reshape(-1, 2)
+        if len(ap) > 4:
+            ap = _curved.quad4(ap)
+        if len(ap) != 4:
+            continue
+        a = cv2.contourArea(ap.reshape(-1, 1, 2), True)
+        if abs(a) < .5 * (M * MIN_MODULE_PX) ** 2 or not .7 < abs(a) / max(ca, 1) < 1.4 or not cv2.isContourConvex(ap.reshape(-1, 1, 2)):
+            continue
+        if a < 0:
+            ap, c = ap[::-1], c[::-1]
+        idx = [int(np.abs(c - v).sum(1).argmin()) for v in ap]
+        sc = np.array([fx, fy])
+        full = (c + .5) * sc - .5
+        q = ((ap + .5) * sc - .5).astype(np.float32)
+        if any(np.linalg.norm(q.mean(0) - d.corners.mean(0)) < .25 * np.sqrt(abs(a) * fx * fy) for d in out + new):
+            continue
+        H = cv2.getPerspectiveTransform(_SRC_SQ, q)
+        r = _curved.read_sheet(gray, full, idx, H)
+        if r is None:
+            continue
+        modq, X = r
+        mod, v, white, black, mid, n_ring, n_quiet = _block_values(modq)
+        if white - black < min_contrast:
+            continue
+        er = np.abs(v) < ERASED_BELOW * (white - black)
+        word = _to_word(v > 0)
+        tid, k = _decode(word, er)
+        if tid < 0 or 36 - n_ring > 4 or 44 - n_quiet > 4:
+            continue
+        ham = int(_POP[word ^ _ROTS[tid][k]])
+        if ham > _curved.MAX_HAMMING or _is_mirror(word, tid, k, er):
+            continue
+        s = float(np.corrcoef(_pattern(tid, k), modq.ravel())[0, 1])
+        if s < _curved.MIN_SCORE:
+            continue
+        Rk = np.linalg.matrix_power(_ROTM, k)
+        obj = _SADDLES[tid].astype(float)
+        img = _curved.project(H, X, obj @ Rk[:2, :2].T + Rk[:2, 2])
+        d = Detection()
+        d.id, d._weak, d.hamming, d.blur, d.iso, d.fit, d.score = tid, False, ham, None, None, None, s
+        d.obj_modules, d.saddles = _SADDLES[tid], img
+        d.H = _homography(obj, img)
+        d._meas = (d.obj_modules, img.copy())
+        d.corners = _curved.project(H, X, _CORNERS_SQ @ Rk[:2, :2].T + Rk[:2, 2])
+        new.append(d)
+    return new
+
+
+def _curved_corners(gray, dets):
+    """Measure the corners of the detections on the edge of the sheet (#214). Only a sheet seen to be bent changes
+    `corners`; `H`, `saddles` and `_meas` stay."""
+    for d in dets:
+        meas = getattr(d, "_meas", None)
+        if meas is not None:
+            c = _curved.corners(gray, d.H, *meas)
+            if c is not None:
+                d.corners = c
 
 
 def _shift(d, x0, y0):
@@ -1168,18 +1274,9 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         patch = cv2.warpPerspective(gray, H @ _CAN, (_MQ * _Q, _MQ * _Q),
                                     flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
         modq = patch.reshape(_MQ, _Q, _MQ, _Q)[:, 1:3, :, 1:3].astype(np.float32).mean((1, 3))
-        mod = modq[1:-1, 1:-1]
-        inner = mod[1:-1, 1:-1].reshape(N, 2, N, 2)
-        diag = inner[:, 0, :, 0] + inner[:, 1, :, 1]
-        anti = inner[:, 0, :, 1] + inner[:, 1, :, 0]
-        v = (diag - anti) * 0.5
-        white = np.maximum(diag, anti).mean() * 0.5
-        black = np.minimum(diag, anti).mean() * 0.5
-        mid = 0.5 * (white + black)
+        mod, v, white, black, mid, n_ring, n_quiet = _block_values(modq)
         if white - black < min_contrast:
             continue
-        # black border and white quiet zone must both be there (allow ~10 % bad modules)
-        n_ring, n_quiet = int((mod[_RING] < mid).sum()), int((modq[_QRING] > mid).sum())
         weak = n_ring < 32 or n_quiet < 40
         if weak and not refine:
             continue
@@ -1252,8 +1349,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
             d.saddles = cv2.perspectiveTransform(d.obj_modules.reshape(-1, 1, 2), H).reshape(-1, 2)
         d.corners = cv2.perspectiveTransform(_SRC_SQ.reshape(-1, 1, 2).astype(np.float64), d.H).reshape(4, 2)
         out.append(d)
-    if curve and _curve.OPT["read"]:
-        out += _curve.second_read(gray, curve, out, fx, fy, min_contrast, sys.modules[__name__], binary)
+    if curve:
+        out += _curved_read(gray, curve, out, fx, fy, min_contrast, binary)
     if small:
         out += _second_pass(gray, small, out, fx, fy, f, SMALL_MAX if small_tags == "auto" else 10 ** 9, kc,
                              min2=SMALL_MIN_SCORE2)
@@ -1299,11 +1396,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         if need:
             out += _fine_look(gray, out, found)       # after the look through `lens`: its reads are not re-looked, only added
     out = _dedupe(out)
-    if refine and _curve.OPT["corner"]:
-        for d in out:
-            c = _curve.corners(gray, d)
-            if c is not None:
-                d.corners = c
+    if refine:
+        _curved_corners(gray, out)
     return out
 
 
