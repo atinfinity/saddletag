@@ -40,6 +40,8 @@ import functools
 import importlib
 import itertools
 import math
+import os
+import threading
 
 import numpy as np
 import cv2
@@ -1006,10 +1008,11 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     look at small outlines; a read with 1 or 2 corrected bits needs SMALL_MIN_SCORE2. It is added last, after every other look and after the look through `lens=`: what was read before stays as it is, in
     the same order, with the same corners; a read of the same ID within 4 px of one that is already there is dropped.
     With `lens=` the reads of this look are only added at the end: they do not get the look through the lens. Same
-    conditions as the look at small outlines (tilted=None, small_tags not "off", not nested). Cost (1 thread, synthetic
-    frames): a frame with one tag takes about +85 % (720p) and +72 % (1080p) on top of far_tags=True without it; on indoor photographs
-    (long side 1280) the added time is a median of 6 ms, at most 27 ms (the outlines of a frame with a lot of
-    texture). `Tracker` runs it in only one full-frame detection out of 4 while nothing is tracked.
+    conditions as the look at small outlines (tilted=None, small_tags not "off", not nested). Its outlines are traced in a
+    second thread while the rest of `detect` runs (#204; FAR_FINE_THREAD = False: no thread, the same result). Time of a
+    frame with one tag (synthetic, Apple M3): 3.6 ms (720p) and 6.0 ms (1080p), without the thread 5.0 and 8.2 ms; on
+    indoor photographs (long side 1280) the look adds a median of 2.3 ms, at most 18 ms (a frame with a lot of texture),
+    without the thread 5.7 and 27 ms. `Tracker` runs it in only one full-frame detection out of 4 while nothing is tracked.
 
     backlight=True: a bright window or lamp behind a dim tag (a paper tag against a window) lifts the local mean of
     the binarisation above the whole tag, so paper and frame merge into one blob and no quad comes out. A frame in
@@ -1032,6 +1035,10 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     if work_size is None:
         work_size = auto_work_size(h, w)
     f = max(0.5, max(h, w) / float(work_size))     # work_size > image size up-samples (up to 2x): tiny tags
+    # the look at small quadrilaterals of the full-resolution frame (#201): its outlines are traced while the rest runs (#204)
+    fine = (far_tags and _fine and small_tags != "off" and _k is None and tilted is None and _quads is None
+            and 1.0 + 1e-3 < f <= 2.0 + 1e-3)
+    outlines = _fine_start(gray) if fine else None
     if _quads is not None:
         small, fx, fy = _quads[1:4]       # strong-motion second look: the work image of the first look
     elif abs(f - 1.0) > 1e-3:
@@ -1235,8 +1242,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         from .lens import relook
         out = relook(gray, _dedupe(out), lens, work_size=work_size, refine=refine, small_tags=small_tags,
                      occluded=occluded, strong_blur=strong_blur)
-    if far_tags and second and _fine and _k is None and tilted is None and _quads is None and 1.0 + 1e-3 < f <= 2.0 + 1e-3:
-        out += _fine_look(gray, out)      # after the look through `lens`: its reads are not re-looked, only added
+    if fine:
+        out += _fine_look(gray, out, outlines())      # after the look through `lens`: its reads are not re-looked, only added
     return _dedupe(out)
 
 
@@ -1360,6 +1367,7 @@ FAR_FINE_PTS = (36, 200)   # ... outlines of at least / fewer than this many poi
 FAR_FINE_EPS = 0.05    # ... the polygon tolerance, times the outline's point count
 FAR_FINE_MIN = (12, 8, 0.8)   # ... a place needs this much quiet-zone / frame difference, inner deviation, bright share
 FAR_FINE_MAX = 4       # ... and at most this many places per frame get a look (a quota of its own)
+FAR_FINE_THREAD = True   # ... the outlines are traced in a second thread while the rest of `detect` runs (#204); False: no thread
 
 
 def _fine_score(gray, q):
@@ -1374,15 +1382,62 @@ def _fine_score(gray, q):
     return float(quiet.mean() - ring.mean()), float(m[2:-2, 2:-2].std()), float((quiet > ring.mean()).mean())
 
 
-def _fine_quads(gray, found):
-    """[((s, g), (x, y, w, h))] of the small quadrilaterals of the full-resolution frame (see FAR_FINE_*), outside the
-    tags in `found`, in the form `_second_pass` takes."""
+def _cpus():
+    """The number of CPUs this process may use (its affinity; a CPU quota of a container is not seen)."""
+    try:
+        return len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):      # not on macOS and Windows
+        return os.cpu_count() or 1
+
+
+def _fine_outlines(gray, despeckle=False):
+    """The outlines of the full-resolution frame `_fine_quads` looks through.
+
+    despeckle: first drop the dark pixels with fewer than 4 dark pixels in the 7 x 7 around them. Noise then gives far fewer
+    outlines, and those `_fine_quads` can use stay the same to the point: such a blob does not fit into 7 x 7 pixels (its
+    outline would be too short for its area), so from each of its pixels a connected path leaves the window, which has at
+    least 4 pixels inside. The filter costs a fixed time (0.4 ms at 1280x720), more than it saves on a clean frame, so it
+    is only used in the second thread, where the rest of `detect` takes longer anyway."""
     b = cv2.adaptiveThreshold(cv2.blur(gray, (3, 3)), 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV,
                               FAR_FINE_WIN, FAR_FINE_C)
+    if despeckle:
+        b = cv2.bitwise_and(b, cv2.compare(cv2.blur(b, (7, 7)), int(255 * 3.5 / 49), cv2.CMP_GT))
+    return cv2.findContours(b, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]
+
+
+def _fine_start(gray):
+    """Start `_fine_outlines(gray)` in a second thread (OpenCV releases the GIL); returns a function that waits for the
+    result. Without FAR_FINE_THREAD, with a single CPU or when no thread can be started, that function does the work itself.
+    A thread per call, not a pool: nothing is left behind that a forked child process or a parallel call could wait for."""
+    if not FAR_FINE_THREAD or _cpus() < 2:
+        return lambda: _fine_outlines(gray)
+    res = []
+
+    def work():
+        try:
+            res.append(_fine_outlines(gray, True))
+        except Exception:      # the caller does the work itself, and raises there
+            pass
+
+    t = threading.Thread(target=work, name="saddletag-fine", daemon=True)
+    try:
+        t.start()
+    except RuntimeError:
+        return lambda: _fine_outlines(gray)
+
+    def wait():
+        t.join()
+        return res[0] if res else _fine_outlines(gray)
+    return wait
+
+
+def _fine_quads(gray, found, outlines=None):
+    """[((s, g), (x, y, w, h))] of the small quadrilaterals of the full-resolution frame (see FAR_FINE_*), outside the
+    tags in `found`, in the form `_second_pass` takes. outlines: those of `_fine_outlines(gray)` when already there."""
     lo, hi = FAR_FINE_PTS
     done = [(d.corners.mean(0), 0.5 * np.linalg.norm(d.corners[0] - d.corners[2])) for d in found]
     cands = []
-    for c in cv2.findContours(b, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]:
+    for c in _fine_outlines(gray) if outlines is None else outlines:
         n = len(c)
         if not lo <= n < hi:
             continue
@@ -1403,11 +1458,11 @@ def _fine_quads(gray, found):
     return cands
 
 
-def _fine_look(gray, out):
+def _fine_look(gray, out, outlines=None):
     """The reads of the small quadrilaterals of the full-resolution frame (#201), without those of an ID that `out`
     already has within 4 px (so the merging of `_dedupe` never replaces what is there). A read with 1 corrected bit needs
     SMALL_MIN_SCORE2 here too: this look visits other square patterns of a tag's size, which can fit an ID 1 bit off."""
-    new = _second_pass(gray, _fine_quads(gray, out), out, 1.0, 1.0, 1.0, FAR_FINE_MAX, None, grow=1.6, up=2.0,
+    new = _second_pass(gray, _fine_quads(gray, out, outlines), out, 1.0, 1.0, 1.0, FAR_FINE_MAX, None, grow=1.6, up=2.0,
                        min2=SMALL_MIN_SCORE2)
     return [d for d in new if (d.hamming < 1 or d.score is None or d.score >= SMALL_MIN_SCORE2)
             and not any(o.id == d.id and np.linalg.norm(d.corners.mean(0) - o.corners.mean(0)) <= 4 for o in out)]
