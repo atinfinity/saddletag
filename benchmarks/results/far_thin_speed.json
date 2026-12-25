@@ -241,5 +241,88 @@
     "pct": 4.26763646585715
    }
   }
+ },
+ "look_ms": {
+  "1280x720 tag": {
+   "without_look": {
+    "median": 2.74,
+    "p90": 3.1,
+    "max": 4.2
+   },
+   "with_look": {
+    "median": 3.64,
+    "p90": 4,
+    "max": 5
+   },
+   "with_look_no_thread": {
+    "median": 5.7,
+    "p90": 6,
+    "max": 7.2
+   },
+   "look": {
+    "median": 0.9,
+    "p90": 0.9,
+    "max": 1
+   },
+   "look_no_thread": {
+    "median": 2.96,
+    "p90": 3,
+    "max": 3
+   }
+  },
+  "1920x1080 tag": {
+   "without_look": {
+    "median": 4.71,
+    "p90": 4.9,
+    "max": 5
+   },
+   "with_look": {
+    "median": 5.72,
+    "p90": 5.8,
+    "max": 5.9
+   },
+   "with_look_no_thread": {
+    "median": 9.53,
+    "p90": 9.8,
+    "max": 9.9
+   },
+   "look": {
+    "median": 0.99,
+    "p90": 1.1,
+    "max": 1.2
+   },
+   "look_no_thread": {
+    "median": 4.83,
+    "p90": 4.9,
+    "max": 5
+   }
+  },
+  "photos": {
+   "without_look": {
+    "median": 4.22,
+    "p90": 7.8,
+    "max": 15.3
+   },
+   "with_look": {
+    "median": 8.11,
+    "p90": 20.3,
+    "max": 35.8
+   },
+   "with_look_no_thread": {
+    "median": 11.89,
+    "p90": 27.2,
+    "max": 47.7
+   },
+   "look": {
+    "median": 4.21,
+    "p90": 12.4,
+    "max": 24.7
+   },
+   "look_no_thread": {
+    "median": 7.97,
+    "p90": 19.7,
+    "max": 36.6
+   }
+  }
  }
 }

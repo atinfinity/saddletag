@@ -1026,8 +1026,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     through the lens. Same conditions as the look at small outlines (tilted=None, small_tags not "off", not nested). Its
     outlines are traced in a second thread while the rest of `detect` runs (#204; FAR_FINE_THREAD = False: no thread,
     the same result). Time of a frame with one tag (synthetic, Apple M3): 3.6 ms (720p) and 5.7 ms (1080p), without the
-    thread 5.8 and 9.6 ms; on indoor photographs (long side 1280) the look adds a median of 4.2 ms, at most 24 ms (a
-    frame with a lot of texture), without the thread 8.1 and 35 ms. `Tracker` runs it in only one full-frame detection
+    thread 5.7 and 9.5 ms; on indoor photographs (long side 1280) the look adds a median of 4.2 ms, at most 25 ms (a
+    frame with a lot of texture), without the thread 8.0 and 37 ms. `Tracker` runs it in only one full-frame detection
     out of 4 while nothing is tracked.
 
     backlight=True: a bright window or lamp behind a dim tag (a paper tag against a window) lifts the local mean of
