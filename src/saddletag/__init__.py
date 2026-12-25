@@ -675,6 +675,8 @@ _RESCUE_U_SIDE = (0.35, 2.5)   # side run length / base run length
 _RESCUE_U_ANG = (40.0, 140.0)  # turn at both visible corners
 _RESCUE_U_DMIN = 6.0      # shortest run (work px) that gives the direction of the 4th line
 _RESCUE_GATE_CROSS = 16   # fewest black/white changes along the 4 lines through the outline's box (#148; 0.8 x the lowest of 440 rescued outlines)
+OCCL_AUTO_SIDE, OCCL_AUTO_ASP, OCCL_AUTO_HULL, OCCL_AUTO_SOLID = 24, 1.8, 0.45, 0.25   # occluded=None: _occl_cands
+OCCL_AUTO_CROSS, OCCL_AUTO_MAX = (21, 130), 8
 _RESCUE_U_MAX = 4         # base runs tried per outline (longest first); at most 3 candidates each
 
 
@@ -885,6 +887,20 @@ def _rescue_gate(binary, cnt):
     return _crossings(binary, *cv2.boundingRect(cnt)) >= _RESCUE_GATE_CROSS
 
 
+def _occl_cands(cnts, binary):
+    """occluded=None: the outlines (of those with no four corners) that may be the frame of a tag with a part hidden."""
+    keep = []
+    for cnt in cnts:
+        w, h = cv2.boundingRect(cnt)[2:]
+        if min(w, h) < OCCL_AUTO_SIDE or max(w, h) > OCCL_AUTO_ASP * min(w, h): continue
+        area = -cv2.contourArea(cnt, True)            # > 0: the outer outline of a dark blob
+        if area < 0.2 * w * h: continue               # (solid * hull fill of the box: cheaper than the hull)
+        hull = cv2.contourArea(cv2.convexHull(cnt))
+        if hull < OCCL_AUTO_HULL * w * h or area < OCCL_AUTO_SOLID * hull: continue
+        if OCCL_AUTO_CROSS[0] <= _crossings(binary, *cv2.boundingRect(cnt)) <= OCCL_AUTO_CROSS[1]: keep.append((w * h, len(keep), cnt))
+    return [c for _, _, c in sorted(keep, reverse=True)[:OCCL_AUTO_MAX]]
+
+
 def _rescue_modules(q, gray, fx, fy):
     """Sample the 8x8 module grid (and its quiet-zone ring) under the quad q (work px)."""
     quad = q[::-1].copy() if cv2.contourArea(q.reshape(4, 1, 2), True) < 0 else q.copy()   # clockwise
@@ -940,7 +956,7 @@ def auto_work_size(h, w):
     return max(float(WORK_MIN), L / math.ceil(L / WORK_MAX))
 
 
-def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None, strong_blur=None, backlight=None, _quads=None, far_tags=None, _fine=True):
+def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=None, lens=None, tilted=None, strong_blur=None, backlight=None, _quads=None, far_tags=None, _fine=True):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
 
     small_tags controls the second look at small quad-like blobs that did not decode in the
@@ -1103,6 +1119,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     small = []                                   # (compactness, bounding box) of undecoded small blobs
     tilt = []                                    # (hull area, bounding box) of thin blobs (tilted=True)
     second = small_tags != "off" and f > 0.5
+    hidden = [] if auto and occluded is None and refine else None      # outlines with no four corners (occluded=None)
     strict = small_tags == "auto"                # "auto": a busy pattern is required (holes need more changes)
     lo, hi = 4 * M, 4 * M * SMALL_BELOW
     for cnt in contours:
@@ -1132,6 +1149,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
             resc = (_rescue_pick(cnt, gray, fx, fy, min_contrast)
                     if (occluded and refine and n >= _RESCUE_MIN_N and _rescue_gate(binary, cnt)) else None)
             if resc is None:
+                if hidden is not None and n >= _RESCUE_MIN_N:
+                    hidden.append(cnt)
                 if tilted and n >= 4 * M and not is_small:
                     _tilt_candidate(cnt, small_img, min_std, tilt)
                 continue
@@ -1263,7 +1282,12 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         out += _second_pass(gray, tex, out, fx, fy, f, TILT_AUTO_MAX, kc,
                              grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2)
 
-    def blur_and_glare(out, blur, glare):
+    def blur_and_glare(out, blur, glare, hid):
+        if hid and hidden and not out:
+            c = _occl_cands(hidden, binary)
+            if c:
+                out = detect(gray, work_size=work_size, small_tags="off", tilted=False, occluded=True, _k=kc,
+                             _quads=(c, small_img, fx, fy, binary))
         if blur and refine and not out:
             out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy)
         if glare and (backlight or not out) and _has_glare(small_img):
@@ -1273,17 +1297,17 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
 
     if _quads is None and _k is None:
         now = auto and lens is None       # with a lens the automatic looks wait: a tag may be read through it
-        out = blur_and_glare(out, strong_blur or now and strong_blur is None, backlight or now and backlight is None)
+        out = blur_and_glare(out, strong_blur or now and strong_blur is None, backlight or now and backlight is None, now)
     if far_tags and second and _k is None and tilted is None and _quads is None:
         far_small = _far_small(contours, binary, small_img, min_std)
         if far_small:
             out += _second_pass(gray, far_small, out, fx, fy, f, FAR_SMALL_MAX, kc, up=2.0, min2=SMALL_MIN_SCORE2)
     if lens is not None:
         from .lens import relook
-        kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=occluded, strong_blur=bool(strong_blur))
+        kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=bool(occluded), strong_blur=bool(strong_blur))
         out = relook(gray, _dedupe(out), lens, **kw)
         if auto and not out:
-            out = blur_and_glare(out, strong_blur is None, backlight is None)
+            out = blur_and_glare(out, strong_blur is None, backlight is None, True)
             if out:
                 out = relook(gray, _dedupe(out), lens, **kw)
     if outlines is not None:
