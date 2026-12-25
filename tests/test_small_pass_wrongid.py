@@ -51,7 +51,8 @@ def images():
     return _images(set(WRONG))
 
 
-def test_second_look_gives_no_other_id(images):
+def test_second_look_gives_no_other_id(images, monkeypatch):
+    monkeypatch.setattr(st, "_is_mirror", lambda *a: False)      # see below: SMALL_MIN_SCORE2 alone must do it
     for i in WRONG:
         img, sid = images[i]
         assert {d.id for d in st.detect(img, work_size=640)} <= {sid}

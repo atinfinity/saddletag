@@ -3,7 +3,8 @@ drops them cost readings of ordinary tags? Every scene is rendered once and read
 right ("mirror"). Synthetic images only.
 
 usage: PYTHONPATH=src python benchmarks/eval_mirror.py --seed 777 [--n 64] [--jobs 6] [--out x.json]
-Compare two versions by running it with the same seed and PYTHONPATH pointing at each of them."""
+Compare two versions by running it with the same seed and PYTHONPATH pointing at each of them. results/mirror.json holds
+the two --out files (seed 40417) under "before" (src of c40a6ef, release 0.6.0) and "after" (with the check)."""
 import argparse
 import collections
 import json
@@ -107,6 +108,8 @@ def work(a):
                     for d in trk.update(img) if trk else st.detect(img, **kw):
                         near = np.linalg.norm(d.corners.mean(0) - c) < 0.5 * px
                         C[name, side, "away" if not near else "same" if d.id == i % 32 else "other"] += 1
+                        if near and d.id != i % 32 and d.hamming == 0:
+                            C[name, side, "other_hamming0"] += 1
     return C
 
 
@@ -121,7 +124,7 @@ def main():
     with mp.get_context("spawn").Pool(a.jobs) as pool:
         for c in pool.imap_unordered(work, [(w, 4 * a.jobs, a.seed, a.n) for w in range(4 * a.jobs)]):
             C.update(c)
-    res = {name: {side: {k: C[name, side, k] for k in ("n", "same", "other", "away")} for side in ("front", "mirror")}
+    res = {name: {side: {k: C[name, side, k] for k in ("n", "same", "other", "other_hamming0", "away")} for side in ("front", "mirror")}
            for name in SETS}
     for name, v in res.items():
         print(f"{name:9s}", v)
