@@ -86,7 +86,7 @@ def test_auto_look_runs_only_on_an_empty_frame_with_limits(glare_images, monkeyp
     assert calls == [80]
     seen = []
     monkeypatch.setattr(st, "_second_pass", lambda g, c, o, fx, fy, f, limit, *a, **k: seen.append(limit) or [])
-    st.detect(empty)
+    st.detect(empty, far_tags=False)
     assert seen[-1] == st.TILT_AUTO_MAX == 2
 
 

@@ -940,7 +940,7 @@ def auto_work_size(h, w):
     return max(float(WORK_MIN), L / math.ceil(L / WORK_MAX))
 
 
-def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None, strong_blur=False, backlight=False, _quads=None, far_tags=False, _fine=True):
+def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None, strong_blur=None, backlight=None, _quads=None, far_tags=None, _fine=True):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
 
     small_tags controls the second look at small quad-like blobs that did not decode in the
@@ -965,13 +965,21 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     (4 of 65 added detections in the synthetic test, see docs/user/limitations.md). The templates are
     built on first use.
 
+    strong_blur, backlight, far_tags: extra looks. Default None (automatic, #212): only a frame in which nothing at all was
+    found, the automatic fine-texture look of `tilted` included, gets them, one after the other until one finds a tag: strong
+    blur (with refine=True), backlight, and the small quadrilaterals of the full-resolution image (the last look of
+    far_tags=True below; the other two looks of far_tags are not made). A frame with a detection is unchanged. As with `tilted`,
+    nothing is automatic with tilted=True or False or with small_tags="off", nor in nested calls. True: the look as described
+    below, in every frame it applies to. False: never; with all three False the results and the speed are those of the plain
+    call before #212. Cost: a frame without any tag takes about twice as long (see docs/user/limitations.md).
+
     strong_blur=True (needs refine=True): a frame in which nothing at all was found gets one more look for strong
     straight blur (about 2 modules long or more): the dark side of the binary image is thickened once (3x3), which closes the
     cuts that the blur makes in the thin side of the black frame, and each new outline with a convex hull of four
     corners and straight sides becomes a quad for the normal decoding. Such a read must correlate at least
     _BLURDEC_MIN_FIT in the dense fit and fit a straight blur (d.blur[1] > 0.5). Frames without any tag pay for
     it (thickening, outlines, a few candidates; about +30 to 44 % per frame, see docs/user/limitations.md);
-    frames with a detection do not. Off by default: results and speed are then those of the plain call.
+    frames with a detection do not.
 
     A candidate that fails the frame check is still kept (with refine=True) when its word is exact (no
     corrected bit), at most PART_BAD[0] of the 36 black-ring modules and PART_BAD[1] of the 44 quiet-zone
@@ -993,7 +1001,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     into pieces and so has no outline of its own (the crop fits the blob's bounding rectangle).
     Default None (automatic): only a frame in which nothing at all was found gets the fine-texture look, for
     at most TILT_AUTO_MAX places whose long side is at most TILT_AUTO_LONG work px; a frame with a detection
-    is unchanged (unless far_tags=True, below); a read with 2 corrected bits needs SMALL_MIN_SCORE2 as in the small-tag look. False: never (the result before this automatic look); True: the full look above. Cost: a
+    is unchanged (unless far_tags=True, below); a read with 2 corrected bits needs SMALL_MIN_SCORE2 as in the small-
+    tag look. False: never (the result before this automatic look); True: the full look above. Cost: a
     frame without any tag takes longer (see docs/user/limitations.md).
 
     far_tags=True (#195): a frame in which a tag was found also gets the automatic fine-texture look above, so a small
@@ -1002,8 +1011,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     next to a big one does not merge into the big one's blob. It acts only with tilted=None and small_tags other than
     "off" (tilted=False never looks at texture, tilted=True already does it in every frame), and not in the nested
     calls of `lens=` and `Tracker` crops. Cost: a frame with one tag takes about 27 to 33 % longer on
-    synthetic 1080p / 720p frames, with the look at small outlines below (measured in #199). Default False: results and speed are those of the
-    plain call, which looks at the texture only when nothing else was found.
+    synthetic 1080p / 720p frames, with the look at small outlines below (measured in #199). Without it
+    the texture is looked at only when nothing else was found.
     far_tags=True also gives the outlines of FAR_SMALL_MIN to 4 * M points (too short for the small-blob look above, which
     starts at 4 * M) a second look, up-sampled 2x, for at most FAR_SMALL_MAX places per frame of their own (they do not use
     up SMALL_MAX): the same kind of blobs (outer outline of a dark blob, compact, convex, textured middle) that
@@ -1024,9 +1033,11 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     before stays as it is, in the same order, with the same corners; a read of the same ID within 4 px of one that is
     already there is dropped. With `lens=` the reads of this look are only added at the end: they do not get the look
     through the lens. Same conditions as the look at small outlines (tilted=None, small_tags not "off", not nested). Its
-    outlines are traced in a second thread while the rest of `detect` runs (#204; FAR_FINE_THREAD = False: no thread,
+    outlines are traced in a second thread (with up to FAR_FINE_STRIPS - 1 more for the binary image) while the rest
+    of `detect` runs (#204; FAR_FINE_THREAD = False: no thread,
     the same result). Time of a frame with one tag (synthetic, Apple M3): 3.6 ms (720p) and 5.7 ms (1080p), without the
-    thread 5.7 and 9.5 ms; on indoor photographs (long side 1280) the look adds a median of 4.2 ms, at most 25 ms (a
+    thread 5.7 and 9.5 ms; on indoor photographs (long side 1280) the look added a median of 4.2 ms,
+    at most 25 ms, before the binary image was made in strips (#212) (a
     frame with a lot of texture), without the thread 8.0 and 37 ms. `Tracker` runs it in only one full-frame detection
     out of 4 while nothing is tracked.
 
@@ -1036,8 +1047,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     binary image is made again with the bright pixels left out of the local mean (once for each of MASK_LEVELS), and
     its outlines go through the normal decoding; a tag found twice is merged. Frames without that much saturation are
     unchanged. Cost: a frame with a bright area takes longer (median 4.4 to 11.2 ms on indoor photographs; about
-    18 % of them, see docs/user/limitations.md). Off by default: then no check is made and results and speed are
-    those of the plain call. `lens=` re-looks and `Tracker` crops do not use it.
+    18 % of them, see docs/user/limitations.md). `lens=` re-looks and `Tracker` crops do not use it.
 
     work_size: long side (px) of the work image. Default None: `auto_work_size(h, w)`.
     """
@@ -1055,6 +1065,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     fine = (far_tags and _fine and small_tags != "off" and _k is None and tilted is None and _quads is None
             and 1.0 + 1e-3 < f <= 2.0 + 1e-3)
     outlines = _fine_start(gray) if fine else None
+    # strong_blur, backlight, far_tags = None: looks for a frame in which nothing was found (#212)
+    auto = _fine and small_tags != "off" and _k is None and tilted is None and _quads is None
     if _quads is not None:
         small, fx, fy = _quads[1:4]       # strong-motion second look: the work image of the first look
     elif abs(f - 1.0) > 1e-3:
@@ -1240,6 +1252,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
                              min2=SMALL_MIN_SCORE2)
     if tilt:
         out += _second_pass(gray, tilt, out, fx, fy, f, TILT_MAX, kc)
+    if auto and far_tags is None and not out and 1.0 + 1e-3 < f <= 2.0 + 1e-3:
+        outlines = _fine_start(gray)       # used only when the two looks below find nothing either
     if tilted and _quads is None:       # (the second look at the unlit threshold has the same texture)
         out += _second_pass(gray, _tilt_texture(small_img), out, fx, fy, f, TILT_TEX_MAX, kc, grow=1.1, up=TILT_TEX_UP,
                              rect=True)
@@ -1248,8 +1262,9 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
                else _tilt_texture(small_img, TILT_AUTO_LONG))
         out += _second_pass(gray, tex, out, fx, fy, f, TILT_AUTO_MAX, kc,
                              grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2)
-    if strong_blur and refine and not out and _quads is None and _k is None: out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy)
-    if backlight and _quads is None and _k is None and _has_glare(small_img):
+    if (strong_blur or auto and strong_blur is None) and refine and not out and _quads is None and _k is None:
+        out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy)
+    if (backlight or auto and backlight is None and not out) and _quads is None and _k is None and _has_glare(small_img):
         out += _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occluded, refine,
                             small_tags, tilted)
     if far_tags and second and _k is None and tilted is None and _quads is None:
@@ -1259,8 +1274,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     if lens is not None:
         from .lens import relook
         out = relook(gray, _dedupe(out), lens, work_size=work_size, refine=refine, small_tags=small_tags,
-                     occluded=occluded, strong_blur=strong_blur)
-    if fine:
+                     occluded=occluded, strong_blur=bool(strong_blur))
+    if fine or outlines is not None and not out:
         out += _fine_look(gray, out, outlines())      # after the look through `lens`: its reads are not re-looked, only added
     return _dedupe(out)
 
@@ -1388,6 +1403,9 @@ FAR_FINE_EPS = 0.05    # ... the polygon tolerance, times the outline's point co
 FAR_FINE_MIN = (12, 8, 0.8)   # ... a place needs this much quiet-zone / frame difference, inner deviation, bright share
 FAR_FINE_MAX = 4       # ... and at most this many places per frame get a look (a quota of its own)
 FAR_FINE_THREAD = True   # ... the outlines are traced in a second thread while the rest of `detect` runs (#204); False: no thread
+FAR_FINE_STRIPS = 4      # ... after the binary image was made in at most this many strips, a thread each (#212)
+FAR_FINE_PAD = 8         # ... rows a strip needs of its neighbours (more than the 1 + 3 + 3 of the three filters)
+FAR_FINE_BUSY = 1e-3     # ... a frame with more blobs per pixel than this loses those that cannot be a tag before the tracing
 
 
 def _fine_score(gray, q):
@@ -1410,43 +1428,123 @@ def _cpus():
         return os.cpu_count() or 1
 
 
-def _fine_outlines(gray):
+def _fine_binary(gray, y0, y1):
+    """Rows y0 to y1 of the binary image whose outlines `_fine_outlines` traces."""
+    a, e = max(0, y0 - FAR_FINE_PAD), min(gray.shape[0], y1 + FAR_FINE_PAD)
+    b = cv2.adaptiveThreshold(cv2.GaussianBlur(gray[a:e], (3, 3), FAR_FINE_SIGMA), 255, cv2.ADAPTIVE_THRESH_MEAN_C,
+                              cv2.THRESH_BINARY_INV, FAR_FINE_WIN, FAR_FINE_C)
+    b = cv2.bitwise_and(b, cv2.compare(cv2.blur(b, (7, 7)), int(255 * (FAR_FINE_DOTS - 0.5) / 49), cv2.CMP_GT))
+    return b[y0 - a:y1 - a]
+
+
+def _fine_strip(gray, y0, y1):
+    """(binary image, labels, big, small) of rows y0 to y1: which blobs have an outline that `_fine_quads` drops for its
+    length (big) or for its area (small; never a blob that touches a cut, it goes on in the next strip).
+
+    L = the longer side of a blob's bounding box, from pixel centre to pixel centre: its outline has at least 2 L points and
+    encloses at most w * h. The pixel count of a blob says nothing here: the black frame of a tag has a hole."""
+    b = _fine_binary(gray, y0, y1)
+    # no two blobs share a 2 x 2 block, so 16 bits, which are faster, hold the labels of a small strip
+    few = (b.shape[0] + 1) * (b.shape[1] + 1) // 4 < 65535
+    lab, s = cv2.connectedComponentsWithStats(b, connectivity=8, ltype=cv2.CV_16U if few else cv2.CV_32S)[1:3]
+    w, h = s[:, 2] - 1, s[:, 3] - 1
+    L = np.maximum(w, h)
+    big = 2 * L >= FAR_FINE_PTS[1]
+    small = 4 * w * h <= SMALL_COMPACT * np.maximum(L, FAR_FINE_PTS[0] / 2.0) ** 2
+    if y0 > 0:
+        small &= s[:, 1] > 0
+    if y1 < gray.shape[0]:
+        small &= s[:, 1] + s[:, 3] < y1 - y0
+    big[0], small[0] = False, True        # the background
+    return b, lab, big, small
+
+
+def _fine_keep(lab, big, small):
+    """The binary image of the blobs that are neither big nor small (an index: about half the time of np.take)."""
+    return (~(big | small)).astype(np.uint8)[lab]
+
+
+def _fine_join(strips):
+    """Mark every piece of a blob as big when one of its pieces is: a piece left alone would have an outline of its own."""
+    links = []
+    for i in range(len(strips) - 1):
+        u, v = strips[i][1][-1], strips[i + 1][1][0]      # the labels on both sides of the cut
+        for a, b in ((u, v), (u[1:], v[:-1]), (u[:-1], v[1:])):      # 8-connected
+            k = np.flatnonzero((a > 0) & (b > 0))
+            links.append((strips[i][2], strips[i + 1][2], a[k], b[k]))
+    go = True
+    while go:
+        go = False
+        for p, q, a, b in links:
+            x, y = p[a], q[b]
+            if not np.array_equal(x, y):
+                p[a[y]] = True
+                q[b[x]] = True
+                go = True
+
+
+def _fine_outlines(gray, parts=1):
     """The outlines of the full-resolution frame `_fine_quads` looks through.
 
     The frame is smoothed only a little (FAR_FINE_SIGMA): the black frame of a strongly tilted tag is only 1 to 2 px wide
     on two of its sides, and a 3x3 mean with the bright pixels next to it lifted it above the threshold (#210). The dots of
     noise are taken out of the binary image instead: a dark pixel stays when at least FAR_FINE_DOTS of the 7 x 7 pixels
-    around it are dark. Both leave fewer outlines to trace, which is where the time goes."""
-    b = cv2.adaptiveThreshold(cv2.GaussianBlur(gray, (3, 3), FAR_FINE_SIGMA), 255, cv2.ADAPTIVE_THRESH_MEAN_C,
-                              cv2.THRESH_BINARY_INV, FAR_FINE_WIN, FAR_FINE_C)
-    b = cv2.bitwise_and(b, cv2.compare(cv2.blur(b, (7, 7)), int(255 * (FAR_FINE_DOTS - 0.5) / 49), cv2.CMP_GT))
+    around it are dark. Both leave fewer outlines to trace, which is where the time goes.
+
+    parts > 1: the binary image is made in that many strips, each in a thread of its own, and blobs that cannot be a tag
+    are taken out before the tracing (#212). `_fine_quads` finds the same, in the same order, in the outlines that are left."""
+    H = gray.shape[0]
+    parts = max(1, min(parts, H // 64))
+    if parts == 1:
+        b = _fine_binary(gray, 0, H)
+    else:
+        ys = [H * i // parts for i in range(parts + 1)]
+        strips = _in_threads(_fine_strip, [(gray, ys[i], ys[i + 1]) for i in range(parts)])
+        if sum(len(s[2]) for s in strips) <= FAR_FINE_BUSY * gray.size:      # few blobs: tracing them all is cheaper
+            b = np.concatenate([s[0] for s in strips])
+        else:
+            _fine_join(strips)
+            b = np.concatenate(_in_threads(_fine_keep, [s[1:] for s in strips]))
     return cv2.findContours(b, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]
 
 
-def _fine_start(gray):
-    """Start `_fine_outlines(gray)` in a second thread (OpenCV releases the GIL); returns a function that waits for the
-    result. Without FAR_FINE_THREAD, with a single CPU or when no thread can be started, that function does the work itself.
+def _in_thread(f, *args):
+    """Start f(*args) in a thread; returns a function that waits for it and gives its result. When the thread cannot be
+    started, or f fails in it, that function does the work itself (and raises there).
     A thread per call, not a pool: nothing is left behind that a forked child process or a parallel call could wait for."""
-    if not FAR_FINE_THREAD or _cpus() < 2:
-        return lambda: _fine_outlines(gray)
     res = []
 
     def work():
         try:
-            res.append(_fine_outlines(gray))
-        except Exception:      # the caller does the work itself, and raises there
+            res.append(f(*args))
+        except Exception:
             pass
 
     t = threading.Thread(target=work, name="saddletag-fine", daemon=True)
     try:
         t.start()
     except RuntimeError:
-        return lambda: _fine_outlines(gray)
+        return lambda: f(*args)
 
     def wait():
         t.join()
-        return res[0] if res else _fine_outlines(gray)
+        return res[0] if res else f(*args)
     return wait
+
+
+def _in_threads(f, calls):
+    """[f(*c) for c in calls], each in a thread of its own (the first one in this thread)."""
+    waits = [_in_thread(f, *c) for c in calls[1:]]
+    return [f(*calls[0])] + [wait() for wait in waits]
+
+
+def _fine_start(gray):
+    """Start `_fine_outlines(gray)` in a second thread (OpenCV releases the GIL); returns a function that waits for the
+    result. Without FAR_FINE_THREAD or with a single CPU that function does the work itself."""
+    n = _cpus()
+    if not FAR_FINE_THREAD or n < 2:
+        return lambda: _fine_outlines(gray)
+    return _in_thread(_fine_outlines, gray, min(FAR_FINE_STRIPS, n))
 
 
 def _fine_quads(gray, found, outlines=None):
@@ -2256,7 +2354,9 @@ class Tracker:
     picked up too, but that is not guaranteed). A tag that was tracked and lost is looked for
     again with full-frame detections 1, 2, 4, ... frames apart (at most 32 apart, for as long as
     it stays lost), so it is picked up again after at most min(frames it was gone, 32) - 1 frames.
-    With `strong_blur=True`, `detect(..., strong_blur=True)` is used for the full-frame detections and for the
+    `strong_blur` and `backlight` (default `None`: automatic, `False`: never) are passed on to the full-frame detections: one in
+    which nothing was found gets the extra looks of `detect` (#212). While nothing is tracked these too run in only one frame
+    of 4, see below. With `strong_blur=True`, `detect(..., strong_blur=True)` is used for the full-frame detections and for the
     second look in the crop (see `detect`). With `backlight=True`, `detect(..., backlight=True)` is used for the
     full-frame detections only (see `detect`).
 
@@ -2293,7 +2393,7 @@ class Tracker:
     video, not always: it can replace a correct first solution with a wrong one."""
 
     def __init__(self, work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=None,
-                 K=None, dist=None, size=None, strong_blur=False, backlight=False, predicted=None, far_tags=None):
+                 K=None, dist=None, size=None, strong_blur=None, backlight=None, predicted=None, far_tags=None):
         self.far_tags = far_tags is None or bool(far_tags)     # small far tags next to a read tag (#195); False: never
         self.predicted = predicted is None or bool(predicted)  # last look at the predicted outline (#176); False: never
         self._step = {}                       # id -> how far each corner moved in the last frame

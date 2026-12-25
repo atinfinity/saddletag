@@ -53,9 +53,8 @@ def far_small_calls(monkeypatch):
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_far_tags_reads_a_16_px_tag_in_clutter_that_the_default_does_not(seed):
+def test_far_tags_reads_a_16_px_tag_in_clutter(seed):
     (sid,), img = _clutter(seed)
-    assert [d.id for d in st.detect(img)] == []
     assert [d.id for d in st.detect(img, far_tags=False)] == []
     ds = st.detect(img, far_tags=True)
     assert [d.id for d in ds] == [sid]
@@ -72,7 +71,7 @@ def test_the_default_output_has_no_such_look(far_small_calls):
     for seed in SEEDS:
         _, img = _clutter(seed)
         ref = _key(st.detect(img, tilted=False))
-        assert _same(_key(st.detect(img)), ref)
+        st.detect(img)                     # its automatic looks (#212) do not include this one
         assert _same(_key(st.detect(img, far_tags=False)), ref)
     assert far_small_calls == []
 

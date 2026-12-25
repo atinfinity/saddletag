@@ -2,7 +2,7 @@
 
 静止画: 小さいタグ (16〜32 px) と、近い 100 px のタグ (外側の余白 10 px ずつ込みで 120 px の正方形) を同じ画像に置く。
   配置 far (近いタグ 1 枚を遠い隅) / adj (小さいタグの横、間は小さいタグの一辺) / three (近いタグ 3 枚)、背景 無地と雑然。
-  同じ画像で、SaddleTag の既定 (d)、`far_tags=True` (o)、「1 枚の画像」(1: 近いタグを除いて既定で読む)、ArUco (ar)、AprilTag 3 (ap)。
+  同じ画像で、SaddleTag の見直しなし (d。`strong_blur`・`backlight`・`far_tags` を False、#212 より前の既定と同じ)、`far_tags=True` (o)、「1 枚の画像」(1: 近いタグを除いて既定で読む)、ArUco (ar)、AprilTag 3 (ap)。
   ArUco と AprilTag の画像は、同じ配置と姿勢で、それぞれのタグ (近いタグも同じ方式) を描く。設定は eval_defocus.detectors() と同じ。
 陰性: 小さい ArUco / 小さい AprilTag / なし + 近い SaddleTag、雑然、far の配置。
 動画: 720p、60 フレーム、近いタグと遠い小さいタグが動く (左右の半分に分けて、跳ね返りながら動く)。
@@ -225,7 +225,14 @@ def kept(ds_def, ds_on):
 
 
 def far_on(img):
-    return st.detect(img, far_tags=True)
+    return st.detect(img, **{**plain_kw(), "far_tags": True})
+
+
+def plain_kw():
+    """見直しなしの引数 (#212 より前の既定と同じ)。変更前の木にない引数は渡さない。"""
+    import inspect
+    have = inspect.signature(st.detect).parameters
+    return {k: False for k in ("strong_blur", "backlight", "far_tags") if k in have}
 
 
 def extras(ds, bcs):
@@ -252,7 +259,7 @@ def run_static(a):
         rec = dict(i=i, ev={}, dg={}, geo={lay: geometry(sc, pos[lay], W, H) for lay in a["layouts"]}, neg={}, f1={}, rf={}, rneg={})
         for bg in BGS:
             base = {m: small_img(sc, nz, m, bg, q) for m in METHODS}
-            ds1 = st.detect(base["SaddleTag"])
+            ds1 = st.detect(base["SaddleTag"], **plain_kw())
             rec["dg"][f"one.{bg}"] = digest(ds1)
             if not only:
                 rec["ev"][f"one.{bg}"] = ec.classify(to_dets(ds1), tid, sc["center"], sc["corners"], size)[0]
@@ -264,7 +271,7 @@ def run_static(a):
                 e = {}
                 for m in METHODS:
                     a2, bcs = with_near(base[m], nz, q, m, sc, pos[lay])
-                    ds = st.detect(a2)
+                    ds = st.detect(a2, **plain_kw())
                     rec["dg"][f"{lay}.{bg}.{SHORT[m]}"] = digest(ds)
                     if only:
                         if far and m == "SaddleTag":

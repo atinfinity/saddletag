@@ -40,7 +40,7 @@ CONDITIONS = [
 ]
 COLS = 5
 THOROUGH = {"2.5 m"}      # conditions whose same 20 images are also counted with small_tags="thorough" (not drawn)
-DEFAULT_TOO = {"edge 10%, occluded=True", "motion 24, strong_blur"}   # also counted with the default detect() (not drawn)
+DEFAULT_TOO = {"edge 10%, occluded=True", "motion 24, strong_blur"}   # also counted without the option (not drawn)
 
 
 def motion_blur(img, rng, motion):
@@ -183,7 +183,7 @@ def build(conditions=CONDITIONS):
             if name in THOROUGH:
                 thorough += judge(img, tid, Hc, small_tags="thorough")[0]
             if name in DEFAULT_TOO:
-                plain += judge(img, tid, Hc)[0]
+                plain += judge(img, tid, Hc, **dict.fromkeys(p["kw"], False))[0]
             if j == 0:
                 first = (img, det, ok, Hc)
         stats[name] = (count, N, first[2]) + ((thorough,) if name in THOROUGH else (plain,) if name in DEFAULT_TOO else ())
@@ -215,4 +215,4 @@ if __name__ == "__main__":
     _, s = main(**{"out_path": (a := ap.parse_args()).out, "tiles_dir": a.tiles_dir})
     for k, v in s.items():
         print(f"{k}: {v[0]}/{v[1]} first={'ok' if v[2] else 'FAILED'}"
-              + (f"  {'default detect()' if k in DEFAULT_TOO else 'small_tags=thorough'}: {v[3]}/{v[1]}" if len(v) > 3 else ""))
+              + (f"  {'without the option' if k in DEFAULT_TOO else 'small_tags=thorough'}: {v[3]}/{v[1]}" if len(v) > 3 else ""))
