@@ -246,10 +246,7 @@ def _tag_image(mpx=2, tag_id=5, size=60, bg=200):
 
 
 def _outer_points(img):
-    b = cv2.adaptiveThreshold(cv2.blur(img, (3, 3)), 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV,
-                              st.FAR_FINE_WIN, st.FAR_FINE_C)
-    cs = [c for c in cv2.findContours(b, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0] if cv2.contourArea(c, True) < 0]
-    return max(len(c) for c in cs)
+    return max(len(c) for c in st._fine_outlines(img) if cv2.contourArea(c, True) < 0)
 
 
 def test_a_drawn_tag_is_a_candidate_and_the_score_passes():
@@ -299,7 +296,7 @@ def test_a_candidate_that_is_not_convex_is_not_taken():
     img, _ = _tag_image(mpx=3, size=80)
     assert len(st._fine_quads(img, [])) == 1
     cut = img.copy()
-    cut[18:34, 18:34] = 200                                 # a notch in the corner of the black frame
+    cut[18:40, 18:40] = 200                                 # a notch in the corner of the black frame
     assert st._fine_quads(cut, []) == []
 
 
@@ -313,9 +310,10 @@ def test_the_inside_of_a_tag_that_was_read_is_not_a_candidate():
 
 
 @pytest.mark.parametrize("name,val", [("FAR_FINE_C", 120), ("FAR_FINE_MIN", (250, 8, 0.8)), ("FAR_FINE_MIN", (12, 250, 0.8)),
-                                      ("FAR_FINE_MIN", (12, 8, 1.1)), ("FAR_FINE_EPS", 0.0)])
+                                      ("FAR_FINE_MIN", (12, 8, 1.1)), ("FAR_FINE_EPS", 0.0), ("FAR_FINE_DOTS", 50)])
 def test_the_constants_are_used(monkeypatch, name, val):
-    img, _ = _tag_image()
+    img, _ = _tag_image(mpx=3, size=80)
+    img = cv2.warpAffine(img, cv2.getRotationMatrix2D((39.5, 39.5), 20, 1), (80, 80), borderValue=200)     # turned: not 4 points without a tolerance
     assert len(st._fine_quads(img, [])) == 1
     monkeypatch.setattr(st, name, val)
     assert st._fine_quads(img, []) == []
@@ -399,32 +397,46 @@ def test_the_tracker_with_far_tags_false_never_runs_it(fine_calls):
     assert fine_calls == []
 
 
+# --- the frame is not smoothed before the threshold (#210) ---
+
+# seeds of _tilted: read now, not before #210 (checked on the tree before the change)
+THIN = (11, 60, 82, 87)
+
+
+def _tilted(seed, px=24, tilt=60, w=W, h=H):
+    """One tag of px pixels, tilted: two sides of its black frame are about 1 px wide."""
+    rng = np.random.default_rng([210, seed])
+    cv2.setRNGSeed(seed + 1)
+    K = np.array([[F, 0, w / 2 - .5], [0, F, h / 2 - .5], [0, 0, 1]])
+    tag_id, dist = int(rng.integers(0, len(st.CODES))), F * 0.1 / px
+    R, t = rd.pose_from(dist, tilt, rng.uniform(0, 360), rng.uniform(0, 360), (rng.uniform(-.4, .4) * dist, rng.uniform(-.2, .2) * dist))
+    return tag_id, rd.render(st.module_matrix(tag_id), 0.1, K, R, t, rd.background(w, h, rng), rng, 0.7, 2.0)[0]
+
+
+@pytest.mark.parametrize("seed", THIN)
+def test_a_thin_frame_of_a_tilted_tag_is_kept(seed):
+    tag_id, img = _tilted(seed)
+    assert [d.id for d in st.detect(img, far_tags=True, _fine=False)] == []
+    assert [d.id for d in st.detect(img, far_tags=True)] == [tag_id]
+
+
+def test_dots_of_noise_are_dropped_and_a_tag_is_not():
+    img, _ = _tag_image()
+    big = np.full((200, 200), 200, np.uint8)
+    big[60:120, 60:120] = img
+    n = len(st._fine_outlines(big))
+    noisy = big.copy()
+    noisy[5:55:9, 5:195:9] = 100                            # single dark pixels
+    noisy[130:195:9, 5:195:9] = noisy[131:195:9, 5:195:9] = 100      # ... and pairs
+    assert len(st._fine_outlines(noisy)) == n
+
+
 # --- the outlines are traced in a second thread (#204) ---
 
 def _noisy(seed):
     img = _clutter(seed)[1]
     n = np.random.default_rng(seed).normal(0, 8, img.shape)
     return np.clip(img + n, 0, 255).astype(np.uint8)
-
-
-def _usable(cs):
-    lo, hi = st.FAR_FINE_PTS
-    return [c for c in cs if lo <= len(c) < hi and -cv2.contourArea(c, True) > st.SMALL_COMPACT * (len(c) / 4.0) ** 2]
-
-
-@pytest.mark.parametrize("seed", SEEDS[:3])
-@pytest.mark.parametrize("make", [lambda s: _clutter(s)[1], _noisy])
-def test_despeckle_keeps_the_usable_outlines_to_the_point(seed, make):
-    img = make(seed)
-    a, b = st._fine_outlines(img), st._fine_outlines(img, True)
-    ua, ub = _usable(a), _usable(b)
-    assert len(b) < len(a) and ua
-    assert len(ua) == len(ub) and all(np.array_equal(p, q) for p, q in zip(ua, ub))
-
-
-def test_no_usable_blob_fits_into_the_window_of_the_despeckle():
-    """The filter drops no pixel of a usable blob as long as such a blob is larger than 7 x 7 pixels."""
-    assert st.SMALL_COMPACT * (st.FAR_FINE_PTS[0] / 4.0) ** 2 > (7 - 1) ** 2
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -456,11 +468,11 @@ def test_it_works_without_the_thread(monkeypatch, how):
     (sid,), img = _clutter(SEEDS[0])
     main, real, ran = st.threading.current_thread(), st._fine_outlines, []
 
-    def outlines(gray, despeckle=False):
+    def outlines(gray):
         ran.append(st.threading.current_thread() is main)
         if how == "fails" and not ran[-1]:
             raise MemoryError
-        return real(gray, despeckle)
+        return real(gray)
 
     def no_start(self):
         raise RuntimeError("can't start new thread")

@@ -1013,20 +1013,22 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     corrected bits needs SMALL_MIN_SCORE2.
     far_tags=True finally looks for small quadrilaterals in the full-resolution image (#201), when the work image is a
     reduced copy (the frame's long side is more than 1x and at most 2x the work size: the default of 720p and 1080p
-    frames; a frame of more than 2x gets no such look, the cost grows with the pixel count). The 3x3 mean of the frame is
-    thresholded with a small window (FAR_FINE_WIN, offset FAR_FINE_C), and the outer outline of each dark blob of
-    FAR_FINE_PTS points whose polygon (tolerance FAR_FINE_EPS of its length) has four corners and is convex gets a score
-    from a 12 x 12 module sampling: the quiet zone brighter than the black frame by at least FAR_FINE_MIN[0] grey levels,
-    a pattern inside with a standard deviation of at least FAR_FINE_MIN[1], and at least FAR_FINE_MIN[2] of the quiet zone
-    brighter than the frame. The best FAR_FINE_MAX places (outside every tag read so far) get a look up-sampled 2x, like the
-    look at small outlines; a read with 1 or 2 corrected bits needs SMALL_MIN_SCORE2. It is added last, after every other look and after the look through `lens=`: what was read before stays as it is, in
-    the same order, with the same corners; a read of the same ID within 4 px of one that is already there is dropped.
-    With `lens=` the reads of this look are only added at the end: they do not get the look through the lens. Same
-    conditions as the look at small outlines (tilted=None, small_tags not "off", not nested). Its outlines are traced in a
-    second thread while the rest of `detect` runs (#204; FAR_FINE_THREAD = False: no thread, the same result). Time of a
-    frame with one tag (synthetic, Apple M3): 3.6 ms (720p) and 6.0 ms (1080p), without the thread 5.0 and 8.2 ms; on
-    indoor photographs (long side 1280) the look adds a median of 2.3 ms, at most 18 ms (a frame with a lot of texture),
-    without the thread 5.7 and 27 ms. `Tracker` runs it in only one full-frame detection out of 4 while nothing is tracked.
+    frames; a frame of more than 2x gets no such look, the cost grows with the pixel count). The frame is smoothed a little
+    (FAR_FINE_SIGMA) and thresholded with a small window (FAR_FINE_WIN, offset FAR_FINE_C), dots of noise are dropped
+    (FAR_FINE_DOTS), and the outer outline of each dark blob of FAR_FINE_PTS points whose polygon (tolerance FAR_FINE_EPS of
+    its length) has four corners and is convex gets a score from a 12 x 12 module sampling: the quiet zone brighter than the
+    black frame by at least FAR_FINE_MIN[0] grey levels, a pattern inside with a standard deviation of at least
+    FAR_FINE_MIN[1], and at least FAR_FINE_MIN[2] of the quiet zone brighter than the frame. The best FAR_FINE_MAX places
+    (outside every tag read so far) get a look up-sampled 2x, like the look at small outlines; a read with 1 or 2 corrected
+    bits needs SMALL_MIN_SCORE2. It is added last, after every other look and after the look through `lens=`: what was read
+    before stays as it is, in the same order, with the same corners; a read of the same ID within 4 px of one that is
+    already there is dropped. With `lens=` the reads of this look are only added at the end: they do not get the look
+    through the lens. Same conditions as the look at small outlines (tilted=None, small_tags not "off", not nested). Its
+    outlines are traced in a second thread while the rest of `detect` runs (#204; FAR_FINE_THREAD = False: no thread,
+    the same result). Time of a frame with one tag (synthetic, Apple M3): 3.6 ms (720p) and 5.7 ms (1080p), without the
+    thread 5.7 and 9.5 ms; on indoor photographs (long side 1280) the look adds a median of 4.2 ms, at most 25 ms (a
+    frame with a lot of texture), without the thread 8.0 and 37 ms. `Tracker` runs it in only one full-frame detection
+    out of 4 while nothing is tracked.
 
     backlight=True: a bright window or lamp behind a dim tag (a paper tag against a window) lifts the local mean of
     the binarisation above the whole tag, so paper and frame merge into one blob and no quad comes out. A frame in
@@ -1378,7 +1380,9 @@ FAR_SMALL_CROSS = 6    # ... whose pattern changes black/white at least this man
 
 
 FAR_FINE_WIN = 7       # far_tags=True: the small quadrilaterals of the full-resolution frame (#201): window of the local threshold
-FAR_FINE_C = 7         # ... its offset (grey levels)
+FAR_FINE_C = 5         # ... its offset (grey levels)
+FAR_FINE_SIGMA = 0.528 # ... the 3 x 3 Gaussian before it (weights 1, 6, 1): a frame 1 px wide must stay dark
+FAR_FINE_DOTS = 13     # ... a dark pixel with fewer dark pixels than this in the 7 x 7 around it (itself included) is noise
 FAR_FINE_PTS = (36, 200)   # ... outlines of at least / fewer than this many points
 FAR_FINE_EPS = 0.05    # ... the polygon tolerance, times the outline's point count
 FAR_FINE_MIN = (12, 8, 0.8)   # ... a place needs this much quiet-zone / frame difference, inner deviation, bright share
@@ -1406,18 +1410,16 @@ def _cpus():
         return os.cpu_count() or 1
 
 
-def _fine_outlines(gray, despeckle=False):
+def _fine_outlines(gray):
     """The outlines of the full-resolution frame `_fine_quads` looks through.
 
-    despeckle: first drop the dark pixels with fewer than 4 dark pixels in the 7 x 7 around them. Noise then gives far fewer
-    outlines, and those `_fine_quads` can use stay the same to the point: such a blob does not fit into 7 x 7 pixels (its
-    outline would be too short for its area), so from each of its pixels a connected path leaves the window, which has at
-    least 4 pixels inside. The filter costs a fixed time (0.4 ms at 1280x720), more than it saves on a clean frame, so it
-    is only used in the second thread, where the rest of `detect` takes longer anyway."""
-    b = cv2.adaptiveThreshold(cv2.blur(gray, (3, 3)), 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV,
-                              FAR_FINE_WIN, FAR_FINE_C)
-    if despeckle:
-        b = cv2.bitwise_and(b, cv2.compare(cv2.blur(b, (7, 7)), int(255 * 3.5 / 49), cv2.CMP_GT))
+    The frame is smoothed only a little (FAR_FINE_SIGMA): the black frame of a strongly tilted tag is only 1 to 2 px wide
+    on two of its sides, and a 3x3 mean with the bright pixels next to it lifted it above the threshold (#210). The dots of
+    noise are taken out of the binary image instead: a dark pixel stays when at least FAR_FINE_DOTS of the 7 x 7 pixels
+    around it are dark. Both leave fewer outlines to trace, which is where the time goes."""
+    b = cv2.adaptiveThreshold(cv2.GaussianBlur(gray, (3, 3), FAR_FINE_SIGMA), 255, cv2.ADAPTIVE_THRESH_MEAN_C,
+                              cv2.THRESH_BINARY_INV, FAR_FINE_WIN, FAR_FINE_C)
+    b = cv2.bitwise_and(b, cv2.compare(cv2.blur(b, (7, 7)), int(255 * (FAR_FINE_DOTS - 0.5) / 49), cv2.CMP_GT))
     return cv2.findContours(b, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]
 
 
@@ -1431,7 +1433,7 @@ def _fine_start(gray):
 
     def work():
         try:
-            res.append(_fine_outlines(gray, True))
+            res.append(_fine_outlines(gray))
         except Exception:      # the caller does the work itself, and raises there
             pass
 
