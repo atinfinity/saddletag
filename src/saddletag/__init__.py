@@ -45,6 +45,8 @@ import threading
 
 import numpy as np
 import cv2
+import sys
+from . import _curve
 
 N = 4                 # blocks per side
 M = 2 * N + 2         # modules per side (incl. border)
@@ -1105,6 +1107,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     second = small_tags != "off" and f > 0.5
     strict = small_tags == "auto"                # "auto": a busy pattern is required (holes need more changes)
     lo, hi = 4 * M, 4 * M * SMALL_BELOW
+    curve = []
     for cnt in contours:
         n = len(cnt)
         is_small = False
@@ -1127,6 +1130,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
                 _tilt_candidate(cnt, small_img, min_std, tilt)
             continue
         approx = cv2.approxPolyDP(cnt, 0.03 * len(cnt), True)
+        if refine and 4 <= len(approx) <= 8:
+            curve.append((cnt, approx.reshape(-1, 2)))
         resc = None
         if len(approx) != 4 or not cv2.isContourConvex(approx):
             resc = (_rescue_pick(cnt, gray, fx, fy, min_contrast)
@@ -1247,6 +1252,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
             d.saddles = cv2.perspectiveTransform(d.obj_modules.reshape(-1, 1, 2), H).reshape(-1, 2)
         d.corners = cv2.perspectiveTransform(_SRC_SQ.reshape(-1, 1, 2).astype(np.float64), d.H).reshape(4, 2)
         out.append(d)
+    if curve and _curve.OPT["read"]:
+        out += _curve.second_read(gray, curve, out, fx, fy, min_contrast, sys.modules[__name__], binary)
     if small:
         out += _second_pass(gray, small, out, fx, fy, f, SMALL_MAX if small_tags == "auto" else 10 ** 9, kc,
                              min2=SMALL_MIN_SCORE2)
@@ -1291,7 +1298,13 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         found = outlines(need)       # waits also when they are not needed: no thread goes on after the return
         if need:
             out += _fine_look(gray, out, found)       # after the look through `lens`: its reads are not re-looked, only added
-    return _dedupe(out)
+    out = _dedupe(out)
+    if refine and _curve.OPT["corner"]:
+        for d in out:
+            c = _curve.corners(gray, d)
+            if c is not None:
+                d.corners = c
+    return out
 
 
 BLUR_MIN_LEN, BLUR_MAX_LEN = 100, 2000   # strong motion blur: outline length (work px) range of a candidate
