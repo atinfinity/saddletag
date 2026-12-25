@@ -920,7 +920,8 @@ def auto_work_size(h, w):
 
     The long side L is divided by the smallest integer k that brings it to WORK_MAX (960) or less, but the
     result is never below WORK_MIN (640): max(640, L / ceil(L / 960)). 1280x720 -> 640, 1920x1080 -> 960,
-    3840x2160 -> 960, 2560x1440 -> 853.3, and every image with a long side under 1280 -> 640 (as before).
+    3840x2160 -> 960, 2560x1440 -> 853.3. A long side of 641 to 960 stays as it is (not reduced), one of 961 to 1280
+    and one below 640 give 640 (up-sampled; `detect()` stops at 2x, so a long side under 320 is only doubled).
     A whole-number factor keeps the fast area-averaging path of cv2.resize."""
     L = float(max(h, w))
     return max(float(WORK_MIN), L / math.ceil(L / WORK_MAX))
