@@ -546,6 +546,24 @@ def _plane_corners(d):
     return d.corners if p is None else p
 
 
+def _aside(dets, late):
+    """The second readings among `dets` (they have `_plane`) go to the list `late`; the others are returned."""
+    late += [d for d in dets if getattr(d, "_plane", None) is not None]
+    return [d for d in dets if getattr(d, "_plane", None) is None]
+
+
+def _join_late(out, late):
+    """`out` and those of the second readings `late` that have no plane reading near them (the centre within a quarter
+    of the side of the plane corners). A reading that the plane reading also has is never replaced."""
+    add = []
+    for d in late:
+        p = _plane_corners(d)
+        c, r = p.mean(0), 0.25 * np.sqrt(abs(cv2.contourArea(p.astype(np.float32))))
+        if not any(np.linalg.norm(c - _plane_corners(o).mean(0)) < r for o in out):
+            add.append(d)
+    return out + _dedupe(add)
+
+
 def _curved_corners(gray, dets):
     """Measure the corners of the detections on the edge of the sheet (#214). Only a sheet seen to be bent changes
     `corners`; `H`, `saddles` and `_meas` stay, and `_plane` keeps the corners of `H`. A detection that has `_plane`
@@ -1390,11 +1408,12 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
             d.saddles = cv2.perspectiveTransform(d.obj_modules.reshape(-1, 1, 2), H).reshape(-1, 2)
         d.corners = cv2.perspectiveTransform(_SRC_SQ.reshape(-1, 1, 2).astype(np.float64), d.H).reshape(4, 2)
         out.append(d)
-    if curve:
-        out += _curved_read(gray, curve, out, fx, fy, min_contrast, binary, centred=not _top and _quads is None)
+    # The second readings only add to what the plane reading finds: they are kept apart (`late`) and joined at the end,
+    # so that everything the plane reading does goes on with the same input and in the same order as with curved=False.
+    late = _curved_read(gray, curve, out, fx, fy, min_contrast, binary, centred=not _top and _quads is None) if curve else []
     if small:
-        out += _second_pass(gray, small, out, fx, fy, f, SMALL_MAX if small_tags == "auto" else 10 ** 9, kc,
-                             min2=SMALL_MIN_SCORE2, curved=curved)
+        out += _aside(_second_pass(gray, small, out, fx, fy, f, SMALL_MAX if small_tags == "auto" else 10 ** 9, kc,
+                                   min2=SMALL_MIN_SCORE2, curved=curved, read=late), late)
     if tilt:
         out += _second_pass(gray, tilt, out, fx, fy, f, TILT_MAX, kc)
     if auto and far_tags is None and not out and 1.0 + 1e-3 < f <= 2.0 + 1e-3:
@@ -1424,6 +1443,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         if far_small:
             out += _second_pass(gray, far_small, out, fx, fy, f, FAR_SMALL_MAX, kc, up=2.0, min2=SMALL_MIN_SCORE2)
     if lens is not None:
+        out, late = _join_late(out, late), []        # the lens maps all of them (`relook` carries `_plane` along)
         from .lens import relook
         kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=occluded, strong_blur=bool(strong_blur), curved=curved)
         out = relook(gray, _dedupe(out), lens, **kw)
@@ -1435,8 +1455,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         need = fine or not out
         found = outlines(need)       # waits also when they are not needed: no thread goes on after the return
         if need:
-            out += _fine_look(gray, out, found, curved)       # after the look through `lens`: its reads are not re-looked, only added
-    out = _dedupe(out)
+            out += _aside(_fine_look(gray, out, found, curved, late), late)       # after the look through `lens`: its reads are not re-looked, only added
+    out = _join_late(_dedupe(out), late)
     if _top and refine and curved and lens is None:
         _curved_corners(gray, out)     # a call inside another one (crop, look) leaves it to the call that made it
     return out
@@ -1737,12 +1757,12 @@ def _fine_quads(gray, found, outlines=None):
     return cands
 
 
-def _fine_look(gray, out, outlines=None, curved=False):
+def _fine_look(gray, out, outlines=None, curved=False, read=()):
     """The reads of the small quadrilaterals of the full-resolution frame (#201), without those of an ID that `out`
     already has within 4 px (so the merging of `_dedupe` never replaces what is there). A read with 1 corrected bit needs
     SMALL_MIN_SCORE2 here too: this look visits other square patterns of a tag's size, which can fit an ID 1 bit off."""
     new = _second_pass(gray, _fine_quads(gray, out, outlines), out, 1.0, 1.0, 1.0, FAR_FINE_MAX, None, grow=1.6, up=2.0,
-                       min2=SMALL_MIN_SCORE2, curved=curved)
+                       min2=SMALL_MIN_SCORE2, curved=curved, read=read)
     return [d for d in new if (d.hamming < 1 or d.score is None or d.score >= SMALL_MIN_SCORE2)
             and not any(o.id == d.id and np.linalg.norm(_plane_corners(d).mean(0) - _plane_corners(o).mean(0)) <= 4
                         for o in out)]
@@ -1832,13 +1852,16 @@ def _second_look_ok(d, min2):
     return d.hamming < 2 or d.score is None or d.score >= min2
 
 
-def _second_pass(gray, small, found, fx, fy, f, limit, kc=None, grow=1.6, up=None, rect=False, min2=0.0, curved=False):
+def _second_pass(gray, small, found, fx, fy, f, limit, kc=None, grow=1.6, up=None, rect=False, min2=0.0, curved=False, read=()):
     """Small quad-like blobs get a second look in a crop of the full-resolution image whose work
     scale is 2x finer (up to 2x up-sampling). Costs little because the crops are tiny.
     rect=True cuts the crop to the blob's bounding rectangle instead of a square around its longer side
-    (thin blobs: far fewer pixels). The duplicate test still uses the square."""
+    (thin blobs: far fewer pixels). The duplicate test still uses the square.
+    `read`: the detections of the second reading (#214) the caller has already; a crop around one of them is not read
+    again that way."""
     done = [d.corners.mean(0) for d in found]
     done_r = [0.5 * np.linalg.norm(d.corners[0] - d.corners[2]) for d in found]
+    seen = [(d.corners.mean(0), 0.5 * np.linalg.norm(d.corners[0] - d.corners[2])) for d in read] if curved else []
     out, boxes = [], []
     h, w = gray.shape
     for comp, (bx, by, bw, bh) in sorted(small, reverse=True):
@@ -1858,7 +1881,8 @@ def _second_pass(gray, small, found, fx, fy, f, limit, kc=None, grow=1.6, up=Non
             continue
         ws = max(x1 - x0, y1 - y0) * (min(2.0, 2.0 / f) if up is None else up)
         out += [_shift(d, x0, y0) for d in detect(gray[y0:y1, x0:x1], work_size=ws, small_tags="off", _k=kc,
-                                                         curved=curved, _top=False)
+                                                         curved=curved and not any(np.hypot(cx - c[0], cy - c[1]) < r for c, r in seen),
+                                                         _top=False)
                 if _second_look_ok(d, min2)]
         if len(boxes) >= limit:
             break
