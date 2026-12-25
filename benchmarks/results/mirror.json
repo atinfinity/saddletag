@@ -1,0 +1,174 @@
+{
+ "before": {
+  "seed": 40417,
+  "n": 64,
+  "sets": {
+   "basic": {
+    "front": {
+     "n": 4096,
+     "same": 2868,
+     "other": 0,
+     "other_hamming0": 0,
+     "away": 0
+    },
+    "mirror": {
+     "n": 4096,
+     "same": 530,
+     "other": 651,
+     "other_hamming0": 11,
+     "away": 0
+    }
+   },
+   "defocus": {
+    "front": {
+     "n": 2304,
+     "same": 1118,
+     "other": 0,
+     "other_hamming0": 0,
+     "away": 0
+    },
+    "mirror": {
+     "n": 2304,
+     "same": 190,
+     "other": 199,
+     "other_hamming0": 8,
+     "away": 0
+    }
+   },
+   "motion": {
+    "front": {
+     "n": 1728,
+     "same": 1337,
+     "other": 0,
+     "other_hamming0": 0,
+     "away": 0
+    },
+    "mirror": {
+     "n": 1728,
+     "same": 220,
+     "other": 260,
+     "other_hamming0": 13,
+     "away": 0
+    }
+   },
+   "occluded": {
+    "front": {
+     "n": 1728,
+     "same": 1408,
+     "other": 0,
+     "other_hamming0": 0,
+     "away": 0
+    },
+    "mirror": {
+     "n": 1728,
+     "same": 163,
+     "other": 141,
+     "other_hamming0": 0,
+     "away": 0
+    }
+   },
+   "tracker": {
+    "front": {
+     "n": 1280,
+     "same": 1280,
+     "other": 0,
+     "other_hamming0": 0,
+     "away": 0
+    },
+    "mirror": {
+     "n": 1280,
+     "same": 240,
+     "other": 320,
+     "other_hamming0": 0,
+     "away": 0
+    }
+   }
+  }
+ },
+ "after": {
+  "seed": 40417,
+  "n": 64,
+  "sets": {
+   "basic": {
+    "front": {
+     "n": 4096,
+     "same": 2868,
+     "other": 0,
+     "other_hamming0": 0,
+     "away": 0
+    },
+    "mirror": {
+     "n": 4096,
+     "same": 208,
+     "other": 15,
+     "other_hamming0": 11,
+     "away": 0
+    }
+   },
+   "defocus": {
+    "front": {
+     "n": 2304,
+     "same": 1118,
+     "other": 0,
+     "other_hamming0": 0,
+     "away": 0
+    },
+    "mirror": {
+     "n": 2304,
+     "same": 108,
+     "other": 17,
+     "other_hamming0": 8,
+     "away": 0
+    }
+   },
+   "motion": {
+    "front": {
+     "n": 1728,
+     "same": 1337,
+     "other": 0,
+     "other_hamming0": 0,
+     "away": 0
+    },
+    "mirror": {
+     "n": 1728,
+     "same": 106,
+     "other": 14,
+     "other_hamming0": 13,
+     "away": 0
+    }
+   },
+   "occluded": {
+    "front": {
+     "n": 1728,
+     "same": 1408,
+     "other": 0,
+     "other_hamming0": 0,
+     "away": 0
+    },
+    "mirror": {
+     "n": 1728,
+     "same": 91,
+     "other": 5,
+     "other_hamming0": 0,
+     "away": 0
+    }
+   },
+   "tracker": {
+    "front": {
+     "n": 1280,
+     "same": 1280,
+     "other": 0,
+     "other_hamming0": 0,
+     "away": 0
+    },
+    "mirror": {
+     "n": 1280,
+     "same": 80,
+     "other": 0,
+     "other_hamming0": 0,
+     "away": 0
+    }
+   }
+  }
+ }
+}

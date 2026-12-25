@@ -133,6 +133,8 @@ def _build_lut(codes, max_corr=MAX_CORR):
 CODES = build_dictionary()
 _LUT_ID, _LUT_ROT = _build_lut(CODES)
 _ALLROT = np.array([r for c in CODES for r in _rotations(c)], dtype=np.uint32)   # 4 * id + rotation
+# the same words as read from the back of the tag / in a mirror: left and right swapped, which also inverts every bit
+_MIRRORED = np.array([_to_word(1 - _to_bits(int(w))[:, ::-1]) for w in _ALLROT], dtype=np.uint32)
 
 
 def _decode(word, erased):
@@ -152,6 +154,17 @@ def _decode(word, erased):
     if t[j] > 0 and int(_POP[int(_ALLROT[j]) ^ word]) > MAX_CORR:
         return -1, 0
     return j // 4, j % 4
+
+
+def _is_mirror(word, tid, k, erased):
+    """True if a word read as (tid, k) with 2 or more differing bits is a mirrored tag: over the readable blocks a
+    mirrored code differs in at most one bit and in fewer than the decoded code (8 of the 32 codes are, mirrored,
+    2 bits away from another ID). Readings with 0 or 1 differing bits are never questioned."""
+    if int(_POP[word ^ _ROTS[tid][k]]) < 2:
+        return False
+    seen = ~_to_word(erased) & 0xFFFF
+    mirrored = int(_POP[(_MIRRORED ^ word) & seen].min())
+    return mirrored <= 1 and mirrored < int(_POP[(word ^ _ROTS[tid][k]) & seen])
 
 
 # ------------------------------------------------------------------ rendering
@@ -1184,6 +1197,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
             kok = _kernel_check(modq, tid)
         if not blurdec and not diskdec and not kok:
             continue        # the sampled modules fit another ID better under some blur (disc defocus flips bits)
+        if not blurdec and not diskdec and _is_mirror(word, tid, k, np.abs(v) < ERASED_BELOW * (white - black)):
+            continue        # a tag seen in a mirror or through its back, not this ID
         for _ in range(k):
             H = H @ _ROTM
         d = Detection()
