@@ -1,13 +1,18 @@
 """The automatic looks of detect() in a frame where nothing was found (#212): strong blur, bright background, small
 quadrilaterals, in that order, until one finds a tag. A frame that is read without them does not change. Synthetic only."""
+import threading
+import time
+
 import cv2
 import numpy as np
 import pytest
 from test_backlight_unlit import _backlit
 from test_far_fine import SEEDS, _clutter, _key, _noisy, _same
+from test_lens import KF, _edge_tag
 from test_strong_motion_blur import _blurred
 
 import saddletag as st
+from saddletag import lens as sl
 
 OFF = dict(strong_blur=False, backlight=False, far_tags=False)
 EMPTY = np.full((720, 1280), 128, np.uint8)
@@ -150,3 +155,35 @@ def test_strips_find_the_same_places_with_many_labels():
     b = st._fine_binary(img, 0, 1080)
     assert cv2.connectedComponents(b)[0] > 65536
     assert _quads(img, 1) == _quads(img, 4) != []
+
+
+def test_a_frame_that_is_read_through_the_lens_does_not_change(looks):
+    model = sl.Fisheye(KF)
+    edge, tid, _, _ = _edge_tag(10)
+    img, _ = _blurred(7, 20, 40, 5, 90, L=24.0, seed=0)
+    assert [d.id for d in st.detect(img, lens=model)] == [7]           # nothing through the lens: the looks run
+    img[:350, 1047:] = edge[:350, 1047:]
+    looks.clear()
+    assert [d.id for d in st.detect(img, **OFF)] == []
+    assert [d.id for d in st.detect(img, lens=model, **OFF)] == [tid]
+    assert _same(_key(st.detect(img, lens=model)), _key(st.detect(img, lens=model, **OFF)))
+    assert looks == []
+
+
+def test_no_thread_goes_on_after_the_return(monkeypatch):
+    real, ran = st._fine_outlines, []
+
+    def slow(*a):
+        time.sleep(0.2)
+        ran.append(1)
+        return real(*a)
+
+    monkeypatch.setattr(st, "_fine_outlines", slow)
+    monkeypatch.setattr(st, "_cpus", lambda: 4)
+    img, _ = _blurred(7, 20, 40, 5, 90, L=24.0, seed=0)      # read by the first look: the outlines are not needed
+    assert [d.id for d in st.detect(img)] == [7]
+    assert ran == [1]
+    assert not [t for t in threading.enumerate() if t.name == "saddletag-fine"]
+    monkeypatch.setattr(st, "FAR_FINE_THREAD", False)
+    assert [d.id for d in st.detect(img)] == [7]
+    assert ran == [1]                                        # without a thread they are not even made

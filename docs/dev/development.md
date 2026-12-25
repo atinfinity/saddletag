@@ -92,7 +92,7 @@ CI の matrix と同じく、Python 3.12、3.13、3.14 でテスト、3.12 で l
 | `uv run python eval_indoor_fp.py IMAGE_DIR [N_IMAGES] [WORKERS]` | `results_indoor_fp.json` | 屋内写真での誤検出と候補の分布 |
 | `uv run python eval_defocus.py run --out OUT.jsonl [--baselines] [--margins]` と `table OUT.jsonl [BASE.jsonl] --write` | `defocus.json` | 円盤状のピンぼけでの検出率と別の ID（#113）。`run` は途中から再開でき、`ideal` は理想の正面像で反転するブロックを数える |
 | `uv run python eval_mirror.py --seed 40417 --out OUT.json` | `mirror.json` | 鏡に映ったタグの別の ID（#207）。`before` は対策の前（c40a6ef の `src` を `PYTHONPATH` に指定）、`after` は後の版の `OUT.json` をまとめたもの |
-| `uv run --group bench python eval_backlight.py run --out OUT.jsonl --baselines` と `table OUT.jsonl --write` | `backlight.json` | 紙のタグの逆光（窓・露出・かぶりを振る合成）での 3 方式（SaddleTag は既定と `backlight=True` の 2 列）の検出率・別の ID・タグなしの誤検出（#162）。`run` は途中から再開できる |
+| `uv run --group bench python eval_backlight.py run --out OUT.jsonl --baselines` と `table OUT.jsonl --write` | `backlight.json` | 紙のタグの逆光（窓・露出・かぶりを振る合成）での 3 方式（SaddleTag は見直しなしと `backlight=True` の 2 列）の検出率・別の ID・タグなしの誤検出（#162）。`run` は途中から再開できる |
 | `uv run --group bench python eval_auto_look.py SEED N [--photos DIR] [--out OUT.json]` | `auto_look.json` | 何も見つからなかったフレームの自動の見直し（#212）の検出率・余分な検出。見直しを止めた `detect` と同じ画像で比べる |
 | `uv run --group bench python speed_auto_look.py [--photos DIR] [--out OUT.json]` | `auto_look_speed.json` | 同じ見直しの時間 |
 | `uv run python eval_uneven.py [N] [--baselines] [--stages] [--only SUBSTR] [--out NAME]` | `uneven.json` | 画面に出したタグの大きな傾きと映り込み（#109）。`--stages` は見落としがどの段階で落ちたかを数える |

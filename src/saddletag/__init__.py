@@ -966,8 +966,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     built on first use.
 
     strong_blur, backlight, far_tags: extra looks. Default None (automatic, #212): only a frame in which nothing at all was
-    found, the automatic fine-texture look of `tilted` included, gets them, one after the other until one finds a tag: strong
-    blur (with refine=True), backlight, and the small quadrilaterals of the full-resolution image (the last look of
+    found, the automatic fine-texture look of `tilted` and the look through `lens` included, gets them, one after the
+    other until one finds a tag: strong blur (with refine=True), backlight, and the small quadrilaterals of the full-resolution image (the last look of
     far_tags=True below; the other two looks of far_tags are not made). A frame with a detection is unchanged. As with `tilted`,
     nothing is automatic with tilted=True or False or with small_tags="off", nor in nested calls. True: the look as described
     below, in every frame it applies to. False: never; with all three False the results and the speed are those of the plain
@@ -1037,8 +1037,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     of `detect` runs (#204; FAR_FINE_THREAD = False: no thread,
     the same result). Time of a frame with one tag (synthetic, Apple M3): 3.6 ms (720p) and 5.7 ms (1080p), without the
     thread 5.7 and 9.5 ms; on indoor photographs (long side 1280) the look added a median of 4.2 ms,
-    at most 25 ms, before the binary image was made in strips (#212) (a
-    frame with a lot of texture), without the thread 8.0 and 37 ms. `Tracker` runs it in only one full-frame detection
+    at most 25 ms (a frame with a lot of texture), without the thread 8.0 and 37 ms, all before the binary image was made
+    in strips (#212). `Tracker` runs it in only one full-frame detection
     out of 4 while nothing is tracked.
 
     backlight=True: a bright window or lamp behind a dim tag (a paper tag against a window) lifts the local mean of
@@ -1262,21 +1262,35 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
                else _tilt_texture(small_img, TILT_AUTO_LONG))
         out += _second_pass(gray, tex, out, fx, fy, f, TILT_AUTO_MAX, kc,
                              grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2)
-    if (strong_blur or auto and strong_blur is None) and refine and not out and _quads is None and _k is None:
-        out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy)
-    if (backlight or auto and backlight is None and not out) and _quads is None and _k is None and _has_glare(small_img):
-        out += _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occluded, refine,
-                            small_tags, tilted)
+
+    def blur_and_glare(out, blur, glare):
+        if blur and refine and not out:
+            out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy)
+        if glare and (backlight or not out) and _has_glare(small_img):
+            out += _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occluded, refine,
+                               small_tags, tilted)
+        return out
+
+    if _quads is None and _k is None:
+        now = auto and lens is None       # with a lens the automatic looks wait: a tag may be read through it
+        out = blur_and_glare(out, strong_blur or now and strong_blur is None, backlight or now and backlight is None)
     if far_tags and second and _k is None and tilted is None and _quads is None:
         far_small = _far_small(contours, binary, small_img, min_std)
         if far_small:
             out += _second_pass(gray, far_small, out, fx, fy, f, FAR_SMALL_MAX, kc, up=2.0, min2=SMALL_MIN_SCORE2)
     if lens is not None:
         from .lens import relook
-        out = relook(gray, _dedupe(out), lens, work_size=work_size, refine=refine, small_tags=small_tags,
-                     occluded=occluded, strong_blur=bool(strong_blur))
-    if fine or outlines is not None and not out:
-        out += _fine_look(gray, out, outlines())      # after the look through `lens`: its reads are not re-looked, only added
+        kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=occluded, strong_blur=bool(strong_blur))
+        out = relook(gray, _dedupe(out), lens, **kw)
+        if auto and not out:
+            out = blur_and_glare(out, strong_blur is None, backlight is None)
+            if out:
+                out = relook(gray, _dedupe(out), lens, **kw)
+    if outlines is not None:
+        need = fine or not out
+        found = outlines(need)       # waits also when they are not needed: no thread goes on after the return
+        if need:
+            out += _fine_look(gray, out, found)       # after the look through `lens`: its reads are not re-looked, only added
     return _dedupe(out)
 
 
@@ -1510,7 +1524,7 @@ def _fine_outlines(gray, parts=1):
 
 def _in_thread(f, *args):
     """Start f(*args) in a thread; returns a function that waits for it and gives its result. When the thread cannot be
-    started, or f fails in it, that function does the work itself (and raises there).
+    started, or f fails in it, that function does the work itself (and raises there). Called with False it only waits.
     A thread per call, not a pool: nothing is left behind that a forked child process or a parallel call could wait for."""
     res = []
 
@@ -1524,11 +1538,11 @@ def _in_thread(f, *args):
     try:
         t.start()
     except RuntimeError:
-        return lambda: f(*args)
+        return lambda need=True: f(*args) if need else None
 
-    def wait():
+    def wait(need=True):
         t.join()
-        return res[0] if res else f(*args)
+        return res[0] if res else f(*args) if need else None
     return wait
 
 
@@ -1543,7 +1557,7 @@ def _fine_start(gray):
     result. Without FAR_FINE_THREAD or with a single CPU that function does the work itself."""
     n = _cpus()
     if not FAR_FINE_THREAD or n < 2:
-        return lambda: _fine_outlines(gray)
+        return lambda need=True: _fine_outlines(gray) if need else None
     return _in_thread(_fine_outlines, gray, min(FAR_FINE_STRIPS, n))
 
 

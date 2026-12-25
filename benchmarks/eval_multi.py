@@ -2,7 +2,7 @@
 
 静止画: 小さいタグ (16〜32 px) と、近い 100 px のタグ (外側の余白 10 px ずつ込みで 120 px の正方形) を同じ画像に置く。
   配置 far (近いタグ 1 枚を遠い隅) / adj (小さいタグの横、間は小さいタグの一辺) / three (近いタグ 3 枚)、背景 無地と雑然。
-  同じ画像で、SaddleTag の見直しなし (d。`strong_blur`・`backlight`・`far_tags` を False、#212 より前の既定と同じ)、`far_tags=True` (o)、「1 枚の画像」(1: 近いタグを除いて既定で読む)、ArUco (ar)、AprilTag 3 (ap)。
+  同じ画像で、SaddleTag の見直しなし (d。`strong_blur`・`backlight`・`far_tags` を False、#212 より前の既定と同じ)、`far_tags=True` (o)、「1 枚の画像」(1: 近いタグを除いて見直しなしで読む)、ArUco (ar)、AprilTag 3 (ap)。
   ArUco と AprilTag の画像は、同じ配置と姿勢で、それぞれのタグ (近いタグも同じ方式) を描く。設定は eval_defocus.detectors() と同じ。
 陰性: 小さい ArUco / 小さい AprilTag / なし + 近い SaddleTag、雑然、far の配置。
 動画: 720p、60 フレーム、近いタグと遠い小さいタグが動く (左右の半分に分けて、跳ね返りながら動く)。
