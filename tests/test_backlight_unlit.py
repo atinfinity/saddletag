@@ -21,7 +21,7 @@ def _backlit(i, size=96, tilt=0, level="EV-4"):
     return img, tid
 
 
-def test_backlight_true_finds_the_tag_and_default_does_not_look_again(monkeypatch):
+def test_backlight_true_finds_the_tag_and_false_does_not_look_again(monkeypatch):
     n = 10
     ok = wrong = 0
     for i in range(n):
@@ -35,9 +35,8 @@ def test_backlight_true_finds_the_tag_and_default_does_not_look_again(monkeypatc
     real = st._unlit_pass
     monkeypatch.setattr(st, "_unlit_pass", lambda *a, **k: calls.append(1) or real(*a, **k))
     img, _ = _backlit(0)
-    st.detect(img)
     st.detect(img, backlight=False)
-    assert calls == []                      # the default makes no check and no second look
+    assert calls == []                      # no check and no second look
     st.detect(img, backlight=True)
     assert calls == [1]                     # one second look (it runs once per MASK_LEVELS entry inside)
 
@@ -64,4 +63,5 @@ def test_tracker_passes_backlight_to_the_full_frame_detection(monkeypatch):
     img, tid = _backlit(0)
     st.Tracker(backlight=True).update(img)
     st.Tracker().update(img)
-    assert seen == [True, False]
+    st.Tracker(backlight=False).update(img)
+    assert seen == [True, None, False]

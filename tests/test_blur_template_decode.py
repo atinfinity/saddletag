@@ -79,10 +79,10 @@ def test_template_decode_is_dropped_when_the_dense_fit_is_below_the_gate(monkeyp
     # #78: the d.fit gate (_BLURDEC_MIN_FIT) applies to template-decoded detections (a false `elif weak and (...)`
     # falls through to the `elif blurdec` gate); guard it so a refactor of that chain cannot drop it
     img, _ = _blurred(tid, tilt, azim, roll, ang)
-    dets = st.detect(img)
+    dets = st.detect(img, strong_blur=False, far_tags=False)
     assert [d.id for d in dets] == [tid]
     fit = dets[0].fit
     monkeypatch.setattr(st, "_BLURDEC_MIN_FIT", fit - 1e-4)
-    assert [d.id for d in st.detect(img)] == [tid]
+    assert [d.id for d in st.detect(img, strong_blur=False, far_tags=False)] == [tid]
     monkeypatch.setattr(st, "_BLURDEC_MIN_FIT", fit + 1e-4)
-    assert st.detect(img) == []
+    assert st.detect(img, strong_blur=False, far_tags=False) == []      # (the look of strong_blur takes other corners, which fit better)

@@ -50,7 +50,8 @@
 | `benchmarks/eval_survey.py` | 既存の比較研究の手順に合わせた評価（FMAC 方式の 6 自由度精度、誤検出、モーションブラー・影・低照度） |
 | `benchmarks/eval_defocus.py` | 円盤状のピンぼけ（絞りの形のぼけ）での検出率と別の ID の測定（#113） |
 | `benchmarks/eval_mirror.py` | 鏡に映ったタグ（左右反転した画像）を別の ID として読む数と、反転しない画像の検出数の測定（#207） |
-| `benchmarks/eval_backlight.py` | 紙のタグを窓や照明を背にして撮る（逆光）合成画像での検出率・別の ID・誤検出の測定（#162。SaddleTag は既定と `backlight=True` の 2 列、#165） |
+| `benchmarks/eval_backlight.py` | 紙のタグを窓や照明を背にして撮る（逆光）合成画像での検出率・別の ID・誤検出の測定（#162。SaddleTag は見直しなしと `backlight=True` の 2 列、#165） |
+| `benchmarks/eval_auto_look.py`, `benchmarks/speed_auto_look.py` | 何も見つからなかったフレームの自動の見直しの検出率・余分な検出と、時間の測定（#212） |
 | `benchmarks/eval_uneven.py` | 画面に出したタグの大きな傾き、コントラストの低下、映り込みでの検出率（#109） |
 | `benchmarks/fetch_commons_cc0.py`, `benchmarks/eval_indoor_fp.py` | 屋内写真（Wikimedia Commons の CC0）の取得と、その誤検出と候補の分布の測定 |
 | `benchmarks/make_results_table.py`, `benchmarks/make_bg_table.py` | 評価の表を結果の JSON から出す |

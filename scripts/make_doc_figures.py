@@ -1143,7 +1143,7 @@ def fig_backlight(n=N):
                     img = eb.make_image(sc, mods, level, rn)
                 found = saddles = None
                 if m in ("SaddleTag", eb.BACKLIGHT):
-                    ds = [(int(d.id), np.asarray(d.corners, float), d) for d in st.detect(img, backlight=m == eb.BACKLIGHT)]
+                    ds = [(int(d.id), np.asarray(d.corners, float), d) for d in st.detect(img, strong_blur=False, backlight=m == eb.BACKLIGHT, far_tags=False)]
                 else:
                     cs, aids, _ = ar_det.detectMarkers(img)
                     ds = [(int(a), c.reshape(4, 2).astype(float), None) for c, a in zip(cs, [] if aids is None else aids.ravel())]

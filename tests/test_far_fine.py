@@ -62,7 +62,6 @@ def fine_calls(monkeypatch):
 @pytest.mark.parametrize("seed", SEEDS)
 def test_it_reads_a_16_px_tag_in_clutter_that_far_tags_alone_does_not(seed):
     (sid,), img = _clutter(seed)
-    assert [d.id for d in st.detect(img)] == []
     assert [d.id for d in st.detect(img, far_tags=False)] == []
     assert [d.id for d in st.detect(img, far_tags=True, _fine=False)] == []
     ds = st.detect(img, far_tags=True)
@@ -179,11 +178,10 @@ def test_the_look_does_not_run_where_it_does_not_apply(fine_calls, kw):
     assert fine_calls == []
 
 
-def test_the_default_output_is_not_changed(fine_calls):
+def test_far_tags_false_never_looks(fine_calls):
     for seed in SEEDS[:3]:
         _, img = _clutter(seed)
         ref = _key(st.detect(img, far_tags=False, _fine=False))
-        assert _same(_key(st.detect(img)), ref)
         assert _same(_key(st.detect(img, far_tags=False)), ref)
     assert fine_calls == []
 
@@ -447,13 +445,28 @@ def test_thread_and_no_thread_give_the_same(monkeypatch, seed):
     assert _same(a, _key(st.detect(img, far_tags=True)))
 
 
+def test_a_thread_is_started_for_an_empty_frame_by_default(monkeypatch):
+    started, real = [], st._fine_start
+    monkeypatch.setattr(st, "_fine_start", lambda gray: started.append(1) or real(gray))
+    st.detect(np.full((H, W), 128, np.uint8))
+    assert started == [1]
+    st.detect(_read_frame())
+    assert started == [1]                    # not for a frame that is read
+
+
+def _read_frame():
+    ids, img = _clutter(1, px=96)
+    assert [d.id for d in st.detect(img, far_tags=False)] == ids
+    return img
+
+
 def test_a_thread_is_only_used_for_the_look(monkeypatch):
     started = []
     real = st._fine_start
     monkeypatch.setattr(st, "_fine_start", lambda gray: started.append(1) or real(gray))
     (sid,), img = _clutter(SEEDS[0])
     small = cv2.resize(img, (640, 360), interpolation=cv2.INTER_AREA)
-    st.detect(img)
+    st.detect(img, far_tags=False)
     st.detect(small, far_tags=True)
     st.detect(img, far_tags=True, small_tags="off")
     st.detect(img, far_tags=True, tilted=True)
@@ -468,11 +481,11 @@ def test_it_works_without_the_thread(monkeypatch, how):
     (sid,), img = _clutter(SEEDS[0])
     main, real, ran = st.threading.current_thread(), st._fine_outlines, []
 
-    def outlines(gray):
+    def outlines(gray, parts=1):
         ran.append(st.threading.current_thread() is main)
         if how == "fails" and not ran[-1]:
             raise MemoryError
-        return real(gray)
+        return real(gray, parts)
 
     def no_start(self):
         raise RuntimeError("can't start new thread")
