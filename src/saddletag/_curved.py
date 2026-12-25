@@ -25,6 +25,7 @@ FRAME_DIFF = 12              # gray-level step from the dark frame to the paper 
 BLOCK_Q = 0.5                # share of the 16 blocks' contrast that the best shift along the sides must reach
 MIN_SCORE = 0.90             # correlation of the 12 x 12 module means with the tag's pattern (hamming 0 only)
 MAX_HAMMING = 0              # a second reading is accepted with an exact dictionary word only
+MAX = 6                      # outlines per detect call that go on to the full rectified image (the largest first)
 MIN_BEND = 0.008             # corners: rms (modules) by which the measured saddles leave a plane to look for a bend
 MIN_EDGE = 0.012             # corners: rms (modules) of the edge offsets from the plane to look for a bend
 EDGE_RMS = 0.01              # corners: largest rms (modules) of the edge residual of an accepted fit
@@ -239,10 +240,11 @@ def _frame_ok(gray, H, eo):
     return np.sort(v[n:] - v[:n])[3] > FRAME_DIFF
 
 
-def read_sheet(gray, outline, idx, H):
+def read_sheet(gray, outline, idx, H, budget=None):
     """Second reading of an outline whose plane reading failed. `outline`: the contour (full-resolution px) and `idx`:
     the indices of its four corners, clockwise; `H`: homography of those corners. Fits the bend of the sheet to the
     outline, finds the shifts along the sides that make the 16 blocks read best, and refines both on the image.
+    `budget`: a one-element list, the number of full rectifications left to this detect call (one is taken here).
     -> (module means (M+2) x (M+2) as `_modules`, displacement coefficients X (10, 2)) or None."""
     eo = _from_contour(outline, idx, np.linalg.inv(H))
     if eo is None or np.abs(eo).max() > 2.5 or np.sqrt((eo ** 2).mean()) < .06:
@@ -252,6 +254,10 @@ def read_sheet(gray, outline, idx, H):
     X, er, _ = _fit(3, eo, np.ones(len(eo), bool))
     if er > .12:
         return None
+    if budget is not None:
+        if budget[0] <= 0:
+            return None
+        budget[0] -= 1
     R = _rectify(gray, H, X, 3)
     # shifts along the sides are not seen in the outline: coarse search for the ones that make the 16 blocks read best
     F = cv2.blur(R, (5, 5))

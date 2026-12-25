@@ -468,7 +468,12 @@ def _curved_read(gray, cands, out, fx, fy, min_contrast, binary):
     and `H` come from the fitted sheet (not from points measured one by one), `score` is the correlation of the 12 x 12
     module means with the tag's pattern, `blur`, `iso` and `fit` are None and `hamming` is 0."""
     new = []
-    for cnt, ap in cands:
+    budget = [_curved.MAX]
+    # the largest outlines first, so that the cap leaves out the small ones; the detections come in the order of `cands`
+    order = sorted(range(len(cands)), key=lambda i: -cv2.contourArea(cands[i][0]))
+    got = {}
+    for i in order:
+        cnt, ap = cands[i]
         n = len(cnt)
         if n < 56:
             continue
@@ -496,7 +501,7 @@ def _curved_read(gray, cands, out, fx, fy, min_contrast, binary):
         if any(np.linalg.norm(q.mean(0) - d.corners.mean(0)) < .25 * np.sqrt(abs(a) * fx * fy) for d in out + new):
             continue
         H = cv2.getPerspectiveTransform(_SRC_SQ, q)
-        r = _curved.read_sheet(gray, full, idx, H)
+        r = _curved.read_sheet(gray, full, idx, H, budget)
         if r is None:
             continue
         modq, X = r
@@ -525,7 +530,8 @@ def _curved_read(gray, cands, out, fx, fy, min_contrast, binary):
         d.corners = _curved.project(H, X, _CORNERS_SQ @ Rk[:2, :2].T + Rk[:2, 2])
         d._plane = cv2.perspectiveTransform(_SRC_SQ.reshape(-1, 1, 2).astype(np.float64), d.H).reshape(4, 2)
         new.append(d)
-    return new
+        got[id(d)] = i
+    return sorted(new, key=lambda d: got[id(d)])
 
 
 def _plane_corners(d):
