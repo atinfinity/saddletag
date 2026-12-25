@@ -2,6 +2,10 @@
 small tag whose frame is lost in the half-size work image is found as a convex quadrilateral in the full-size frame.
 The look is added after every other look, so what was read before stays as it is. `Tracker` runs it in one out of 4
 full-frame detections while nothing is tracked. Synthetic frames only."""
+import os
+import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import cv2
@@ -94,7 +98,7 @@ def test_a_read_at_the_same_place_does_not_replace_a_weak_one(monkeypatch):
     (sid,), img = _clutter(SEEDS[0])
     (d,) = st.detect(img, far_tags=True)
     real = st._fine_quads
-    monkeypatch.setattr(st, "_fine_quads", lambda gray, found: real(gray, []))      # the candidate is not excluded
+    monkeypatch.setattr(st, "_fine_quads", lambda gray, found, outlines=None: real(gray, [], outlines))      # the candidate is not excluded
     second = st._second_pass      # ... nor is its read: only the filter of _fine_look is left
     monkeypatch.setattr(st, "_second_pass", lambda gray, c, found, *a, **k: second(gray, c, (), *a, **k))
     assert [e.id for e in st._fine_look(img, [])] == [sid]
@@ -157,7 +161,7 @@ def test_a_weak_read_stays_through_the_last_dedupe_of_detect(monkeypatch):
     (d,) = st.detect(img, far_tags=True)
     weak = SimpleNamespace(id=d.id, corners=d.corners.copy(), _weak=True)
     real = st._fine_quads
-    monkeypatch.setattr(st, "_fine_quads", lambda gray, found: real(gray, []))      # the candidate is not excluded
+    monkeypatch.setattr(st, "_fine_quads", lambda gray, found, outlines=None: real(gray, [], outlines))      # the candidate is not excluded
     second = st._second_pass      # ... nor is its read: only the filter of _fine_look is left
     monkeypatch.setattr(st, "_second_pass", lambda gray, c, found, *a, **k: second(gray, c, (), *a, **k))
     monkeypatch.setattr(st, "_has_glare", lambda *a, **k: True)
@@ -216,12 +220,12 @@ def test_at_most_four_places_are_read(monkeypatch):
         return real(*a, **k)
 
     with monkeypatch.context() as m:
-        m.setattr(st, "_fine_quads", lambda gray, found: [])
+        m.setattr(st, "_fine_quads", lambda gray, found, outlines=None: [])
         m.setattr(st, "detect", counting)
         real(img, far_tags=True)
         n0 = len(crops)
     crops.clear()
-    monkeypatch.setattr(st, "_fine_quads", lambda gray, found: boxes)
+    monkeypatch.setattr(st, "_fine_quads", lambda gray, found, outlines=None: boxes)
     monkeypatch.setattr(st, "detect", counting)
     real(img, far_tags=True)
     assert len(crops) - n0 == st.FAR_FINE_MAX == 4          # the quotas of the other looks are not used up
@@ -393,3 +397,109 @@ def test_the_tracker_with_far_tags_false_never_runs_it(fine_calls):
     for _ in range(6):
         trk.update(_tag_frame(False))
     assert fine_calls == []
+
+
+# --- the outlines are traced in a second thread (#204) ---
+
+def _noisy(seed):
+    img = _clutter(seed)[1]
+    n = np.random.default_rng(seed).normal(0, 8, img.shape)
+    return np.clip(img + n, 0, 255).astype(np.uint8)
+
+
+def _usable(cs):
+    lo, hi = st.FAR_FINE_PTS
+    return [c for c in cs if lo <= len(c) < hi and -cv2.contourArea(c, True) > st.SMALL_COMPACT * (len(c) / 4.0) ** 2]
+
+
+@pytest.mark.parametrize("seed", SEEDS[:3])
+@pytest.mark.parametrize("make", [lambda s: _clutter(s)[1], _noisy])
+def test_despeckle_keeps_the_usable_outlines_to_the_point(seed, make):
+    img = make(seed)
+    a, b = st._fine_outlines(img), st._fine_outlines(img, True)
+    ua, ub = _usable(a), _usable(b)
+    assert len(b) < len(a) and ua
+    assert len(ua) == len(ub) and all(np.array_equal(p, q) for p, q in zip(ua, ub))
+
+
+def test_no_usable_blob_fits_into_the_window_of_the_despeckle():
+    """The filter drops no pixel of a usable blob as long as such a blob is larger than 7 x 7 pixels."""
+    assert st.SMALL_COMPACT * (st.FAR_FINE_PTS[0] / 4.0) ** 2 > (7 - 1) ** 2
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_thread_and_no_thread_give_the_same(monkeypatch, seed):
+    img = _noisy(seed)
+    a = _key(st.detect(img, far_tags=True))
+    monkeypatch.setattr(st, "FAR_FINE_THREAD", False)
+    assert _same(a, _key(st.detect(img, far_tags=True)))
+
+
+def test_a_thread_is_only_used_for_the_look(monkeypatch):
+    started = []
+    real = st._fine_start
+    monkeypatch.setattr(st, "_fine_start", lambda gray: started.append(1) or real(gray))
+    (sid,), img = _clutter(SEEDS[0])
+    small = cv2.resize(img, (640, 360), interpolation=cv2.INTER_AREA)
+    st.detect(img)
+    st.detect(small, far_tags=True)
+    st.detect(img, far_tags=True, small_tags="off")
+    st.detect(img, far_tags=True, tilted=True)
+    st.detect(img, far_tags=True, _fine=False)
+    assert started == []
+    assert [d.id for d in st.detect(img, far_tags=True)] == [sid]
+    assert started == [1]
+
+
+@pytest.mark.parametrize("how", ["constant", "one cpu", "cannot start", "fails"])
+def test_it_works_without_the_thread(monkeypatch, how):
+    (sid,), img = _clutter(SEEDS[0])
+    main, real, ran = st.threading.current_thread(), st._fine_outlines, []
+
+    def outlines(gray, despeckle=False):
+        ran.append(st.threading.current_thread() is main)
+        if how == "fails" and not ran[-1]:
+            raise MemoryError
+        return real(gray, despeckle)
+
+    def no_start(self):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(st, "_fine_outlines", outlines)
+    monkeypatch.setattr(st, "_cpus", lambda: 1 if how == "one cpu" else 4)
+    if how == "constant":
+        monkeypatch.setattr(st, "FAR_FINE_THREAD", False)
+    if how == "cannot start":
+        monkeypatch.setattr(st.threading.Thread, "start", no_start)
+    assert [d.id for d in st.detect(img, far_tags=True)] == [sid]
+    assert ran == ([False, True] if how == "fails" else [True])
+
+
+def test_parallel_calls_give_the_same_and_leave_no_thread():
+    from concurrent.futures import ThreadPoolExecutor
+    imgs = [_clutter(s)[1] for s in SEEDS] * 4
+    want = [_key(st.detect(im, far_tags=True)) for im in imgs]
+    with ThreadPoolExecutor(6) as ex:
+        got = list(ex.map(lambda im: _key(st.detect(im, far_tags=True)), imgs))
+    assert all(_same(a, b) for a, b in zip(want, got))
+    assert not [t for t in st.threading.enumerate() if t.name == "saddletag-fine"]
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="no fork")
+def test_a_forked_child_does_not_wait_for_a_thread_of_the_parent():
+    """In a process of its own, with 1 OpenCV thread: on macOS the parallel code of OpenCV itself fails in a forked child."""
+    code = f"""if 1:
+        import os, sys
+        sys.path[:0] = [{str(Path(st.__file__).parents[1])!r}, {str(Path(__file__).parent)!r}]
+        import cv2
+        cv2.setNumThreads(1)
+        import saddletag as st, test_far_fine as t
+        (sid,), img = t._clutter({SEEDS[0]})
+        read = lambda: [d.id for d in st.detect(img, far_tags=True)] == [sid]
+        assert read()
+        pid = os.fork()
+        if pid == 0:
+            os._exit(0 if read() else 3)
+        sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))"""
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
