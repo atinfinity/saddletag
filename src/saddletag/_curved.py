@@ -138,18 +138,27 @@ def _nrows(A):
 _NE = {d: _nrows(_ME[d]) for d in (3, 4)}
 
 
-def _fit(deg, eo, eok, sp=None, su=None, ws=2.):
-    """eo: wanted outward displacement at _EDGE; sp, su: module points and wanted displacement. -> X (k,2), edge rms, saddle rms"""
+def _saddle_terms(deg, sp, su, ws=2.):
+    """the part of the normal equations of `_fit` that the saddles give (the same for every pass over one tag and degree)"""
     k = _ME[deg].shape[1]
     G = np.diag(np.tile(_LAM[deg], 2))
     g = np.zeros(2 * k)
-    if sp is not None:
-        A = _mono(sp, deg)
-        Q = ws * (A.T @ A)
-        G[:k, :k] += Q
-        G[k:, k:] += Q
-        g[:k] += ws * (A.T @ su[:, 0])
-        g[k:] += ws * (A.T @ su[:, 1])
+    A = _mono(sp, deg)
+    Q = ws * (A.T @ A)
+    G[:k, :k] += Q
+    G[k:, k:] += Q
+    g[:k] += ws * (A.T @ su[:, 0])
+    g[k:] += ws * (A.T @ su[:, 1])
+    return G, g, A, su
+
+
+def _fit(deg, eo, eok, sad=None):
+    """eo: wanted outward displacement at _EDGE; sad: `_saddle_terms` (None: edge only). -> X (k,2), edge rms, saddle rms"""
+    k = _ME[deg].shape[1]
+    if sad is None:
+        G, g = np.diag(np.tile(_LAM[deg], 2)), np.zeros(2 * k)
+    else:
+        G, g, A, su = sad
     N = _NE[deg][eok]
     e = eo[eok]
     w = np.ones(len(e))
@@ -159,7 +168,7 @@ def _fit(deg, eo, eok, sp=None, su=None, ws=2.):
         w = 1 / (1 + (r / max(.02, 2 * np.median(r))) ** 2)
     X = np.c_[x[:k], x[k:]]
     # rms over all edge points that were seen (not only the ones kept): an occluded side must not look like a good fit
-    return X, float(np.sqrt(np.mean(r ** 2))), 0. if sp is None else float(np.sqrt(((A @ X - su) ** 2).sum(1).mean()))
+    return X, float(np.sqrt(np.mean(r ** 2))), 0. if sad is None else float(np.sqrt(((A @ X - su) ** 2).sum(1).mean()))
 
 
 def _from_contour(cnt, idx, Hi):
@@ -255,7 +264,7 @@ def read_sheet(gray, outline, idx, H):
     if con < 12 or q < BLOCK_Q:
         return None
     w = _WU[j]
-    X, er, _ = _fit(3, eo, np.ones(len(eo), bool), _BC, w + _mono(_BC + w, 3) @ X, ws=.3)
+    X, er, _ = _fit(3, eo, np.ones(len(eo), bool), _saddle_terms(3, _BC, w + _mono(_BC + w, 3) @ X, .3))
     for it in range(3):
         R = _rectify(gray, H, X, 3)
         u, ok = _centres(R, 4 if it == 0 else 6)
@@ -264,7 +273,7 @@ def read_sheet(gray, outline, idx, H):
         o, eok = _edge_offsets(R)
         if eok.sum() < 64:
             return None
-        X, er, sr = _fit(3, _NE[3] @ np.r_[X[:, 0], X[:, 1]] + o, eok, _BC[ok], _MB[3][ok] @ X + u[ok])
+        X, er, sr = _fit(3, _NE[3] @ np.r_[X[:, 0], X[:, 1]] + o, eok, _saddle_terms(3, _BC[ok], _MB[3][ok] @ X + u[ok]))
     if er > .08 or sr > .12:
         return None
     return _modules(_rectify(gray, H, X, 3)), X
@@ -288,12 +297,13 @@ def corners(gray, H, mod, pts):
         return None
     res = {}
     for deg in (3, 4):
-        X, er, sr = _fit(deg, o, ok, mod, su)
+        sad = _saddle_terms(deg, mod, su)
+        X, er, sr = _fit(deg, o, ok, sad)
         for _ in range(2):
             o2, ok2 = _strip_offsets(gray, H, X, deg)
             if ok2.sum() < 76:
                 return None
-            X, er, sr = _fit(deg, _NE[deg] @ np.r_[X[:, 0], X[:, 1]] + o2, ok2, mod, su)
+            X, er, sr = _fit(deg, _NE[deg] @ np.r_[X[:, 0], X[:, 1]] + o2, ok2, sad)
         res[deg] = (_hom(H, _C + _MC[deg] @ X), er, sr)
         if deg == 3 and er < .003:
             break
