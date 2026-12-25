@@ -462,7 +462,7 @@ def _pattern(tid, k):
     return p
 
 
-def _curved_read(gray, cands, out, fx, fy, min_contrast, binary):
+def _curved_read(gray, cands, out, fx, fy, min_contrast, binary, centred=False):
     """Second reading (#214) of outlines whose plane reading failed because the sheet is bent: `cands` are the
     (contour, polygon) pairs of the main loop, `out` the detections so far. Returns the new detections. `saddles`, `_meas`
     and `H` come from the fitted sheet (not from points measured one by one), `score` is the correlation of the 12 x 12
@@ -477,6 +477,10 @@ def _curved_read(gray, cands, out, fx, fy, min_contrast, binary):
         n = len(cnt)
         if n < 56:
             continue
+        if centred:       # in a crop made for a small blob only the outline around its centre is of interest
+            bx, by, bw, bh = cv2.boundingRect(cnt)
+            if not (bx <= binary.shape[1] / 2 < bx + bw and by <= binary.shape[0] / 2 < by + bh):
+                continue
         ca = -cv2.contourArea(cnt, True)
         if ca < .45 * (n / 4) ** 2:      # only the outer outline (not a hole) of a dark blob, not thin
             continue
@@ -1387,29 +1391,29 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         d.corners = cv2.perspectiveTransform(_SRC_SQ.reshape(-1, 1, 2).astype(np.float64), d.H).reshape(4, 2)
         out.append(d)
     if curve:
-        out += _curved_read(gray, curve, out, fx, fy, min_contrast, binary)
+        out += _curved_read(gray, curve, out, fx, fy, min_contrast, binary, centred=not _top and _quads is None)
     if small:
         out += _second_pass(gray, small, out, fx, fy, f, SMALL_MAX if small_tags == "auto" else 10 ** 9, kc,
                              min2=SMALL_MIN_SCORE2, curved=curved)
     if tilt:
-        out += _second_pass(gray, tilt, out, fx, fy, f, TILT_MAX, kc, curved=curved)
+        out += _second_pass(gray, tilt, out, fx, fy, f, TILT_MAX, kc)
     if auto and far_tags is None and not out and 1.0 + 1e-3 < f <= 2.0 + 1e-3:
         outlines = _fine_start(gray)       # used only when the two looks below find nothing either
     if tilted and _quads is None:       # (the second look at the unlit threshold has the same texture)
         out += _second_pass(gray, _tilt_texture(small_img), out, fx, fy, f, TILT_TEX_MAX, kc, grow=1.1, up=TILT_TEX_UP,
-                             rect=True, curved=curved)
+                             rect=True)
     elif tilted is None and (far_tags or not out) and _k is None and small_tags != "off":
         tex = (_tilt_texture(small_img, TILT_AUTO_LONG, out, fx, fy) if far_tags
                else _tilt_texture(small_img, TILT_AUTO_LONG))
         out += _second_pass(gray, tex, out, fx, fy, f, TILT_AUTO_MAX, kc,
-                             grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2, curved=curved)
+                             grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2)
 
     def blur_and_glare(out, blur, glare):
         if blur and refine and not out:
-            out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy, curved)
+            out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy)
         if glare and (backlight or not out) and _has_glare(small_img):
             out += _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occluded, refine,
-                               small_tags, tilted, curved)
+                               small_tags, tilted)
         return out
 
     if _quads is None and _k is None:
@@ -1418,8 +1422,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     if far_tags and second and _k is None and tilted is None and _quads is None:
         far_small = _far_small(contours, binary, small_img, min_std)
         if far_small:
-            out += _second_pass(gray, far_small, out, fx, fy, f, FAR_SMALL_MAX, kc, up=2.0, min2=SMALL_MIN_SCORE2,
-                             curved=curved)
+            out += _second_pass(gray, far_small, out, fx, fy, f, FAR_SMALL_MAX, kc, up=2.0, min2=SMALL_MIN_SCORE2)
     if lens is not None:
         from .lens import relook
         kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=occluded, strong_blur=bool(strong_blur), curved=curved)
