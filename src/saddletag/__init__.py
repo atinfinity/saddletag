@@ -2422,7 +2422,9 @@ class Tracker:
     `detect(..., occluded=True)` before falling back to a full-frame detection. This is the default
     (`occluded=None`, same as `True`); `occluded=False` turns it off
     (if the rescue succeeds, a finger over the frame no longer costs the track; if it fails, the tag is
-    lost as before and a full-frame detection follows; full-frame detections never use `occluded`).
+    lost as before and a full-frame detection follows). The full-frame detections use the automatic look of
+    `detect(..., occluded=None)` (a tag that is hidden from the start is found in a frame in which nothing else is;
+    while nothing is tracked, in every 4th frame, as for `far_tags`); with `occluded=False` they do not.
     When a full-frame detection runs anyway (periodic, or for another lost tag) and misses a tracked tag,
     that tag's crop is looked at in the same way and what it gives is kept.
 
@@ -2505,7 +2507,8 @@ class Tracker:
             if fine:
                 self._fine_n = self.n
             out = detect(gray, self.work_size, small_tags=self.small_tags, strong_blur=self.strong_blur,
-                         backlight=self.backlight, far_tags=self.far_tags, _fine=fine)
+                         backlight=self.backlight, far_tags=self.far_tags, _fine=fine,
+                         occluded=None if self.occluded else False)
             if self.occluded or self.predicted:     # a tracked tag the full frame misses may still be found in its crop (#171, #176)
                 seen = {d.id for d in out}
                 for i, p in enumerate(self.tracks):
