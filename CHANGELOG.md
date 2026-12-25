@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.0](https://github.com/atinfinity/saddletag/compare/v0.5.0...v0.6.0) (2026-12-25)
+
+
+### Features
+
+* 雑然とした背景の遠い小さいタグを、元の解像度で四角形を探して読む（far_tags、Tracker は既定） ([#202](https://github.com/atinfinity/saddletag/issues/202)) ([8107917](https://github.com/atinfinity/saddletag/commit/8107917ec0f1dc2803f05c8acd28b5068dfd2ce2))
+
+
+### Performance Improvements
+
+* far_tags=True を、結果を変えずに 15〜49% 速くする ([#205](https://github.com/atinfinity/saddletag/issues/205)) ([fdb0d4e](https://github.com/atinfinity/saddletag/commit/fdb0d4e8c1d7f6637a631002984d5fb52e8a406c))
+
 ## [0.5.0](https://github.com/atinfinity/saddletag/compare/v0.4.0...v0.5.0) (2026-12-24)
 
 
