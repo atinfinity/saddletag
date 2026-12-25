@@ -56,6 +56,12 @@ _i0 = np.minimum(_up.astype(int), len(_CI) - 2)
 _w = _up - _i0
 
 
+_W = np.zeros((N_, len(_CI)), np.float32)      # bilinear upsampling of the coarse map as a matrix: fine = _W @ coarse @ _W.T
+_W[np.arange(N_), _i0] = (1 - _w).astype(np.float32)
+_W[np.arange(N_), _i0 + 1] += _w.astype(np.float32)
+_WT = np.ascontiguousarray(_W.T)
+
+
 def _hom(H, m):
     q = m[..., 0:1] * H[:, 0] + m[..., 1:2] * H[:, 1] + H[:, 2]
     return q[..., :2] / q[..., 2:]
@@ -73,10 +79,8 @@ def _coarse_map(H, X, deg):
 
 def _rectify(gray, H, X, deg):
     p = _coarse_map(H, X, deg)
-    # bilinear upsampling of the coarse map
-    p = p[_i0] * (1 - _w)[:, None, None].astype(np.float32) + p[_i0 + 1] * _w[:, None, None].astype(np.float32)
-    p = p[:, _i0] * (1 - _w)[None, :, None].astype(np.float32) + p[:, _i0 + 1] * _w[None, :, None].astype(np.float32)
-    return cv2.remap(gray, p, None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    # one matrix product per side and coordinate; two one-channel maps are also the faster form for remap
+    return cv2.remap(gray, _W @ p[..., 0] @ _WT, _W @ p[..., 1] @ _WT, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
 _H2 = int(1.0 * S)                         # half width (rectified px) of the band across an edge
@@ -265,13 +269,16 @@ def read_sheet(gray, outline, idx, H, budget=None):
     R = _rectify(gray, H, X, 3)
     # shifts along the sides are not seen in the outline: coarse search for the ones that make the 16 blocks read best
     F = cv2.blur(R, (5, 5))
+    lo, hi = np.percentile(F[_IN, _IN], (10, 90))
+    con = float(hi) - float(lo)
+    if con < 12:
+        return None
     f = F[_WI[..., 1], _WI[..., 0]].astype(np.float32)                    # (candidates, 16, 4): 00 01 10 11
     v = np.abs(f[..., 0] + f[..., 3] - f[..., 1] - f[..., 2])
-    con = float(np.percentile(F[_IN, _IN], 90)) - float(np.percentile(F[_IN, _IN], 10))
     sc = v.sum(1)
     j = int(sc.argmax())
     q = float(sc[j]) / (32 * max(con, 1.))
-    if con < 12 or q < BLOCK_Q:
+    if q < BLOCK_Q:
         return None
     w = _WU[j]
     X, er, _ = _fit(3, eo, np.ones(len(eo), bool), _saddle_terms(3, _BC, w + _mono(_BC + w, 3) @ X, .3))
