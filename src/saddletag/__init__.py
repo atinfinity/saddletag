@@ -675,8 +675,15 @@ _RESCUE_U_SIDE = (0.35, 2.5)   # side run length / base run length
 _RESCUE_U_ANG = (40.0, 140.0)  # turn at both visible corners
 _RESCUE_U_DMIN = 6.0      # shortest run (work px) that gives the direction of the 4th line
 _RESCUE_GATE_CROSS = 16   # fewest black/white changes along the 4 lines through the outline's box (#148; 0.8 x the lowest of 440 rescued outlines)
-OCCL_AUTO_SIDE, OCCL_AUTO_ASP, OCCL_AUTO_HULL, OCCL_AUTO_SOLID = 24, 1.8, 0.45, 0.25   # occluded=None: _occl_cands
-OCCL_AUTO_CROSS, OCCL_AUTO_MAX = (21, 130), 8
+# occluded=None (_occl_cands): which outlines without four corners are tried. All fixed from the 69 hits of the tuning
+# set (seed 777) and 7870 outlines of 192 indoor photos, before the check set was looked at; not tuned afterwards.
+OCCL_AUTO_SIDE = 24      # shortest side of the outline's box (work px)
+OCCL_AUTO_ASP = 1.8      # longest / shortest side of the box
+OCCL_AUTO_HULL = 0.45    # convex hull area / box area
+OCCL_AUTO_SOLID = 0.25   # outline area / convex hull area
+OCCL_AUTO_BOX = 0.2      # outline area / box area (cheaper than the hull, same idea as the two above)
+OCCL_AUTO_CROSS = (21, 130)   # black/white changes along the 4 lines through the box
+OCCL_AUTO_MAX = 8        # outlines tried per frame, largest box first (+2.3 ms at the 95th percentile of photos)
 _RESCUE_U_MAX = 4         # base runs tried per outline (longest first); at most 3 candidates each
 
 
@@ -894,7 +901,7 @@ def _occl_cands(cnts, binary):
         w, h = cv2.boundingRect(cnt)[2:]
         if min(w, h) < OCCL_AUTO_SIDE or max(w, h) > OCCL_AUTO_ASP * min(w, h): continue
         area = -cv2.contourArea(cnt, True)            # > 0: the outer outline of a dark blob
-        if area < 0.2 * w * h: continue               # (solid * hull fill of the box: cheaper than the hull)
+        if area < OCCL_AUTO_BOX * w * h: continue               # (solid * hull fill of the box: cheaper than the hull)
         hull = cv2.contourArea(cv2.convexHull(cnt))
         if hull < OCCL_AUTO_HULL * w * h or area < OCCL_AUTO_SOLID * hull: continue
         if OCCL_AUTO_CROSS[0] <= _crossings(binary, *cv2.boundingRect(cnt)) <= OCCL_AUTO_CROSS[1]: keep.append((w * h, len(keep), cnt))
@@ -968,10 +975,16 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
                    four lines through the box (holes: SMALL_CROSS_HOLE; plain letters are skipped)
       "thorough" - every such region; for scenes with many small tags, slower in clutter
 
-    occluded=True also tries to rebuild the frame of a tag that a finger or object cuts into
-    (the outline is rebuilt from its long straight edges; needs refine=True). It accepts such a
-    tag only if every readable bit matches, at most one bit is unreadable, and the frame and score
-    checks pass. Costs about +1.9 ms per frame (720p: 4.3 ms with or without a tag, vs 2.4 / 2.3 ms by default); off by default.
+    occluded: the frame of a tag that a finger or object cuts into is rebuilt from its long straight edges (needs
+    refine=True). Such a tag is accepted only if every readable bit matches, at most one bit is unreadable, and the
+    frame and score checks pass. Default None (automatic): only a frame in which nothing at all was found gets this
+    look, for at most OCCL_AUTO_MAX outlines of dark blobs that have no four corners and look like a frame (_occl_cands);
+    it comes before the looks of strong_blur, backlight and small quadrilaterals, and a tag found stops the rest. As with
+    `tilted`, nothing is automatic with tilted=True or False, with small_tags="off" or refine=False, nor in nested
+    calls; the look through `lens` makes it after the look of `lens`. A tag in a backlit frame is not looked for this way.
+    Every detection of None is also a detection of True (same ID, same corners). The corners of a tag rebuilt from three
+    sides are less exact than the others. True: the same look in every frame (about +1.9 ms per frame; 720p: 4.3 ms with or
+    without a tag, vs 2.4 / 2.3 ms without it). False: never; the results are those before #215.
 
     With refine=True, a candidate that fails the frame check and has no exact dictionary word is also
     tried against templates of the 128 words under straight blur (strong motion blur, about 2 modules
@@ -1282,7 +1295,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         out += _second_pass(gray, tex, out, fx, fy, f, TILT_AUTO_MAX, kc,
                              grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2)
 
-    def blur_and_glare(out, blur, glare, hid):
+    def auto_looks(out, blur, glare, hid):
         if hid and hidden and not out:
             c = _occl_cands(hidden, binary)
             if c:
@@ -1297,17 +1310,17 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
 
     if _quads is None and _k is None:
         now = auto and lens is None       # with a lens the automatic looks wait: a tag may be read through it
-        out = blur_and_glare(out, strong_blur or now and strong_blur is None, backlight or now and backlight is None, now)
+        out = auto_looks(out, strong_blur or now and strong_blur is None, backlight or now and backlight is None, now and occluded is None)
     if far_tags and second and _k is None and tilted is None and _quads is None:
         far_small = _far_small(contours, binary, small_img, min_std)
         if far_small:
             out += _second_pass(gray, far_small, out, fx, fy, f, FAR_SMALL_MAX, kc, up=2.0, min2=SMALL_MIN_SCORE2)
     if lens is not None:
         from .lens import relook
-        kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=bool(occluded), strong_blur=bool(strong_blur))
+        kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=occluded is True, strong_blur=bool(strong_blur))
         out = relook(gray, _dedupe(out), lens, **kw)
         if auto and not out:
-            out = blur_and_glare(out, strong_blur is None, backlight is None, True)
+            out = auto_looks(out, strong_blur is None, backlight is None, occluded is None)
             if out:
                 out = relook(gray, _dedupe(out), lens, **kw)
     if outlines is not None:
