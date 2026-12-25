@@ -1,0 +1,323 @@
+"""#214: tags on a bent sheet of paper: the second reading (`_curved_read`) and the corners measured on the paper edge.
+
+Images are rendered like benchmarks/eval_paper_curve.py (fixed seeds, 777 only), not photographed.
+"""
+import importlib.util
+import pathlib
+import sys
+
+import cv2
+import numpy as np
+import pytest
+
+import saddletag as st
+from saddletag import _curved as cu
+from saddletag import lens as sl
+
+_BENCH = pathlib.Path(__file__).resolve().parents[1] / "benchmarks"
+sys.path.insert(0, str(_BENCH))
+_spec = importlib.util.spec_from_file_location("eval_paper_curve", _BENCH / "eval_paper_curve.py")
+pc = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(pc)
+import eval_camera_still as ec  # noqa: E402
+import eval_defocus as ed  # noqa: E402
+
+FIELDS = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit")
+
+
+def _scene(size, tilt, cid, i, W=pc.W0, H=pc.H0, shift=0.0, f=0, mods=None):
+    """(image, tag id, geometry, K matrix); `shift`: pixels per frame the tag moves along x, `f`: the frame."""
+    sc, ids, phi0, sign = pc.scene_of(777, size, tilt, i, W, H)
+    tid = ids["SaddleTag"]
+    s2 = dict(sc)
+    s2["t"] = sc["t"] + np.array([shift * f * sc["t"][2] / sc["K"][0, 0], 0, 0])
+    geo = pc.geometry(s2, None if cid == "none" else pc.COND[cid], phi0, sign, st.M)
+    m = ed.modules_of("SaddleTag", tid) if mods is None else mods
+    img = ec.to_u8(pc.render_curved(m, s2, geo["prof"], geo["phi"], geo["light"]) + pc.noise_for((H, W), size, tilt, i, f))
+    return img, tid, geo, sc["K"]
+
+
+def _tag(ds, tid, geo, size):
+    got = [d for d in ds if d.id == tid and np.linalg.norm(np.asarray(d.corners).mean(0) - geo["center"]) < 0.3 * size]
+    assert len(got) <= 1
+    return got[0] if got else None
+
+
+def _err(d, geo):
+    return ec.corner_max_err(np.asarray(d.corners, float), geo["gt"])
+
+
+def _same(a, b):
+    for f in FIELDS:
+        x, y = getattr(a, f), getattr(b, f)
+        assert (x is None and y is None) or np.array_equal(np.asarray(x), np.asarray(y)), f
+
+
+@pytest.fixture(scope="module")
+def sheet():
+    """cyl-0.8 on a sheet bent about the x axis, 96 px: the plane reading finds the tag, its corners are off."""
+    return _scene(96, 0, "cyl-0.8@0", 0)
+
+
+@pytest.fixture(scope="module")
+def reread():
+    """cyl-0.8@45 at 45 degrees, 96 px: the plane reading finds nothing."""
+    return _scene(96, 45, "cyl-0.8@45", 2)
+
+
+def test_second_reading_finds_what_the_plane_misses(reread):
+    img, tid, geo, _ = reread
+    assert _tag(st.detect(img, curved=False), tid, geo, 96) is None
+    d = _tag(st.detect(img), tid, geo, 96)
+    assert d is not None and d.hamming == 0 and d.blur is None
+    assert _err(d, geo) < 0.5
+
+
+def test_corners_follow_the_paper_edge(sheet):
+    img, tid, geo, Km = sheet
+    off = _tag(st.detect(img, curved=False), tid, geo, 96)
+    on = _tag(st.detect(img), tid, geo, 96)
+    assert _err(off, geo) > 1.5 and _err(on, geo) < 0.3
+    assert np.array_equal(on.saddles, off.saddles) and np.array_equal(on.H, off.H)
+    assert np.array_equal(on.pose(Km, None, 0.1)[0], off.pose(Km, None, 0.1)[0])
+    plane = cv2.perspectiveTransform(st._SRC_SQ.reshape(-1, 1, 2).astype(np.float64), on.H).reshape(4, 2)
+    assert np.allclose(on._plane, plane) and np.abs(on._plane - on.corners).max() > 1.0
+    assert off._plane is None or np.allclose(off._plane, off.corners)
+
+
+# detections of a flat tag that the base commit gave (rounded to 6 digits): (size, tilt, i) -> (id, corners)
+_FLAT = {
+    (48, 0, 0): (26, [[1004.153755, 336.303793], [1051.734065, 329.983626], [1058.057827, 377.584615], [1010.466057, 383.88313]]),
+    (48, 45, 1): (24, [[415.214643, 580.299248], [438.723472, 605.949863], [402.346897, 640.670799], [377.154813, 615.841737]]),
+    (96, 0, 2): (8, [[288.425362, 201.646328], [354.605114, 271.248642], [285.062189, 337.402878], [218.870362, 267.890842]]),
+    (96, 45, 3): (12, [[135.538643, 526.426207], [150.077192, 604.906125], [117.373597, 665.251392], [105.310385, 586.413926]]),
+}
+
+
+@pytest.mark.parametrize("key", list(_FLAT))
+def test_flat_paper_is_unchanged(key):
+    size, tilt, i = key
+    img, tid, geo, _ = _scene(size, tilt, "none", i)
+    on, off = _tag(st.detect(img), tid, geo, size), _tag(st.detect(img, curved=False), tid, geo, size)
+    _same(on, off)
+    assert on.id == _FLAT[key][0] and np.allclose(off.corners, _FLAT[key][1], atol=2e-6)
+    assert np.array_equal(on.corners, on._plane)
+
+
+def test_refine_off_has_no_second_reading_and_no_corners(reread, sheet):
+    for img, tid, geo, _ in (reread, sheet):
+        a, b = st.detect(img, refine=False), st.detect(img, refine=False, curved=False)
+        assert len(a) == len(b)
+        for d, e in zip(a, b):
+            _same(d, e)
+            assert d._plane is None
+
+
+class _Count:
+    def __init__(self, monkeypatch):
+        self.n = 0
+        orig = cu.corners
+
+        def counting(*a, **k):
+            self.n += 1
+            return orig(*a, **k)
+        monkeypatch.setattr(cu, "corners", counting)
+
+
+def test_corners_are_measured_once_per_detection(monkeypatch, sheet):
+    img, tid, geo, _ = sheet
+    c = _Count(monkeypatch)
+    ds = st.detect(img)
+    assert ds and 0 < c.n <= len(ds)
+
+
+def test_small_tags_are_measured_once(monkeypatch):
+    img, tid, geo, _ = _scene(32, 0, "cyl-0.8@0", 0)
+    assert _tag(st.detect(img, small_tags="off"), tid, geo, 32) is None       # found by the small-tag pass only
+    c = _Count(monkeypatch)
+    ds = st.detect(img)
+    assert _tag(ds, tid, geo, 32) is not None and c.n <= len(ds)
+
+
+def test_lens_measures_once_per_detection(monkeypatch, sheet):
+    img, tid, geo, _ = sheet
+    K = np.array([[920.0, 0, img.shape[1] / 2 - 0.5], [0, 920.0, img.shape[0] / 2 - 0.5], [0, 0, 1]])
+    c = _Count(monkeypatch)
+    ds = st.detect(img, lens=sl.Brown(K))
+    assert _tag(ds, tid, geo, 96) is not None and c.n <= len(ds)       # in the view crops, not once more outside
+
+
+def _series(i, n, cid="cyl-0.8@0", size=96, shift=3.0, W=640, H=360):
+    out = []
+    for f in range(n):
+        img, tid, geo, _ = _scene(size, 0, cid, i, W, H, shift, f)
+        out.append((img, tid, geo))
+    return out
+
+
+def test_tracker_follows_a_bent_sheet():
+    fr = _series(0, 8)
+    tr = st.Tracker()
+    for img, tid, geo in fr:
+        d = _tag(tr.update(img), tid, geo, 96)
+        assert d is not None and _err(d, geo) < 0.5
+    assert tr.full_frames == 1
+
+
+def test_tracker_step_is_the_plane_step():
+    fr = _series(0, 3)
+    tr = st.Tracker()
+    prev = None
+    for img, tid, geo in fr:
+        d = _tag(tr.update(img), tid, geo, 96)
+        if prev is not None:
+            assert np.allclose(tr._step[tid], d._plane - prev._plane)
+        prev = d
+
+
+def test_tracker_crop_measures_once_per_detection(monkeypatch):
+    fr = _series(0, 4)
+    tr = st.Tracker()
+    tr.update(fr[0][0])
+    c = _Count(monkeypatch)
+    for img, tid, geo in fr[1:]:
+        c.n = 0
+        ds = tr.update(img)
+        assert 0 < c.n <= len(ds)
+
+
+_FLAT_TRACK = [
+    [[472.7458, 158.071027], [520.348422, 151.751101], [526.637539, 199.350396], [479.083406, 205.643075]],
+    [[475.737176, 158.070665], [523.339022, 151.752453], [529.636841, 199.342958], [482.081781, 205.646672]],
+    [[478.740392, 158.077293], [526.341972, 151.753068], [532.636936, 199.345048], [485.087076, 205.64311]],
+    [[481.739766, 158.070284], [529.341559, 151.753503], [535.635508, 199.343695], [488.083088, 205.644398]],
+]
+
+
+@pytest.mark.parametrize("curved", [False, None])
+def test_tracker_on_flat_paper_equals_main(curved):
+    tr = st.Tracker(curved=curved)
+    for f in range(4):
+        img, tid, geo, _ = _scene(48, 0, "none", 0, 640, 360, 3.0, f)
+        d = _tag(tr.update(img), tid, geo, 48)
+        assert np.allclose(d.corners, _FLAT_TRACK[f], atol=2e-6)
+    assert tr.full_frames == 1
+
+
+def test_shift_moves_the_plane_corners(sheet):
+    d = _tag(st.detect(sheet[0]), sheet[1], sheet[2], 96)
+    e = st._shift(_copy(d), 10.0, -4.0)
+    assert np.allclose(e._plane, d._plane + (10.0, -4.0)) and np.allclose(e.corners, d.corners + (10.0, -4.0))
+
+
+def _copy(d):
+    e = st.Detection()
+    for f in st.Detection.__slots__:
+        if hasattr(d, f):
+            setattr(e, f, getattr(d, f))
+    return e
+
+
+def test_a_detection_without_a_plane_still_works(sheet):
+    """Hand-built and unpickled detections have no `_plane`: `corners` stand in for it."""
+    d = _tag(st.detect(sheet[0]), sheet[1], sheet[2], 96)
+    e = st.Detection()
+    for f in st.Detection.__slots__:
+        if f != "_plane" and hasattr(d, f):
+            setattr(e, f, getattr(d, f))
+    assert not hasattr(e, "_plane")
+    assert np.array_equal(st._plane_corners(e), e.corners)
+    assert len(st._dedupe([e, _copy(e)])) == 1
+    tr = st.Tracker()
+    tr.update(sheet[0])
+    for t in tr.tracks:
+        del t._plane
+    assert _tag(tr.update(sheet[0]), sheet[1], sheet[2], 96) is not None
+
+
+def _unreadable_mosaic(n=12):
+    """Tags with a pattern that is no dictionary word, on bent sheets, tiled into one image."""
+    rng = np.random.default_rng(5)
+    tiles = []
+    for i in range(n):
+        m = ed.modules_of("SaddleTag", i % 20).copy()
+        k = rng.choice(36, 12, replace=False)
+        m[2 + k // 6, 2 + k % 6] = 1 - m[2 + k // 6, 2 + k % 6]       # the outline stays, the word is no word
+        img, _, geo, _ = _scene(96, 0, "cyl-0.8@0", i, mods=m)
+        cx, cy = (int(round(v)) for v in geo["center"])
+        x0, y0 = max(cx - 100, 0), max(cy - 100, 0)
+        t = img[y0:y0 + 200, x0:x0 + 200]
+        tiles.append(np.pad(t, ((0, 200 - t.shape[0]), (0, 200 - t.shape[1])), constant_values=200))
+    return np.vstack([np.hstack(tiles[j:j + 4]) for j in range(0, n, 4)])
+
+
+def test_unreadable_frames_are_capped(monkeypatch):
+    img = _unreadable_mosaic()
+    count = {"n": 0, "peak": 0}
+    orig, inner = st._curved_read, cu.read_sheet
+
+    def reading(*a, **k):
+        count["n"] = 0
+        r = orig(*a, **k)
+        count["peak"] = max(count["peak"], count["n"])
+        return r
+
+    def reading_sheet(gray, outline, idx, H, budget=None):
+        left = None if budget is None else budget[0]
+        r = inner(gray, outline, idx, H, budget)
+        count["n"] += budget is not None and budget[0] < left        # one that went on to the full rectified image
+        return r
+    monkeypatch.setattr(st, "_curved_read", reading)
+    monkeypatch.setattr(cu, "read_sheet", reading_sheet)
+    st.detect(img)
+    assert 0 < count["peak"] <= cu.MAX
+    monkeypatch.setattr(cu, "MAX", 99)
+    count["peak"] = 0
+    st.detect(img)
+    assert count["peak"] > 6          # without the cap more of them go on, so the mosaic does test the cap
+
+
+@pytest.mark.parametrize("what", ["black", "white", "small", "cut"])
+def test_odd_images_do_not_raise(what, sheet):
+    if what == "black":
+        img = np.zeros((360, 640), np.uint8)
+    elif what == "white":
+        img = np.full((360, 640), 255, np.uint8)
+    elif what == "small":
+        img = sheet[0][:32, :32].copy()
+    else:
+        img = sheet[0][:, int(sheet[2]["center"][0]) - 20:].copy()           # the tag is cut by the left border
+    assert isinstance(st.detect(img), list)
+
+
+def test_the_package_and_the_geometry_agree_on_the_tag_size():
+    assert cu.M == st.M
+
+
+def test_coarse_map_upsampling_is_bilinear():
+    H = np.array([[2.0, 0.1, 30], [0.05, 2.2, 20], [1e-4, 0, 1]])
+    X = np.random.default_rng(1).normal(0, 0.05, (10, 2))
+    p = cu._coarse_map(H, X, 3).astype(np.float64)
+    ix = np.arange(cu.N_)
+    nodes = np.arange(p.shape[0]) * 6.0
+    want = np.empty((cu.N_, cu.N_, 2))
+    tmp = np.stack([np.stack([np.interp(ix + .5, nodes, p[:, j, c]) for j in range(p.shape[1])], 1) for c in (0, 1)], -1)
+    for c in (0, 1):
+        for r in range(cu.N_):
+            want[r, :, c] = np.interp(ix + .5, nodes, tmp[r, :, c])
+    img = np.random.default_rng(2).integers(0, 255, (500, 500)).astype(np.uint8)
+    got = cu._rectify(img, H, X, 3)
+    ref = cv2.remap(img, want.astype(np.float32), None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    assert np.abs(got.astype(int) - ref.astype(int)).max() <= 1
+
+
+def test_fit_returns_a_known_cubic_displacement():
+    rng = np.random.default_rng(3)
+    X = np.zeros((10, 2))
+    X[3:] = rng.normal(0, 0.05, (7, 2))
+    pts = rng.uniform(0.5, 9.5, (60, 2))
+    su = cu._mono(pts, 3) @ X
+    eo = cu._NE[3] @ np.r_[X[:, 0], X[:, 1]]
+    got, er, sr = cu._fit(3, eo, np.ones(len(eo), bool), cu._saddle_terms(3, pts, su))
+    assert er < 1e-3 and sr < 1e-3
+    assert np.abs(cu._mono(pts, 3) @ got - su).max() < 2e-3
