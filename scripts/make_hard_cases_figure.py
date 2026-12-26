@@ -39,7 +39,8 @@ CONDITIONS = [
     ("edge 10%, occluded=True", dict(edge=0.10, kw=dict(occluded=True))),     # one outer edge hidden (bench_occlusion "edge")
     ("motion 24, strong_blur", dict(motion=24.0, kw=dict(strong_blur=True))),
     ("curved, 23 deg", dict(curve="cyl+0.8@0")),          # on a cylinder, tangent 22.9 deg at the tag edge (benchmarks/eval_paper_curve.py), default detect()
-    ("backlit, EV-6", dict(backlit="EV-6")),              # window behind (benchmarks/eval_backlight.py), default detect()
+    # window behind (benchmarks/eval_backlight.py) plus a simple view outside it, default detect(); shown with a wider crop
+    ("window behind, 64x brighter", dict(backlit="EV-6", crop=2.6)),
 ]
 COLS = 4
 BENCH_SIZE, BENCH_TILT = 96, 45     # tag side [px] and tilt [deg] of the two conditions drawn by the benchmarks' own renderers
@@ -111,12 +112,33 @@ def curved_image(cond, j):
     return img, tid, _module_h(g["gt"])
 
 
-def backlit_image(level, rng):
-    """Paper tag with a window behind it: a scene of benchmarks/eval_backlight.py drawn from `rng`."""
+def outside_view(rng, cy):
+    """Radiance outside the window relative to the sky (= 1): ground and a row of buildings, slightly out of focus.
+    The horizon is below the tag centre (image row `cy`) by 0.2-0.8 of the tag side.
+    The values are guesses, not measurements."""
+    v = np.ones((H, W), np.float32)
+    hz = int(np.clip(cy + rng.uniform(0.2, 0.8) * BENCH_SIZE, 0, H))
+    v[hz:] = rng.uniform(0.2, 0.35)
+    x = -int(rng.integers(0, 60))
+    while x < W:
+        w, h = int(rng.integers(50, 130)), int(rng.integers(30, 150))
+        wall = rng.uniform(0.25, 0.65)
+        cv2.rectangle(v, (x, hz - h), (x + w - 1, hz), wall, -1)
+        for wy in range(hz - h + 8, hz - 10, 18):          # windows of the building
+            for wx in range(x + 8, x + w - 12, 16):
+                cv2.rectangle(v, (wx, wy), (wx + 7, wy + 9), wall * 0.5, -1)
+        x += w + int(rng.integers(0, 50))
+    return cv2.GaussianBlur(v, (0, 0), 1.5)
+
+
+def backlit_image(level, rng, rng_view):
+    """Paper tag with a window behind it: a scene of benchmarks/eval_backlight.py drawn from `rng`, with
+    `outside_view` in the window (the benchmark's own window is almost uniform)."""
     import eval_backlight as eb
     sc = eb.scene(rng, W, H, BENCH_SIZE, BENCH_TILT, "behind")
     tid = int(rng.integers(0, 32))
-    img = eb.make_image(sc, st.module_matrix(tid), eb.LEVEL[level], rng)
+    view = outside_view(rng_view, sc["corners"][:, 1].mean())
+    img = eb.make_image(sc, st.module_matrix(tid), eb.LEVEL[level], rng, view=view)
     return img, tid, _module_h(sc["corners"])
 
 
@@ -125,7 +147,7 @@ def make_image(bg, rng, p, j=0):
     if "curve" in p:
         return curved_image(p["curve"], j)
     if "backlit" in p:
-        return backlit_image(p["backlit"], rng)
+        return backlit_image(p["backlit"], rng, np.random.default_rng([SEED, 1000, j]))
     dist = p.get("dist", DIST)
     tilt = p["tilt"] if "tilt" in p else rng.uniform(0, 50)
     R, t = rd.pose_from(dist, tilt, rng.uniform(0, 360), rng.uniform(0, 360),
@@ -175,15 +197,15 @@ def judge(img, tid, Hc, tol=TOL, small_tags="auto", **kw):
     return bool(err < tol), d
 
 
-def tile(img, det, ok, name, count, Hc=None):
+def tile(img, det, ok, name, count, Hc=None, crop=1.6):
     gray = img
     if det is not None:
         c = det.corners
-        side = max(max(np.ptp(c[:, 0]), np.ptp(c[:, 1])) * 1.6, 64)
+        side = max(max(np.ptp(c[:, 0]), np.ptp(c[:, 1])) * crop, 64)
         cx, cy = c.mean(0)
     elif Hc is not None:                          # nothing found: crop around the true tag position
         gt = cv2.perspectiveTransform(np.float64([[[0, 0], [st.M, 0], [st.M, st.M], [0, st.M]]]), Hc)[0]
-        side, (cx, cy) = max(max(np.ptp(gt[:, 0]), np.ptp(gt[:, 1])) * 1.6, 64), gt.mean(0)
+        side, (cx, cy) = max(max(np.ptp(gt[:, 0]), np.ptp(gt[:, 1])) * crop, 64), gt.mean(0)
     else:
         side, cx, cy = 128, W / 2, H / 2
     side = int(round(side))
@@ -221,7 +243,7 @@ def build(conditions=CONDITIONS):
             if j == 0:
                 first = (img, det, ok, Hc)
         stats[name] = (count, N, first[2]) + ((thorough,) if name in THOROUGH else (plain,) if name in DEFAULT_TOO else ())
-        tiles.append((tile(first[0], first[1], first[2], name, count, first[3]), name))
+        tiles.append((tile(first[0], first[1], first[2], name, count, first[3], p.get("crop", 1.6)), name))
     return tiles, stats
 
 
