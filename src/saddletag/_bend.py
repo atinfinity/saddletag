@@ -181,8 +181,10 @@ def fit(m, pix, K, size, sols, qfit, M, pq=None):
     `m`: (n, 2) module coordinates of the measured saddles, `pix`: (n, 2) their image points (px, distortion removed),
     `K`, `size`, `sols`: [(rvec, tvec, rms), ...] of the two plane solutions, `qfit`: `_curved_fit` (a start from its
     quadratic surface), `M`: modules per side, `pq`: the coefficients (2, 1, 3) of that fit when it is already made.
-    Returns (rms px (2,), R (2, 3, 3), T (2, 3), k (2,)): per plane solution the better of its two starts; `R` is the
-    rotation of the plane best fitted to the surface and `T` the camera-frame point of the tag centre on the surface."""
+    Returns (rms px (2,), R (2, 3, 3), T (2, 3), k (2,), q): per plane solution the better of its two starts; `R` is the
+    rotation of the plane best fitted to the surface and `T` the camera-frame point of the tag centre on the surface.
+    `q` (#245) is the shape test of the solution with the smaller rms (the one `_bend_pose` takes): the RMS of the cylinder
+    divided by the RMS after adding a linear and a quadratic change of the curvature along the bend (`shape`); about 1 for a cylinder."""
     f = float(K[0, 0])
     xy = (m - M / 2.0) * (size / M)
     pn = (pix - (K[0, 2], K[1, 2])) / (K[0, 0], K[1, 1])

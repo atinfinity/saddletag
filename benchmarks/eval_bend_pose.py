@@ -11,8 +11,9 @@
   PYTHONPATH=...                      python benchmarks/eval_bend_pose.py time --label main|new --seeds 246801 --out DIR --pass-id 0 [--extra]
   python benchmarks/eval_bend_pose.py agg --seeds 246801 5510011 --out DIR [--extra] [--skip-time]
 
-time は 1 スレッドで、ほかに CPU を使う処理がない状態で単独で回す（main と new を交互に、3 回ずつ以上）。agg の終了コード: 0 = 全基準が通った、
-1 = 基準が外れた（表は出す）、2 = データの欠け・空・指定外の乱数の混入・同じ場面でない。
+time は 1 スレッドで、ほかに CPU を使う処理がない状態で単独で回す（main と new を交互に、3 回ずつ以上）。agg の終了コード: 0 = A1〜A9 が全部通った、
+1 = A の基準が外れた（表は出す。#231 の C 行のうち A に含まれないものは「参考」と表示し、終了コードに入れない）、
+2 = データの欠け・空・指定外の乱数の混入・同じ場面でない・`--final` で `--extra` か時間のデータがない。
 乱数は --seeds で受け取る。調整用（TUNING_SEEDS）以外は --final が要る。
 agg の基準 A1〜A9 は表の「基準」列の名前で見分ける（A1〜A9 の対応は judge の中のコメント）。
 """
@@ -436,10 +437,17 @@ def judge(M, N, T, seeds, P=None, extra=False):
     return res, info
 
 
+def is_a(name):
+    """固定した基準 A1〜A9 に当たる行 (名前が A、または (A で始まる注記を持つ)。ほかの C 行は #231 からの参考。"""
+    return name.startswith("A") or "(A" in name
+
+
 def agg(args):
     try:
         check_seeds(args.seeds, args.final)
         check_final(args.seeds, args.final)
+        if args.final and (not args.extra or args.skip_time):
+            raise DataError("--final needs --extra and the time passes (no --skip-time)")
         M, N = load_gen(args.out, "main", args.seeds, args.extra), load_gen(args.out, "new", args.seeds, args.extra)
         if [key(r) for r in M] != [key(r) for r in N]:
             raise DataError("main and new do not have the same images")
@@ -455,9 +463,9 @@ def agg(args):
         return 2
     print("| 基準 | 条件 | main | 実装後 | 合否 |\n|---|---|---|---|---|")
     for nm, cond, m, n_, ok in res:
-        print(f"| {nm} | {cond} | {m} | {n_} | {'合格' if ok else '不合格'} |")
+        print(f"| {nm} | {cond} | {m} | {n_} | {('' if is_a(nm) else '参考: ') + ('合格' if ok else '不合格')} |")
     print("\n".join(info))
-    return 0 if all(r[4] for r in res) else 1
+    return 0 if all(r[4] for r in res if is_a(r[0])) else 1
 
 
 def main(argv=None):

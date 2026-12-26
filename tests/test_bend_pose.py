@@ -7,6 +7,7 @@ import copy
 import importlib.util
 import pathlib
 import pickle
+import shutil
 import sys
 
 import cv2
@@ -446,7 +447,7 @@ def test_final_needs_both_final_seeds_and_the_time_passes_come_from_the_trees_ge
         ev.load_time(tmp_path, [777], False)                      # a pass of `new` run with main's tree
 
 
-def test_the_jump_script_takes_tuning_seeds_only_and_summarizes(tmp_path, capsys):
+def _jm():
     spec = importlib.util.spec_from_file_location("eval_bend_jump", _B / "eval_bend_jump.py")
     sys.path.insert(0, str(_B))
     try:
@@ -454,13 +455,89 @@ def test_the_jump_script_takes_tuning_seeds_only_and_summarizes(tmp_path, capsys
         spec.loader.exec_module(jm)
     finally:
         sys.path.remove(str(_B))
+    return jm
+
+
+def _jump_files(jm, out, seed=777, label_src=(("main", "/m/src"), ("new", "/n/src")), cfgs=None, frames=4, scenes=2, jumps=None):
+    """Writes small `jump_*` files by hand: every scene has `frames` frames, whose rotation moves by `jumps[label]` degrees at the 2nd frame."""
+    cfgs = range(len(jm.CFG)) if cfgs is None else cfgs
+    jumps = jumps or dict(main=3.0, new=0.0)
+    for lab, src in label_src:
+        rows = []
+        for j in cfgs:
+            spec, size, tilt = jm.CFG[j]
+            for i in range(scenes):
+                seq = []
+                for f in range(frames):
+                    a = np.radians(jumps[lab] if f >= 1 else 0.0)
+                    R = cv2.Rodrigues(np.array([0.0, 0.0, a]))[0]
+                    seq.append(dict(used=f >= 1, ra=R, ta=np.ones(3), rb=R, tb=np.ones(3)))
+                rows.append(dict(spec=spec, size=size, tilt=tilt, i=i, Rt=np.eye(3), seq=seq))
+        pickle.dump(dict(seed=seed, label=lab, src=src, scenes=scenes, frames=frames, rows=rows), open(pathlib.Path(out) / f"jump_{lab}_{seed}.pkl", "wb"))
+
+
+def test_the_jump_script_takes_tuning_seeds_only_and_summarizes(tmp_path, capsys, monkeypatch):
+    jm = _jm()
     assert jm.main(["gen", "--label", "new", "--seeds", "204983", "--out", str(tmp_path)]) == 2
     assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) == 2                    # no data
-    for lab in ("main", "new"):                                                               # one tree stands for both labels here
-        assert jm.main(["gen", "--label", lab, "--seeds", "777", "--scenes", "1", "--frames", "3", "--cfg", "4", "5", "--out", str(tmp_path)]) == 0
+    cfg = [str(j) for j in jm.A10_CFG + jm.A11_CFG]
+    for lab, src in (("main", "/m/st.py"), ("new", "/n/st.py")):                              # one tree stands for both labels here
+        monkeypatch.setattr(jm.st, "__file__", src)
+        assert jm.main(["gen", "--label", lab, "--seeds", "777", "--scenes", "1", "--frames", "3", "--cfg", *cfg, "--out", str(tmp_path)]) == 0
     assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) in (0, 1)
     out = capsys.readouterr().out
     assert "全体" in out and "| A10 |" in out and "| A11 |" in out
+
+
+def test_the_jump_script_needs_final_for_the_final_seeds_and_both_of_them(tmp_path):
+    jm = _jm()
+    f0, f1 = map(str, jm.FINAL_SEEDS)
+    assert jm.main(["gen", "--label", "new", "--seeds", f0, "--out", str(tmp_path)]) == 2      # refused without --final
+    assert jm.main(["sum", "--seeds", f0, f1, "--out", str(tmp_path)]) == 2
+    assert jm.main(["sum", "--seeds", f0, "--final", "--out", str(tmp_path)]) == 2             # one of the two
+    assert jm.main(["sum", "--seeds", f0, "777", "--final", "--out", str(tmp_path)]) == 2
+    assert jm.main(["sum", "--seeds", f0, f1, "--final", "--out", str(tmp_path)]) == 2         # both, but no data (nothing is run)
+
+
+def test_jump_sum_judges_a_clean_pair_and_rejects_every_broken_one(tmp_path, capsys):
+    jm = _jm()
+    _jump_files(jm, tmp_path)
+    assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) == 0                    # 3 degree jumps of main are gone in new
+    assert "合格" in capsys.readouterr().out
+    _jump_files(jm, tmp_path, jumps=dict(main=3.0, new=3.0))
+    assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) == 1                    # no better than main: not passed, but judged
+    # a setting of A11 missing from new
+    _jump_files(jm, tmp_path, label_src=(("main", "/m/src"),))
+    _jump_files(jm, tmp_path, label_src=(("new", "/n/src"),), cfgs=jm.A10_CFG)
+    assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) == 2
+    # a setting of A11 missing from both
+    _jump_files(jm, tmp_path, cfgs=jm.A10_CFG)
+    assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) == 2
+    # new has fewer frames, then fewer scenes
+    _jump_files(jm, tmp_path, label_src=(("main", "/m/src"),))
+    _jump_files(jm, tmp_path, label_src=(("new", "/n/src"),), frames=3)
+    assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) == 2
+    _jump_files(jm, tmp_path, label_src=(("new", "/n/src"),), scenes=1)
+    assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) == 2
+    # the same tree for both
+    _jump_files(jm, tmp_path, label_src=(("main", "/m/src"), ("new", "/m/src")))
+    assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) == 2
+    # the same scenes twice (a whole-range file and a `--cfg` file)
+    _jump_files(jm, tmp_path)
+    shutil.copy(tmp_path / "jump_new_777.pkl", tmp_path / "jump_new_777_c45.pkl")
+    assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) == 2
+
+
+def test_jump_sum_cannot_judge_when_main_has_no_pairs_and_notes_when_main_has_no_jumps(tmp_path, capsys):
+    jm = _jm()
+    _jump_files(jm, tmp_path, frames=1)                                                       # no pair of frames at all
+    assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) == 2
+    _jump_files(jm, tmp_path, jumps=dict(main=0.0, new=0.0))                                   # main has no jump over 1 degree
+    capsys.readouterr()
+    assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) == 0
+    assert "0.8.0 が 0 なので" in capsys.readouterr().out
+    _jump_files(jm, tmp_path, jumps=dict(main=0.0, new=3.0))
+    assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) == 1
 
 
 def test_the_still_script_gens_both_sets_and_judges_a1_to_a9(tmp_path, capsys):
@@ -475,6 +552,29 @@ def test_the_still_script_gens_both_sets_and_judges_a1_to_a9(tmp_path, capsys):
         assert f"| {a} |" in out, a
     assert ev.main(["agg", "--seeds", "777", "--out", str(tmp_path), "--skip-time"]) in (0, 1)       # the standard set alone
     assert "| A3 |" not in capsys.readouterr().out
+    f0, f1 = map(str, ev.FINAL_SEEDS)                                # --final: --extra and the time passes are a must
+    assert ev.main(["agg", "--seeds", f0, f1, "--final", "--out", str(tmp_path), "--skip-time", "--extra"]) == 2
+    assert ev.main(["agg", "--seeds", f0, f1, "--final", "--out", str(tmp_path), "--extra"]) == 2       # no data, but also no time passes
+    assert ev.main(["agg", "--seeds", f0, f1, "--final", "--out", str(tmp_path)]) == 2
+
+
+def test_the_exit_code_of_the_still_script_is_decided_by_the_rows_of_a1_to_a9_only(tmp_path, capsys, monkeypatch):
+    ev = _ev()
+    for lab in ("main", "new"):
+        assert ev.main(["gen", "--label", lab, "--seeds", "777", "--per", "2", "--out", str(tmp_path)]) == 0
+    real = ev.judge
+    for fail_a in (False, True):
+        def judge(*a, fail_a=fail_a, **k):
+            res, info = real(*a, **k)
+            res = [(n, c, m, x, (n != "A1" or not fail_a) if ev.is_a(n) else False) for n, c, m, x, ok in res]     # every C row fails
+            return res, info
+        monkeypatch.setattr(ev, "judge", judge)
+        capsys.readouterr()
+        code = ev.main(["agg", "--seeds", "777", "--out", str(tmp_path), "--skip-time"])
+        out = capsys.readouterr().out
+        assert code == (1 if fail_a else 0)
+        assert "参考: " in out and "| A1 |" in out
+
 
 
 # ---- a waving sheet is not a cylinder ---------------------------------------------------------------------------------
@@ -714,6 +814,23 @@ def test_tracker_forgets_an_id_that_is_gone_and_the_same_id_twice(scripted_q):
     trk.tracks = [d]
     trk._update_poses([d])
     assert trk._shape[d.id] == [1.0]                                     # begun again
+
+
+def test_two_tags_of_one_id_ignore_the_memory_and_are_judged_by_their_own_q(scripted_q):
+    cur, d, Km, trk = scripted_q
+    for q in (1.0, 1.0, 1.0):
+        _step(trk, cur, d, q)
+    cyl = trk.pose(d)
+    e = copy.copy(d)
+    cur["q"] = 1.5                                  # the memory says "cylinder" (median 1.0), the frame says "not a cylinder"
+    trk.tracks = [d, e]
+    trk._update_poses([d, e])
+    for x in (d, e):
+        r, t = trk.pose(x)
+        r0, t0 = x.pose(Km, None, 0.1)
+        assert np.array_equal(r, r0) and np.array_equal(t, t0)      # the same as `d.pose()`, which judges by this frame's q alone
+        assert not np.array_equal(r, cyl[0])
+    assert d.id not in trk._shape
 
 
 def test_tracker_does_not_remember_a_frame_where_no_bend_was_seen(scripted_q):

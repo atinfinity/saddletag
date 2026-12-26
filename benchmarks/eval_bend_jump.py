@@ -5,13 +5,14 @@
 「使った」は Tracker が返した値が、`poses()` のどちらとも違う（= 円筒の姿勢）ことで数える。
 隣り合う 2 フレームの姿勢の差 (回転の度、位置の % 距離) を、切り替わり (使う・使わないが変わる)・使い続けている間・使っていない間で分ける。
 sum は 0.8.0 (--label main) と実装後 (--label new) の両方を読み、A10・A11 を判定する（1° 超の跳びの対の数）。
-調整用の乱数 (TUNING_SEEDS) だけを受け付ける。
+調整用の乱数 (TUNING_SEEDS) 以外は --final が要る。最終確認用の乱数 (FINAL_SEEDS) は、sum では両方そろっているときだけ判定する。
 
   PYTHONPATH=<0.8.0 の src>:benchmarks python benchmarks/eval_bend_jump.py gen --label main --seeds 246801 --out DIR [--cfg 0 1 2]
   PYTHONPATH=<実装の src>:benchmarks python benchmarks/eval_bend_jump.py gen --label new --seeds 246801 --out DIR
-  python benchmarks/eval_bend_jump.py sum --seeds 246801 5510011 --out DIR
+  python benchmarks/eval_bend_jump.py sum --seeds 246801 5510011 --out DIR [--final]
 
-gen は条件 (--cfg、0〜7) ごとに分けて回せる。1 つの乱数・1 つの条件で 1 分ほど。sum の終了コード: 0 = A10・A11 が通った、1 = 外れた（表は出す）、2 = データの欠け。
+gen は条件 (--cfg、0〜7) ごとに分けて回せる。1 つの乱数・1 つの条件で 1 分ほど。sum の終了コード: 0 = A10・A11 が通った、1 = 外れた（表は出す）、2 = データの不備（main と new の場面・フレーム数が違う、
+A10・A11 の条件が欠ける、重複、src が同じ、0.8.0 側の対が 0、--final で片方の乱数だけ、など）。
 """
 import argparse
 import collections
@@ -38,6 +39,16 @@ CFG = (("cyl+0.2@0", 48, 0), ("cyl+0.2@0", 96, 0), ("cyl-0.4@45", 48, 0), ("cyl+
 A10_CFG = (4, 5)                  # wave0.02/1@0 (48, 96 px)
 A11_CFG = (0, 1, 2, 3, 7)         # the five cylinder settings
 A10_RATIO, A11_RATIO = 0.30, 1.10
+FINAL_SEEDS = (6620051, 6620063)  # 最終確認用 (動画)。sum の --final では両方がそろっているときだけ判定する
+
+
+def check_seeds(seeds, final, need_both=False):
+    if not seeds:
+        raise DataError("--seeds is empty")
+    if not final and any(s not in TUNING_SEEDS for s in seeds):
+        raise DataError(f"seeds {sorted(set(seeds) - set(TUNING_SEEDS))} are not tuning seeds {TUNING_SEEDS}: pass --final")
+    if final and need_both and not set(FINAL_SEEDS) <= set(seeds):
+        raise DataError(f"--final needs both {FINAL_SEEDS}, got {sorted(set(seeds))}")
 
 
 def _rot(r):
@@ -88,7 +99,7 @@ def gen(args):
                     used = not any(np.array_equal(np.ravel(pa[0]), np.ravel(q[0])) for q in d.poses(K, None, S))     # what the Tracker really returned
                     seq.append(dict(used=used, ra=_rot(pa[0]), ta=np.ravel(pa[1]),
                                     rb=None if pb is None else _rot(pb[0]), tb=None if pb is None else np.ravel(pb[1])))
-                out.append(dict(spec=spec, size=size, tilt=tilt, i=i, Rt=Rt, seq=seq))
+                out.append(dict(spec=spec, size=size, tilt=tilt, i=i, seed=seed, Rt=Rt, seq=seq))
         tag = "" if tuple(args.cfg) == tuple(range(len(CFG))) else "_c" + "".join(map(str, args.cfg))
         pickle.dump(dict(seed=seed, label=args.label, src=st.__file__, scenes=args.scenes, frames=args.frames, rows=out),
                     open(Path(args.out) / f"jump_{args.label}_{seed}{tag}.pkl", "wb"))
@@ -103,18 +114,50 @@ def _q(v):
         len(v), *np.percentile(v[:, 0], [50, 90]), v[:, 0].max(), *np.percentile(v[:, 1], [50, 90]), v[:, 1].max())
 
 
-def load(out, label, seeds):
-    """The scenes of the gen files of `label`: one file per seed, or one per seed and `--cfg` group."""
-    S = []
+def load(out, label, seeds, srcs=None):
+    """The scenes of the gen files of `label`: one file per seed, or one per seed and `--cfg` group. Each scene gets its `seed`.
+    `srcs`, if given, is a set that gets the `saddletag` locations the files were made with. Scenes made twice are an error."""
+    S, seen = [], set()
     for s in seeds:
         fs = sorted(Path(out).glob(f"jump_{label}_{s}.pkl")) + sorted(Path(out).glob(f"jump_{label}_{s}_c*.pkl"))
         if not fs:
             raise DataError(f"missing jump_{label}_{s}*.pkl in {out}")
         for fn in fs:
-            S += pickle.load(open(fn, "rb"))["rows"]
+            d = pickle.load(open(fn, "rb"))
+            if d.get("label") != label or d.get("seed") != s:
+                raise DataError(f"{fn} is not a {label} file of seed {s}")
+            if srcs is not None:
+                srcs.add(d.get("src"))
+            for r in d["rows"]:
+                r["seed"] = s
+                k = skey(r)
+                if k in seen:
+                    raise DataError(f"scene {k} of {label} is in the files twice")
+                seen.add(k)
+                S.append(r)
     if not S:
         raise DataError("no scenes")
     return S
+
+
+def skey(r):
+    return (r["spec"], r["size"], r["tilt"], r["i"], r["seed"])
+
+
+def check_pair(Sm, Sn, seeds, srcm, srcn):
+    """sum: main and new must be the same scenes with the same frames, have every setting of A10 and A11 for each seed, and come from different trees."""
+    km, kn = {skey(r): len(r["seq"]) for r in Sm}, {skey(r): len(r["seq"]) for r in Sn}
+    if set(km) != set(kn):
+        raise DataError(f"main and new do not have the same scenes (only main {len(set(km) - set(kn))}, only new {len(set(kn) - set(km))})")
+    if km != kn:
+        raise DataError("main and new do not have the same number of frames")
+    have = {(k[0], k[1], k[2], k[4]) for k in km}
+    for s in seeds:
+        for j in A10_CFG + A11_CFG:
+            if CFG[j] + (s,) not in have:
+                raise DataError(f"no scenes of setting {j} {CFG[j]} for seed {s}: A10 and A11 need all of {A10_CFG + A11_CFG}")
+    if len(srcm) != 1 or len(srcn) != 1 or srcm == srcn:
+        raise DataError(f"main and new must each come from one tree and the trees must differ (main {sorted(map(str, srcm))}, new {sorted(map(str, srcn))})")
 
 
 def over1(S, cfgs):
@@ -143,8 +186,11 @@ def judge(Sm, Sn):
     for nm, cfgs, ratio, text in (("A10", A10_CFG, A10_RATIO, "wave0.02/1 (2 設定): 1 度超の跳びの対が 0.8.0 の %d%% 以下"),
                                   ("A11", A11_CFG, A11_RATIO, "円筒 (5 設定): 1 度超の跳びの対が 0.8.0 の %d%% 以下")):
         m, n = over1(Sm, cfgs), over1(Sn, cfgs)
-        res.append((nm, text % round(100 * ratio), f"{m[1]} / {m[0]} 対、切り替わり {m[2]} (跳びの中央値 {m[3]:.2f} 度)",
-                    f"{n[1]} / {n[0]} 対、切り替わり {n[2]} (跳びの中央値 {n[3]:.2f} 度)", m[0] > 0 and n[1] <= ratio * m[1]))
+        if m[0] == 0 or n[0] == 0:
+            raise DataError(f"{nm}: no pairs of frames to compare (0.8.0 {m[0]}, new {n[0]})")
+        note = " (0.8.0 が 0 なので、実装後も 0 のときだけ合格)" if m[1] == 0 else ""
+        res.append((nm, text % round(100 * ratio) + note, f"{m[1]} / {m[0]} 対、切り替わり {m[2]} (跳びの中央値 {m[3]:.2f} 度)",
+                    f"{n[1]} / {n[0]} 対、切り替わり {n[2]} (跳びの中央値 {n[3]:.2f} 度)", n[1] <= ratio * m[1]))
     return res
 
 
@@ -198,6 +244,7 @@ def main(argv=None):
         p = sub.add_parser(nm)
         p.add_argument("--seeds", type=int, nargs="+", required=True)
         p.add_argument("--out", required=True)
+        p.add_argument("--final", action="store_true", help="調整用でない乱数を許す (sum は FINAL_SEEDS の両方がそろっているときだけ判定)")
         if nm == "gen":
             p.add_argument("--label", choices=("main", "new"), required=True)
             p.add_argument("--cfg", type=int, nargs="+", default=list(range(len(CFG))), choices=range(len(CFG)), help="条件の番号 (0〜7、CFG の順)")
@@ -205,15 +252,17 @@ def main(argv=None):
             p.add_argument("--frames", type=int, default=FRAMES)
     a = ap.parse_args(argv)
     try:
-        if any(s not in TUNING_SEEDS for s in a.seeds):
-            raise DataError(f"seeds {sorted(set(a.seeds) - set(TUNING_SEEDS))} are not tuning seeds {TUNING_SEEDS}")
+        check_seeds(a.seeds, a.final, need_both=a.cmd == "sum")
         if a.cmd == "gen":
             gen(a)
         else:
+            srcm, srcn = set(), set()
+            Sm, Sn = load(a.out, "main", a.seeds, srcm), load(a.out, "new", a.seeds, srcn)
+            check_pair(Sm, Sn, a.seeds, srcm, srcn)
+            res = judge(Sm, Sn)
             lines = []
             for lab in ("main", "new"):
                 lines += summarize(a.seeds, a.out, lab) + [""]
-            res = judge(load(a.out, "main", a.seeds), load(a.out, "new", a.seeds))
             lines.append("| 基準 | 条件 | 0.8.0 | 実装後 | 合否 |\n|---|---|---|---|---|")
             lines += [f"| {nm} | {cond} | {m} | {n} | {'合格' if ok else '不合格'} |" for nm, cond, m, n, ok in res]
             print("\n".join(lines))

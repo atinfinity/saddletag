@@ -3184,8 +3184,10 @@ class Tracker:
         Where `d.pose()` is the pose of a fitted cylinder (#231) that pose is returned in every frame, whatever the vote says
         (the vote still runs on the two plane solutions); the value can jump when that use starts or stops. Whether the cylinder is
         used also looks at how the curvature changes along the bend (#245): this test takes the median of the last 5 frames of
-        the ID in which a bend was seen, so a single noisy frame does not switch the cylinder off, and from the second frame
-        on the choice can differ from `d.pose()`'s, which looks at its own frame only.
+        the ID in which the cylinder passed the residual and ratio tests (a frame without one is not remembered), so a single
+        noisy frame does not switch the cylinder off, and from the second frame on the choice can differ from `d.pose()`'s,
+        which looks at its own frame only. The same lag shows when a cylinder turns into a gently waving sheet: the cylinder
+        stays for about 2 frames until the median passes the limit.
         With `rolling_shutter` it is the pose at the time the row of the tag's centre was read, from the corrected saddles (see the class).
         Raises ValueError without `K` and `size`, or when `d` is not from the last `update()`."""
         if self.K is None or self.size is None:
