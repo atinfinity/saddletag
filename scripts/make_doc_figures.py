@@ -9,7 +9,7 @@ with OpenCV from module_matrix / saddle_points. All images are synthetic (saddle
 benchmarks/synth_distort.py); nothing here has been checked with a real camera.
 The limitations figures (occlusion, line_blur, curved_blur, low_contrast, far_tags, steep_tilt, curved_corners, rolling_shutter,
 pose_small, pose_curved, mirror, fake_grid) draw SaddleTag only, with the generators of the matching benchmarks/ scripts.
-Examples of failures are not picked: every condition uses a fixed base seed and N consecutive sub-seeds, the FIRST
+Unless a figure says so (pose_small, pose_curved, mirror), examples are not picked: every condition uses a fixed base seed and N consecutive sub-seeds, the FIRST
 image is drawn, and the count over all N images is written on the tile.
 Colours follow the other figures: green = tag frame, magenta = saddle points, red / green / blue = x / y / z.
 """
@@ -1779,10 +1779,11 @@ def fig_far_tags(n=N):
     full = bgr(a2, 2 * QUANT)
     for d in res["default"][1]:
         poly(full, d.corners, GREEN, 2)
-    dashed(full, sc["corners"], RED)
-    cv2.circle(full, tuple(int(v) for v in sc["center"]), 36, RED, 2, cv2.LINE_AA)
+    if res["default"][0] is None:
+        dashed(full, sc["corners"], RED)
+    cv2.circle(full, tuple(int(v) for v in sc["center"]), 36, ORANGE, 2, cv2.LINE_AA)
     full = cv2.resize(full, (3 * 290 + 12, int(round((3 * 290 + 12) * Hd / Wd))), interpolation=cv2.INTER_AREA)
-    full = titled(full, "whole frame (24 px condition, first image): green = what the default read, red circle = the small tag", h=28, scale=0.5)
+    full = titled(full, "whole frame (24 px condition, first image): green = what the default read, orange circle = the small tag", h=28, scale=0.5)
     return vcat([full, hcat(cols, gap=6)], gap=6), stats
 
 
@@ -1871,12 +1872,13 @@ def _pose_row(img, outline, Kc, dist, size, rtrue, ttrue, d, label, tail, span=3
 
 def fig_pose_small(n=N):
     """benchmarks/eval_survey.py fmac (640x480, tag 50 mm, 0.5-1.5 m, distortion): among the poses of the Halton set whose module is
-    under 2 px and that are detected, the first image and the first one whose rotation is off by more than 5 deg;
+    under 2 px and that are detected (n is not used), the first image and the first one where pose() is off by more than 5 deg and the
+    other solution is within 5 deg (the two solutions were swapped);
     the three tiles of each are the true pose, pose() and the other IPPE solution."""
     import eval_survey as es
     poses = es.halton_poses(600, seed=0)
     rng = np.random.default_rng(0)
-    cases, tot, bad = {}, 0, 0
+    cases, tot, bad, swapped = {}, 0, 0, 0
     for i, (R, t) in enumerate(poses):
         sid = int(rng.integers(0, len(st.CODES)))
         rng.integers(0, 250)
@@ -1894,14 +1896,17 @@ def fig_pose_small(n=N):
         bad += e > 5
         if "first" not in cases:
             cases["first"] = (img, gt, R, t, mine[0], i, mod, e)
-        if e > 5 and "fail" not in cases:
-            cases["fail"] = (img, gt, R, t, mine[0], i, mod, e)
+        if e > 5:
+            ok = min(_rot_between(r, cv2.Rodrigues(R)[0]) for r, _, _ in mine[0].poses(es.FK, es.FD, es.FSIZE)) <= 5
+            swapped += ok
+            if ok and "fail" not in cases:
+                cases["fail"] = (img, gt, R, t, mine[0], i, mod, e)
     rows = []
-    for key, name in (("first", "first image"), ("fail", "first error > 5 deg")):
+    for key, name in (("first", "first image"), ("fail", "first swapped")):
         img, gt, R, t, d, i, mod, e = cases[key]
         rows.append(_pose_row(img, gt, es.FK, es.FD, es.FSIZE, cv2.Rodrigues(R)[0], t, d, f"{name} (#{i}, {mod:.1f} px/mod)",
                               f"error > 5 deg: {bad}/{tot} detected"))
-    return vcat(rows, gap=6), {"detected": tot, "bad": bad, "first": cases["first"][5], "fail": cases["fail"][5]}
+    return vcat(rows, gap=6), {"detected": tot, "bad": bad, "swapped": swapped, "first": cases["first"][5], "fail": cases["fail"][5]}
 
 
 def _curved_images(cid, size, tilt, k, n, max_scan=None):
@@ -1924,7 +1929,7 @@ def _curved_images(cid, size, tilt, k, n, max_scan=None):
             return
 
 
-CURVED_CASES = (("cyl-0.4@0", "concave cylinder 22.9 deg"), ("wave0.02/0.5@0", "wave 14.4 deg"))
+CURVED_CASES = (("cyl-0.4@0", "concave cylinder 11.4 deg"), ("wave0.02/0.5@0", "wave 14.4 deg"))
 
 
 def fig_curved_corners(n=N):
@@ -1989,11 +1994,11 @@ def fig_curved_corners(n=N):
 
 
 def fig_pose_curved(n=N):
-    """benchmarks/eval_paper_curve.py, concave cylinder 11.4 deg (cyl-0.2@0), 48 px, tilt 45 deg: the first image and the first image whose
-    rotation is off by more than 20 deg (scanned over up to 200 images); the tiles are the true pose, pose() and the other solution."""
+    """benchmarks/eval_paper_curve.py, concave cylinder 5.7 deg (cyl-0.2@0), 48 px, tilt 45 deg: the first image and the first image whose
+    rotation is off by more than 20 deg (scanned over a fixed 250 images; n is not used); the tiles are the true pose, pose() and the other solution."""
     import eval_paper_curve as pc
     cases, tot, bad = {}, 0, 0
-    for img, tid, sc, g in _curved_images("cyl-0.2@0", 48, 45, 0, 200, max_scan=250):
+    for img, tid, sc, g in _curved_images("cyl-0.2@0", 48, 45, 0, n, max_scan=250):
         ds = [d for d in st.detect(img) if d.id == tid and np.linalg.norm(d.corners.mean(0) - g["center"]) < 0.3 * 48]
         if not ds:
             continue
@@ -2072,7 +2077,7 @@ def _num_corners(p, mp, d):
 
 def fig_mirror(n=N):
     """benchmarks/eval_mirror.py (640x480, 60 px tag, tilt 20 deg, noise 2): ID 23 (left-right symmetric) and ID 0 (one of the 8 words
-    that can read as another ID when flipped) as they are and flipped left-right. The tiles are picked by ID class, not by outcome.
+    that can read as another ID when flipped) as they are (n is not used) and flipped left-right. The tiles are picked by ID class, not by outcome.
     The count reads all 32 IDs once each, flipped."""
     import eval_mirror as em
     seed = 40417
