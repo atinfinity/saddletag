@@ -18,6 +18,12 @@ def _map(A, p):
     return cv2.perspectiveTransform(np.asarray(p, np.float64).reshape(-1, 1, 2), A).reshape(-1, 2)
 
 
+def on_tag(p, quads, margin=0):
+    """Whether the point `p` is in one of the quadrilaterals `quads`, or at most `margin` px outside it."""
+    p = float(p[0]), float(p[1])
+    return any(cv2.pointPolygonTest(np.float32(q), p, True) >= -margin for q in quads)
+
+
 def places(gray, found=(), most=4):
     """(rank, centre, axes, side lengths) of the thin blobs of dense fine texture, full-resolution px: the best `most`,
     not on a tag of `found` (a list of quadrilaterals)."""
@@ -39,7 +45,7 @@ def places(gray, found=(), most=4):
         if s[1] < ASPECT * s[0] or mo["m00"] < FILL * s[0] * s[1]:
             continue
         c = (np.array([mo["m10"], mo["m01"]]) / mo["m00"] + (x, y) + 0.5) * 2 - 0.5
-        if any(cv2.pointPolygonTest(np.float32(p), (float(c[0]), float(c[1])), False) >= 0 for p in found):
+        if on_tag(c, found):
             continue
         res.append((cv2.mean(q[y:y + h, x:x + w], mk)[0] * min(s[0], 24) ** 0.5, c, V, 2 * s))
     return sorted(res, key=lambda r: -r[0])[:most]

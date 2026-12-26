@@ -59,6 +59,8 @@ def test_it_reads_a_tag_at_80_degrees_that_true_does_not():
     saddles = cv2.perspectiveTransform(d.obj_modules.reshape(-1, 1, 2).astype(np.float64), d.H).reshape(-1, 2)
     assert np.abs(d.saddles - saddles).max() < 2.0
     assert d.blur is None and d.iso is None
+    mod, px = d._meas           # what `pose()` uses is in the coordinates of the frame too
+    assert np.abs(px - cv2.perspectiveTransform(np.float64(mod).reshape(-1, 1, 2), d.H).reshape(-1, 2)).max() < 2.0
 
 
 @pytest.mark.parametrize("tilted", [None, False, True])
@@ -81,6 +83,52 @@ def test_it_only_adds_to_what_true_reads(seed, tilt):
         for name in ("corners", "saddles", "H", "obj_modules"):
             assert np.array_equal(getattr(x, name), getattr(y, name))
         assert x.hamming == y.hamming and x.score == y.score
+
+
+def _same(x, y):
+    return all(np.array_equal(getattr(x, n), getattr(y, n)) for n in
+               ("id", "corners", "saddles", "H", "obj_modules", "hamming", "score"))
+
+
+def test_a_second_reading_of_a_bent_sheet_stays():
+    """A bent sheet (#214): the tag is a second reading, not a plane one. A worse reading of the stretched crop must not
+    take its place."""
+    from test_curved_sheet import _scene
+    img, tid, _, _ = _scene(96, 60, "cyl-0.4@45", 5)
+    a = st.detect(img, tilted=True)
+    b = st.detect(img, tilted="steep")
+    assert [d.id for d in a] == [tid]
+    assert len(b) == len(a) and all(_same(x, y) for x, y in zip(a, b))
+
+
+def test_a_read_on_a_tag_already_read_is_dropped(monkeypatch):
+    """Also when the first one failed the frame check (`_weak`), which `_dedupe` alone would replace."""
+    sid, img, _ = scene(0, tilt=75)
+    a = st.detect(img, tilted=True)
+    assert [d.id for d in a] == [sid]
+    real = _stretch.look
+    extra = []
+
+    def look(gray, detect, kc, found, *rest):
+        ds = real(gray, detect, kc, [], *rest)          # as if the place had not been left out
+        for d in ds:
+            d._weak = False
+        extra.extend(ds)
+        return ds
+
+    monkeypatch.setattr(_stretch, "look", look)
+    dedupe = st._dedupe
+
+    def weak(ds):
+        for d in ds:
+            if not any(d is e for e in extra):
+                d._weak = True
+        return dedupe(ds)
+
+    monkeypatch.setattr(st, "_dedupe", weak)
+    b = st.detect(img, tilted="steep")
+    assert [d.id for d in extra] == [sid]
+    assert len(b) == 1 and _same(a[0], b[0])
 
 
 @pytest.mark.parametrize("kw", [dict(lens=sl.Brown(K)), dict(refine=False), dict(small_tags="off"), dict(_top=False), dict(_k=1.0)])
@@ -185,7 +233,7 @@ def _word_off(n_bits, seed):
     return m
 
 
-@pytest.mark.parametrize("seed", [SEED80, 21, 30])
+@pytest.mark.parametrize("seed", [SEED80, 21, 30, 2013])       # 2013: read as another tag without `_exact`
 def test_a_word_3_bits_off_is_not_read(seed):
     _, img, _ = scene(seed, mods=_word_off(3, seed))
     assert st.detect(img, tilted="steep") == []
@@ -201,6 +249,28 @@ def test_exact_leaves_out_the_decodings_for_blur(monkeypatch):
     n = len(calls)
     assert st.detect(img, _exact=True) == []
     assert len(calls) == n
+
+
+def test_exact_leaves_out_the_decoding_for_straight_blur(monkeypatch):
+    calls = []
+    real = st._blurdec
+    monkeypatch.setattr(st, "_blurdec", lambda *a: (calls.append(1), real(*a))[1])
+    _, img, _ = scene(2013, mods=_word_off(3, 2013))
+    crops = []
+    real_detect = st.detect
+
+    def look_detect(crop, **k):
+        crops.append(k.get("_exact"))
+        n = len(calls)
+        ds = real_detect(crop, **k)
+        assert len(calls) == n
+        return ds
+
+    _stretch.look(img, look_detect, 1.0, [], st.STEEP_MAX, st.STEEP_LEVELS, st.STEEP_MIN_SCORE2, st.STEEP_MIN_ASPECT)
+    assert crops and all(crops)
+    _stretch.look(img, lambda c, **k: real_detect(c, **{**k, "_exact": False}), 1.0, [], st.STEEP_MAX, st.STEEP_LEVELS,
+                  st.STEEP_MIN_SCORE2, st.STEEP_MIN_ASPECT)
+    assert calls                # the same crops do reach that decoding without it
 
 
 def test_the_ratio_is_the_same_for_every_direction_of_the_tilt():

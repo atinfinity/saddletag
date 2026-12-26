@@ -1640,12 +1640,13 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
             and _dim_gate(small_img)):
         # dim tag against a strong backlight (#216): the last look, after every other one; `late` does not count (#214)
         out += _dim_pass(gray, small_img, work_size, fx, fy, bool(occluded), refine, tilted)
-    if steep and _top is True and _k is None and _quads is None and refine and small_tags != "off" and lens is None:
-        # tilted="steep" (#231): the last look; every read of the looks above stays as it is
-        from . import _stretch
-        out += _stretch.look(gray, detect, kc, [_plane_corners(d) for d in out], STEEP_MAX, STEEP_LEVELS,
-                             STEEP_MIN_SCORE2, STEEP_MIN_ASPECT)
     out = _join_late(_dedupe(out), late)
+    if steep and _top is True and _k is None and _quads is None and refine and small_tags != "off" and lens is None:
+        # tilted="steep" (#231): the last look, after the second readings `late` are in; every read above stays as it is
+        from . import _stretch
+        quads = [_plane_corners(d) for d in out]
+        new = _stretch.look(gray, detect, kc, quads, STEEP_MAX, STEEP_LEVELS, STEEP_MIN_SCORE2, STEEP_MIN_ASPECT)
+        out += [d for d in _dedupe(new) if not _stretch.on_tag(d.corners.mean(0), quads, 4)]
     if _top and refine and curved and lens is None:
         _curved_corners(gray, out)     # (_top=False in a crop around one blob, None in a Tracker crop) a call inside another one (crop, look) leaves it to the call that made it
     return out
