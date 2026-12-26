@@ -978,10 +978,11 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     occluded: the frame of a tag that a finger or object cuts into is rebuilt from its long straight edges (needs
     refine=True). Such a tag is accepted only if every readable bit matches, at most one bit is unreadable, and the
     frame and score checks pass. Default None (automatic): only a frame in which nothing at all was found gets this
-    look, for at most OCCL_AUTO_MAX outlines of dark blobs that have no four corners and look like a frame (_occl_cands);
-    it comes before the looks of strong_blur, backlight and small quadrilaterals, and a tag found stops the rest. As with
+    look, for at most OCCL_AUTO_MAX outlines of dark blobs that have no four corners and look like a frame (_occl_cands).
+    It is the last of the automatic looks, after those of strong_blur, backlight, small quadrilaterals and the fine texture
+    and after the look through `lens` (what it reads is then looked at through `lens` too). As with
     `tilted`, nothing is automatic with tilted=True or False, with small_tags="off" or refine=False, nor in nested
-    calls; the look through `lens` makes it after the look of `lens`. A tag in a backlit frame is not looked for this way.
+    calls. A tag in a backlit frame is not looked for this way.
     Every detection of None is also a detection of True (same ID, same corners). The corners of a tag rebuilt from three
     sides are less exact than the others. True: the same look in every frame (about +1.9 ms per frame; 720p: 4.3 ms with or
     without a tag, vs 2.4 / 2.3 ms without it). False: never; the results are those before #215.
@@ -1295,12 +1296,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         out += _second_pass(gray, tex, out, fx, fy, f, TILT_AUTO_MAX, kc,
                              grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2)
 
-    def auto_looks(out, blur, glare, hid):
-        if hid and hidden and not out:
-            c = _occl_cands(hidden, binary)
-            if c:
-                out = detect(gray, work_size=work_size, small_tags="off", tilted=False, occluded=True, _k=kc,
-                             _quads=(c, small_img, fx, fy, binary))
+    def auto_looks(out, blur, glare):
         if blur and refine and not out:
             out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy)
         if glare and (backlight or not out) and _has_glare(small_img):
@@ -1310,7 +1306,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
 
     if _quads is None and _k is None:
         now = auto and lens is None       # with a lens the automatic looks wait: a tag may be read through it
-        out = auto_looks(out, strong_blur or now and strong_blur is None, backlight or now and backlight is None, now and occluded is None)
+        out = auto_looks(out, strong_blur or now and strong_blur is None, backlight or now and backlight is None)
     if far_tags and second and _k is None and tilted is None and _quads is None:
         far_small = _far_small(contours, binary, small_img, min_std)
         if far_small:
@@ -1320,7 +1316,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=occluded is True, strong_blur=bool(strong_blur))
         out = relook(gray, _dedupe(out), lens, **kw)
         if auto and not out:
-            out = auto_looks(out, strong_blur is None, backlight is None, occluded is None)
+            out = auto_looks(out, strong_blur is None, backlight is None)
             if out:
                 out = relook(gray, _dedupe(out), lens, **kw)
     if outlines is not None:
@@ -1328,6 +1324,13 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         found = outlines(need)       # waits also when they are not needed: no thread goes on after the return
         if need:
             out += _fine_look(gray, out, found)       # after the look through `lens`: its reads are not re-looked, only added
+    if hidden and not out:                  # occluded=None: the last look, when every other one found nothing (#215)
+        c = _occl_cands(hidden, binary)
+        if c:
+            out = detect(gray, work_size=work_size, small_tags="off", tilted=False, occluded=True, _k=kc,
+                         _quads=(c, small_img, fx, fy, binary))
+            if out and lens is not None:
+                out = relook(gray, _dedupe(out), lens, **kw)
     return _dedupe(out)
 
 

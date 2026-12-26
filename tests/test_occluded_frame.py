@@ -341,3 +341,16 @@ def test_occl_cands_returns_at_most_the_limit_largest_first():
     assert len(got) == st.OCCL_AUTO_MAX
     area = [np.prod(cv2.boundingRect(c)[2:]) for c in got]
     assert area == sorted(area, reverse=True) and cv2.boundingRect(got[0])[2] == sizes[-1]
+
+
+def test_the_rescue_is_the_last_automatic_look(monkeypatch):
+    """A frame in which the other looks read something is not rescued: the rescue comes after them (#215)."""
+    order = []
+    real_blur, real_pick = st._strong_motion, st._rescue_pick
+    monkeypatch.setattr(st, "_strong_motion", lambda *a, **k: order.append("blur") or real_blur(*a, **k))
+    monkeypatch.setattr(st, "_rescue_pick", lambda *a, **k: order.append("rescue") or real_pick(*a, **k))
+    assert [d.id for d in st.detect(_image(1, 4, DARK))] == [4]
+    assert order and order[0] == "blur" and "rescue" in order
+    order.clear()
+    st.detect(_image(1, 4, DARK), strong_blur=False, backlight=False)
+    assert "blur" not in order and "rescue" in order
