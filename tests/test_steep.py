@@ -184,7 +184,7 @@ def test_tiny_images_do_not_raise(shape):
     img = np.random.default_rng(0).integers(0, 256, shape).astype(np.uint8)
     assert st.detect(img, tilted="steep") == []
     if min(shape) < 24:         # no blob is that small: the look does not even start
-        assert _stretch.look(img, None, 1.0, [], 4, (0.65,), 0.92, 2.0) == []
+        assert _stretch.look(img, None, 1.0, [], 4, (0.65,), 0.84, 0.92, 2.0) == []
 
 
 def test_few_nested_reads_without_a_tag(monkeypatch):
@@ -266,10 +266,11 @@ def test_exact_leaves_out_the_decoding_for_straight_blur(monkeypatch):
         assert len(calls) == n
         return ds
 
-    _stretch.look(img, look_detect, 1.0, [], st.STEEP_MAX, st.STEEP_LEVELS, st.STEEP_MIN_SCORE2, st.STEEP_MIN_ASPECT)
+    _stretch.look(img, look_detect, 1.0, [], st.STEEP_MAX, st.STEEP_LEVELS, st.STEEP_MIN_SCORE0,
+                  st.STEEP_MIN_SCORE2, st.STEEP_MIN_ASPECT)
     assert crops and all(crops)
     _stretch.look(img, lambda c, **k: real_detect(c, **{**k, "_exact": False}), 1.0, [], st.STEEP_MAX, st.STEEP_LEVELS,
-                  st.STEEP_MIN_SCORE2, st.STEEP_MIN_ASPECT)
+                  st.STEEP_MIN_SCORE0, st.STEEP_MIN_SCORE2, st.STEEP_MIN_ASPECT)
     assert calls                # the same crops do reach that decoding without it
 
 
@@ -283,3 +284,21 @@ def test_the_ratio_is_the_same_for_every_direction_of_the_tilt():
         for tilt in (60, 80):
             thin = (sq - 5) @ np.diag([1.0, np.cos(np.radians(tilt))]) @ rot.T
             assert _stretch._aspect(thin) == pytest.approx(1 / np.cos(np.radians(tilt)))
+
+
+# a grid that is no tag: 12 of its 16 blocks agree with the word of one ID and 4 cannot be read (score about 0.81)
+FAKE = ["11101100", "10001101", "00111111", "10000111", "10001110", "10110101", "11000100", "10101110"]
+
+
+@pytest.mark.parametrize("seed", [6, 10])
+def test_a_random_grid_that_hits_a_word_is_not_added(monkeypatch, seed):
+    """The weak part of an exact read: the pattern of the ID correlates less with a grid that only happens to fit."""
+    mods = np.pad(np.array([[int(c) for c in r] for r in FAKE], np.uint8), 1)
+    R, t = rd.pose_from(1.154, 60.72, 233.01, 151.05)
+    cv2.setRNGSeed(seed)
+    img = rd.render(mods, 0.038, K, R, t, _bg(), np.random.default_rng(seed), noise=2)[0]
+    assert st.detect(img, tilted=True) == []
+    assert st.detect(img, tilted="steep") == []
+    monkeypatch.setattr(st, "STEEP_MIN_SCORE0", 0.0)
+    ds = st.detect(img, tilted="steep")
+    assert [d.hamming for d in ds] == [0] and ds[0].score < 0.84       # the floor is what keeps it out

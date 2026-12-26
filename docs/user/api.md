@@ -370,6 +370,7 @@ st.set_gamma(None)                                # 元に戻す
 | `st.TILT_MAX` | `4` | `tilted=True` で見直す塊の数の上限 |
 | `st.STEEP_MAX` | `4` | `tilted="steep"` で引き伸ばして読む塊の数の上限 |
 | `st.STEEP_LEVELS` | `(0.65,)` | `tilted="steep"` の切り抜きで、しきい値を試す位置（暗い側と明るい側の間の割合） |
+| `st.STEEP_MIN_SCORE0` | `0.84` | `tilted="steep"` で足す、訂正ビットのない読みの相関の下限 |
 | `st.STEEP_MIN_SCORE2` | `0.92` | `tilted="steep"` で足す、訂正ビットのある読みの相関の下限 |
 | `st.STEEP_MIN_ASPECT` | `2.0` | `tilted="steep"` で足す読みの四隅の主軸の比の下限（約 60°） |
 | `st.TILT_ASPECT` | `1.8` | 細長いとみなす長辺と短辺の比 |

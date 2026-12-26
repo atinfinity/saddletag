@@ -1283,8 +1283,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     read as a normal tag (without the decodings for blurred and defocused frames, which read wrong words under the
     crop's one-way blur) and, when that finds nothing, at STEEP_LEVELS of a threshold between its dark and its bright
     grey level. What it reads must be thin in the image (the long axis of the quadrilateral at least STEEP_MIN_ASPECT
-    times the short axis: a small tag seen from the front is not added, far_tags=False is not broken) and, with
-    corrected bits, correlate at least STEEP_MIN_SCORE2. It only adds: what True reads stays as it is. Not made with
+    times the short axis: a small tag seen from the front is not added, far_tags=False is not broken) and
+    correlate at least STEEP_MIN_SCORE0 with the pattern (STEEP_MIN_SCORE2 with corrected bits). It only adds: what True reads stays as it is. Not made with
     refine=False, small_tags="off", `lens` or in nested calls (and `Tracker` does not take it). Cost: a frame
     takes longer by a median of 5.4 ms (95%: 9.1 ms) at a 1280 px long side and 8.4 ms (12.6 ms) at 1920 px, with or
     without a tag. Any other string raises
@@ -1645,7 +1645,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         # tilted="steep" (#231): the last look, after the second readings `late` are in; every read above stays as it is
         from . import _stretch
         quads = [_plane_corners(d) for d in out]
-        new = _stretch.look(gray, detect, kc, quads, STEEP_MAX, STEEP_LEVELS, STEEP_MIN_SCORE2, STEEP_MIN_ASPECT)
+        new = _stretch.look(gray, detect, kc, quads, STEEP_MAX, STEEP_LEVELS, STEEP_MIN_SCORE0,
+                            STEEP_MIN_SCORE2, STEEP_MIN_ASPECT)
         out += [d for d in _dedupe(new) if not _stretch.on_tag(d.corners.mean(0), quads, 4)]
     if _top and refine and curved and lens is None:
         _curved_corners(gray, out)     # (_top=False in a crop around one blob, None in a Tracker crop) a call inside another one (crop, look) leaves it to the call that made it
@@ -1754,6 +1755,7 @@ PART_BAD = (10, 11)    # frame check failed: still accepted with at most this ma
 PART_MIN_SCORE = 0.90  # ... an exact word and at least this pattern/image correlation
 STEEP_MAX = 4          # tilted="steep": at most this many thin blobs of fine texture get a stretched look per frame (#231)
 STEEP_LEVELS = (0.65,)  # ... and, when the crop reads nothing, this many thresholds (fractions between its dark and bright level)
+STEEP_MIN_SCORE0 = 0.84  # ... an exact read needs at least this pattern/image correlation (a random grid that hits a word reads below it)
 STEEP_MIN_SCORE2 = 0.92  # ... a read with corrected bits needs at least this pattern/image correlation
 STEEP_MIN_ASPECT = 2.0   # ... and a read must be thin in the image: long / short axis of its quadrilateral at least this (a tilt of about 60 degrees)
 TILT_MAX = 4           # tilted=True: at most this many thin blobs get a second look per frame

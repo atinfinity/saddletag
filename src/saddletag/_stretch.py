@@ -59,12 +59,16 @@ def _aspect(q):
     return float(s[0] / max(s[1], 1e-9))
 
 
-def look(gray, detect, kc, found, most, levels, min2, min_aspect):
+def look(gray, detect, kc, found, most, levels, min0, min2, min_aspect):
     """The tags read in stretched crops of the thin blobs of `gray`, in the coordinates of `gray`. `detect` is the
     detector (called on the crops), `kc` its contrast scale, `found` the quadrilaterals already read; `most`, `levels`,
-    `min2` and `min_aspect` are STEEP_MAX, STEEP_LEVELS, STEEP_MIN_SCORE2 and STEEP_MIN_ASPECT."""
+    `min0`, `min2` and `min_aspect` are STEEP_MAX, STEEP_LEVELS, STEEP_MIN_SCORE0, STEEP_MIN_SCORE2 and
+    STEEP_MIN_ASPECT."""
     if min(gray.shape) < MIN_SIDE:
         return []
+    def sure(d):
+        return d.score is None or d.score >= (min2 if d.hamming >= 1 else min0)
+
     out = []
     n = int(SIDE * MARGIN)
     c0 = (n - 1) / 2
@@ -76,7 +80,7 @@ def look(gray, detect, kc, found, most, levels, min2, min_aspect):
             A[0] *= -1
         A[:2, 2] = c0 - A[:2, :2] @ c
         crop = cv2.warpAffine(gray, A[:2], (n, n), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
-        ds = [d for d in detect(crop, _k=kc, **kw) if d.hamming < 1 or d.score is None or d.score >= min2]
+        ds = [d for d in detect(crop, _k=kc, **kw) if sure(d)]
         if not ds:
             a = (n - SIDE) // 2
             lo, hi = np.percentile(crop[a:n - a, a:n - a], (4, 97))
@@ -86,8 +90,7 @@ def look(gray, detect, kc, found, most, levels, min2, min_aspect):
                      if 2 * SIDE < len(x) < 6 * SIDE and cv2.pointPolygonTest(x, (c0, c0), False) > 0
                      and len(cv2.approxPolyDP(x, 0.03 * len(x), True)) == 4]
                 if q:
-                    ds = [d for d in detect(crop, _quads=(q, crop, 1.0, 1.0, b), **kw)
-                          if d.hamming < 1 or d.score is None or d.score >= min2]
+                    ds = [d for d in detect(crop, _quads=(q, crop, 1.0, 1.0, b), **kw) if sure(d)]
                 if ds:
                     break
         Ai = np.linalg.inv(A)
