@@ -34,6 +34,7 @@
 | `src/saddletag/render.py` | 合成画像レンダラ（`from saddletag import render`） |
 | `src/saddletag/gen.py` | マーカーのファイル（SVG、PNG、印刷用シートの PDF）の生成 |
 | `src/saddletag/__main__.py` | コマンドライン（`saddletag` / `python -m saddletag`） |
+| `docs/user/api.md` | 公開 API のリファレンス。`tests/test_api_reference.py` が、名前、引数の順番と既定値、例の実行をコードと突き合わせる |
 | `scripts/make_readme_figure.py` | README の検出結果図を生成 |
 | `scripts/make_hard_cases_figure.py` | 難しい条件での検出例の図を生成（`docs/saddletag_hard_cases.png`） |
 | `scripts/make_fisheye_figure.py` | 魚眼カメラでの検出例の図を生成（`docs/saddletag_fisheye.png`） |
