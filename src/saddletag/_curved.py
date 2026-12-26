@@ -323,9 +323,11 @@ _LG = float(np.sqrt(2) * np.linalg.norm(_LP[2]))         # scatter of the quadra
 
 
 def _blurred(H, blur):
-    """The tag is too blurred for `_wave`."""
-    c = _hom(H, _C)
-    return blur > WAVE_BLUR * np.linalg.norm(np.roll(c, -1, 0) - c, axis=1).min() / M
+    """The tag is too blurred for `_wave`: against its width across (area / longest side), not its shortest side, since a tag
+    seen as a thin rhombus has long sides and sharp corners, which blur rounds."""
+    x, y = c = _hom(H, _C).T
+    area = .5 * abs(x @ np.roll(y, -1) - y @ np.roll(x, -1))
+    return blur * np.linalg.norm(np.roll(c, -1, 1) - c, axis=0).max() > WAVE_BLUR * area / M
 
 
 def _wave(H, o, ok, bend, ev, blur):

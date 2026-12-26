@@ -39,7 +39,7 @@ import saddletag as st  # noqa: E402
 
 cv2.setNumThreads(1)
 TUNE_SEEDS = (777, 778, 246801)          # 調整用
-FINAL_SEEDS = (826451, 139867)           # 最終確認用（--final のときだけ）
+FINAL_SEEDS = (518903, 736241)           # 最終確認用（--final のときだけ）
 N_FINAL, N_FLAT_FINAL = 40, 100          # 最終確認の最低の枚数
 N_DEFAULT, N_FLAT_DEFAULT = 40, 40       # 1 条件の組あたりの枚数（最終確認は平らな組 100）
 HIT_R = 0.3                              # 検出の中心が正解の中心から一辺のこの倍以内

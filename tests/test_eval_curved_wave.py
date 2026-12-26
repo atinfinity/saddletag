@@ -192,8 +192,8 @@ def test_an_empty_time_file_is_refused(monkeypatch, good, tmp_path):
 
 def test_the_seeds_are_kept_apart(monkeypatch, good, tmp_path):
     """The tuning seeds and the final ones are not mixed, and a final seed needs --final."""
-    assert _run(monkeypatch, good, seeds=(826451,), time=_time(tmp_path)) not in (0, 2)     # refused with a message
-    assert _run(monkeypatch, good, seeds=(777, 826451), time=_time(tmp_path), extra=("--final",)) not in (0, 2)
+    assert _run(monkeypatch, good, seeds=(ev.FINAL_SEEDS[0],), time=_time(tmp_path)) not in (0, 2)     # refused with a message
+    assert _run(monkeypatch, good, seeds=(777, ev.FINAL_SEEDS[0]), time=_time(tmp_path), extra=("--final",)) not in (0, 2)
     assert _run(monkeypatch, good, seeds=(777, 777), time=_time(tmp_path)) not in (0, 2)
 
 
@@ -206,7 +206,7 @@ def test_the_final_check_needs_the_agreed_number_of_images():
 
 
 def test_gen_refuses_other_seeds(monkeypatch, tmp_path):
-    monkeypatch.setattr(sys, "argv", ["x", "gen", "--label", "new", "--seeds", "826451", "--out", str(tmp_path)])
+    monkeypatch.setattr(sys, "argv", ["x", "gen", "--label", "new", "--seeds", str(ev.FINAL_SEEDS[0]), "--out", str(tmp_path)])
     with pytest.raises(SystemExit) as e:
         ev.main()
     assert e.value.code not in (0, None) and not list(tmp_path.iterdir())
