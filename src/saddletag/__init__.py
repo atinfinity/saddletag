@@ -2339,7 +2339,11 @@ class _Model:
         v = self._model(sigma, L, theta)
         w = cv2.multiply(v, self.maskf).ravel()     # the std inside the mask from dot products (cheaper than meanStdDev)
         mean = float(w.sum()) / self.n
-        sd = math.sqrt(max(float(w @ w) / self.n - mean * mean, 0.0))
+        var = float(w @ w) / self.n - mean * mean
+        if var > 1e-3 * mean * mean:
+            sd = math.sqrt(var)
+        else:                                       # nearly flat: the difference above has lost its digits in float32
+            sd = float(cv2.meanStdDev(v, mask=self.mask)[1][0, 0])
         if sd < MODEL_MIN_STD:                     # a flat model correlates with anything (division by ~0)
             return 0.0
         return float(v.ravel() @ self.r0) / (self.rn * sd * math.sqrt(self.n) + 1e-6)

@@ -1,4 +1,4 @@
-"""#230: 直線ブレの処理を速くする書き換え。ブレの表と一致度は元の式と一致し、曲がり測定の早い諦めは、採用されるはずの補正を落とさない。"""
+"""#230: 直線ブレの処理を速くする書き換え。ブレの表と一致度は元の式と一致し、曲がり測定の早い諦めは、最初の合わせの残差の下限で決める。"""
 import sys
 from pathlib import Path
 
@@ -40,7 +40,7 @@ def test_line_kernel_taps_match_the_vectorised_sum(length, theta, presmooth):
     st._line_kernel.cache_clear()
     got = {(a, b): c for a, b, c in st._line_kernel(length, theta, presmooth)[2]}
     ref = _reference_taps(length, theta, presmooth)
-    assert got.keys() == ref.keys()
+    assert list(got) == list(ref)                    # the order too: the float32 sum over the taps depends on it
     assert all(abs(got[k] - ref[k]) < 1e-12 for k in ref)
 
 
@@ -53,6 +53,17 @@ def test_score_matches_the_masked_std_formula(clipped):
         ref = float((v.ravel() @ m.r0) / (m.rn * float(sd[0, 0]) * np.sqrt(m.n) + 1e-6))
         assert m.score(s, L, theta) == pytest.approx(ref, rel=1e-4)
     assert m.n == int(m.mask.astype(bool).sum())
+
+
+@pytest.mark.parametrize("amp", [0.3, 0.6, 1.0, 3.0])
+def test_score_of_a_nearly_flat_model_matches_the_masked_std_formula(monkeypatch, amp):
+    m, _ = _model(False)
+    v = (240 + amp * np.random.default_rng(3).standard_normal(m.sharpf.shape)).astype(np.float32)
+    monkeypatch.setattr(m, "_model", lambda *a: v)
+    sd = float(cv2.meanStdDev(v, mask=m.mask)[1][0, 0])
+    ref = 0.0 if sd < st.MODEL_MIN_STD else float((v.ravel() @ m.r0) / (m.rn * sd * np.sqrt(m.n) + 1e-6))
+    assert (ref == 0.0) == (amp < 0.5)
+    assert m.score(1.0) == pytest.approx(ref, rel=1e-4, abs=1e-9)
 
 
 @pytest.fixture(scope="module")
@@ -87,7 +98,7 @@ def test_bent_sheet_under_a_line_blur_keeps_its_corners(monkeypatch, sheet, thet
 
 def test_early_give_up_is_a_lower_bound_of_the_edge_fit():
     """What no quartic displacement explains of the offsets is a lower bound of the residual of the cubic and the quartic fit
-    (also with some places not seen), so giving up on it never drops a measurement that would be accepted."""
+    (also with some places not seen)."""
     rng = np.random.default_rng(5)
     for i in range(60):
         s = 10 ** rng.uniform(-3, 0)

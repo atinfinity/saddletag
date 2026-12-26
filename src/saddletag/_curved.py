@@ -330,8 +330,9 @@ def corners(gray, H, mod, pts):
     ev = float(np.sqrt(np.mean(o ** 2)))
     if ev < MIN_EDGE:
         return None
-    # What no quartic displacement can explain of the first edge measurement is a lower bound of the residual of the fits
-    # below (as `ev < 4 * er` at the end): a blurred tag, whose edge scatters, is given up here, before they are done
+    # What no quartic displacement can explain of the first edge measurement is a lower bound of the residual of the first
+    # fits below. The test at the end (`ev < 4 * er`) is on an edge measured again, so GIVE_UP leaves room for the change:
+    # a blurred tag, whose edge scatters, is given up here, before the fits are done
     e = o[ok]
     Nq = _NQ4 if ok.all() else np.linalg.qr(_NQ4[ok])[0]
     if ((e - Nq @ (Nq.T @ e)) ** 2).mean() > max(GIVE_UP * ev, EDGE_RMS) ** 2:
