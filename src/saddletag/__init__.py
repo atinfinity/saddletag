@@ -675,6 +675,15 @@ _RESCUE_U_SIDE = (0.35, 2.5)   # side run length / base run length
 _RESCUE_U_ANG = (40.0, 140.0)  # turn at both visible corners
 _RESCUE_U_DMIN = 6.0      # shortest run (work px) that gives the direction of the 4th line
 _RESCUE_GATE_CROSS = 16   # fewest black/white changes along the 4 lines through the outline's box (#148; 0.8 x the lowest of 440 rescued outlines)
+# occluded=None (_occl_cands): which outlines without four corners are tried. All fixed from the 69 hits of the tuning
+# set (seed 777) and 7870 outlines of 192 indoor photos, before the check set was looked at; not tuned afterwards.
+OCCL_AUTO_SIDE = 24      # shortest side of the outline's box (work px)
+OCCL_AUTO_ASP = 1.8      # longest / shortest side of the box
+OCCL_AUTO_HULL = 0.45    # convex hull area / box area
+OCCL_AUTO_SOLID = 0.25   # outline area / convex hull area
+OCCL_AUTO_BOX = 0.2      # outline area / box area (cheaper than the hull, same idea as the two above)
+OCCL_AUTO_CROSS = (21, 130)   # black/white changes along the 4 lines through the box
+OCCL_AUTO_MAX = 8        # outlines tried per frame, largest box first (+2.3 ms at the 95th percentile of photos)
 _RESCUE_U_MAX = 4         # base runs tried per outline (longest first); at most 3 candidates each
 
 
@@ -885,6 +894,20 @@ def _rescue_gate(binary, cnt):
     return _crossings(binary, *cv2.boundingRect(cnt)) >= _RESCUE_GATE_CROSS
 
 
+def _occl_cands(cnts, binary):
+    """occluded=None: the outlines (of those with no four corners) that may be the frame of a tag with a part hidden."""
+    keep = []
+    for cnt in cnts:
+        w, h = cv2.boundingRect(cnt)[2:]
+        if min(w, h) < OCCL_AUTO_SIDE or max(w, h) > OCCL_AUTO_ASP * min(w, h): continue
+        area = -cv2.contourArea(cnt, True)            # > 0: the outer outline of a dark blob
+        if area < OCCL_AUTO_BOX * w * h: continue               # (solid * hull fill of the box: cheaper than the hull)
+        hull = cv2.contourArea(cv2.convexHull(cnt))
+        if hull < OCCL_AUTO_HULL * w * h or area < OCCL_AUTO_SOLID * hull: continue
+        if OCCL_AUTO_CROSS[0] <= _crossings(binary, *cv2.boundingRect(cnt)) <= OCCL_AUTO_CROSS[1]: keep.append((w * h, len(keep), cnt))
+    return [c for _, _, c in sorted(keep, reverse=True)[:OCCL_AUTO_MAX]]
+
+
 def _rescue_modules(q, gray, fx, fy):
     """Sample the 8x8 module grid (and its quiet-zone ring) under the quad q (work px)."""
     quad = q[::-1].copy() if cv2.contourArea(q.reshape(4, 1, 2), True) < 0 else q.copy()   # clockwise
@@ -940,7 +963,7 @@ def auto_work_size(h, w):
     return max(float(WORK_MIN), L / math.ceil(L / WORK_MAX))
 
 
-def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None, strong_blur=None, backlight=None, _quads=None, far_tags=None, _fine=True):
+def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=None, lens=None, tilted=None, strong_blur=None, backlight=None, _quads=None, far_tags=None, _fine=True):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
 
     small_tags controls the second look at small quad-like blobs that did not decode in the
@@ -952,10 +975,20 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
                    four lines through the box (holes: SMALL_CROSS_HOLE; plain letters are skipped)
       "thorough" - every such region; for scenes with many small tags, slower in clutter
 
-    occluded=True also tries to rebuild the frame of a tag that a finger or object cuts into
-    (the outline is rebuilt from its long straight edges; needs refine=True). It accepts such a
-    tag only if every readable bit matches, at most one bit is unreadable, and the frame and score
-    checks pass. Costs about +1.9 ms per frame (720p: 4.3 ms with or without a tag, vs 2.4 / 2.3 ms by default); off by default.
+    occluded: the frame of a tag that a finger or object cuts into is rebuilt from its long straight edges (needs
+    refine=True). Such a tag is accepted only if every readable bit matches, at most one bit is unreadable, and the
+    frame and score checks pass. Default None (automatic): only a frame in which nothing at all was found gets this
+    look, for at most OCCL_AUTO_MAX outlines of dark blobs that have no four corners and look like a frame (_occl_cands).
+    It is the last of the automatic looks, after those of strong_blur, backlight, small quadrilaterals and the fine texture
+    and after the look through `lens` (what it reads is then looked at through `lens` too). As with
+    `tilted`, nothing is automatic with tilted=True or False, with small_tags="off" or refine=False, nor in nested
+    calls. A tag in a backlit frame is not looked for this way.
+    What this look finds with None, True finds too (same ID, same corners; checked on synthetic images, fakes and photos;
+    with `lens` the corners can differ by some hundredths of a pixel). The corners of
+    a tag rebuilt from three sides are less exact than the others. A frame in which nothing is found takes about 1 ms longer
+    with None (720p: 4.4 to 5.4-5.7 ms); a frame with a tag read is not slower. True: the same look in every frame, for
+    every outline (about +1.9 ms per frame at 720p: 4.2 ms with a tag and 6.1 ms without one, vs 2.2 and 4.3 ms at
+    False). False: never; the results and the speed are those before #215.
 
     With refine=True, a candidate that fails the frame check and has no exact dictionary word is also
     tried against templates of the 128 words under straight blur (strong motion blur, about 2 modules
@@ -970,8 +1003,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     other until one finds a tag: strong blur (with refine=True), backlight, and the small quadrilaterals of the full-resolution image (the last look of
     far_tags=True below; the other two looks of far_tags are not made). A frame with a detection is unchanged. As with `tilted`,
     nothing is automatic with tilted=True or False or with small_tags="off", nor in nested calls. True: the look as described
-    below, in every frame it applies to. False: never; with all three False the results and the speed are those of the plain
-    call before #212. Cost: a frame without any tag takes about twice as long (see docs/user/limitations.md).
+    below, in every frame it applies to. False: never; with all three and `occluded` False the results and the speed are
+    those of the plain call before #212. Cost: a frame without any tag takes about twice as long (see docs/user/limitations.md).
 
     strong_blur=True (needs refine=True): a frame in which nothing at all was found gets one more look for strong
     straight blur (about 2 modules long or more): the dark side of the binary image is thickened once (3x3), which closes the
@@ -1103,6 +1136,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     small = []                                   # (compactness, bounding box) of undecoded small blobs
     tilt = []                                    # (hull area, bounding box) of thin blobs (tilted=True)
     second = small_tags != "off" and f > 0.5
+    hidden = [] if auto and occluded is None and refine else None      # outlines with no four corners (occluded=None)
     strict = small_tags == "auto"                # "auto": a busy pattern is required (holes need more changes)
     lo, hi = 4 * M, 4 * M * SMALL_BELOW
     for cnt in contours:
@@ -1132,6 +1166,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
             resc = (_rescue_pick(cnt, gray, fx, fy, min_contrast)
                     if (occluded and refine and n >= _RESCUE_MIN_N and _rescue_gate(binary, cnt)) else None)
             if resc is None:
+                if hidden is not None and n >= _RESCUE_MIN_N:
+                    hidden.append(cnt)
                 if tilted and n >= 4 * M and not is_small:
                     _tilt_candidate(cnt, small_img, min_std, tilt)
                 continue
@@ -1263,7 +1299,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         out += _second_pass(gray, tex, out, fx, fy, f, TILT_AUTO_MAX, kc,
                              grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2)
 
-    def blur_and_glare(out, blur, glare):
+    def auto_looks(out, blur, glare):
         if blur and refine and not out:
             out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy)
         if glare and (backlight or not out) and _has_glare(small_img):
@@ -1273,17 +1309,17 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
 
     if _quads is None and _k is None:
         now = auto and lens is None       # with a lens the automatic looks wait: a tag may be read through it
-        out = blur_and_glare(out, strong_blur or now and strong_blur is None, backlight or now and backlight is None)
+        out = auto_looks(out, strong_blur or now and strong_blur is None, backlight or now and backlight is None)
     if far_tags and second and _k is None and tilted is None and _quads is None:
         far_small = _far_small(contours, binary, small_img, min_std)
         if far_small:
             out += _second_pass(gray, far_small, out, fx, fy, f, FAR_SMALL_MAX, kc, up=2.0, min2=SMALL_MIN_SCORE2)
     if lens is not None:
         from .lens import relook
-        kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=occluded, strong_blur=bool(strong_blur))
+        kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=bool(occluded), strong_blur=bool(strong_blur))
         out = relook(gray, _dedupe(out), lens, **kw)
         if auto and not out:
-            out = blur_and_glare(out, strong_blur is None, backlight is None)
+            out = auto_looks(out, strong_blur is None, backlight is None)
             if out:
                 out = relook(gray, _dedupe(out), lens, **kw)
     if outlines is not None:
@@ -1291,6 +1327,13 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         found = outlines(need)       # waits also when they are not needed: no thread goes on after the return
         if need:
             out += _fine_look(gray, out, found)       # after the look through `lens`: its reads are not re-looked, only added
+    if hidden and not out:                  # occluded=None: the last look, when every other one found nothing (#215)
+        c = _occl_cands(hidden, binary)
+        if c:
+            out = detect(gray, work_size=work_size, small_tags="off", tilted=False, occluded=True, _k=kc,
+                         _quads=(c, small_img, fx, fy, binary))
+            if out and lens is not None:
+                out = relook(gray, _dedupe(out), lens, **kw)
     return _dedupe(out)
 
 
@@ -2385,7 +2428,9 @@ class Tracker:
     `detect(..., occluded=True)` before falling back to a full-frame detection. This is the default
     (`occluded=None`, same as `True`); `occluded=False` turns it off
     (if the rescue succeeds, a finger over the frame no longer costs the track; if it fails, the tag is
-    lost as before and a full-frame detection follows; full-frame detections never use `occluded`).
+    lost as before and a full-frame detection follows). The full-frame detections use the automatic look of
+    `detect(..., occluded=None)` (a tag that is hidden from the start is found in a frame in which nothing else is;
+    while nothing is tracked, in every 4th frame, as for `far_tags`); with `occluded=False` they do not.
     When a full-frame detection runs anyway (periodic, or for another lost tag) and misses a tracked tag,
     that tag's crop is looked at in the same way and what it gives is kept.
 
@@ -2411,7 +2456,7 @@ class Tracker:
         self.far_tags = far_tags is None or bool(far_tags)     # small far tags next to a read tag (#195); False: never
         self.predicted = predicted is None or bool(predicted)  # last look at the predicted outline (#176); False: never
         self._step = {}                       # id -> how far each corner moved in the last frame
-        self.occluded = occluded is None or bool(occluded)     # second look in the crop (#171); False: never
+        self.occluded = occluded is None or bool(occluded)     # second look in the crop (#171), automatic look in full frames (#215); False: neither
         self.backlight = backlight
         self.strong_blur = strong_blur
         self.K, self.dist, self.size = K, dist, size
@@ -2468,7 +2513,8 @@ class Tracker:
             if fine:
                 self._fine_n = self.n
             out = detect(gray, self.work_size, small_tags=self.small_tags, strong_blur=self.strong_blur,
-                         backlight=self.backlight, far_tags=self.far_tags, _fine=fine)
+                         backlight=self.backlight, far_tags=self.far_tags, _fine=fine,
+                         occluded=None if self.occluded else False)
             if self.occluded or self.predicted:     # a tracked tag the full frame misses may still be found in its crop (#171, #176)
                 seen = {d.id for d in out}
                 for i, p in enumerate(self.tracks):
