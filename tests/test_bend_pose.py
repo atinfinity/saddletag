@@ -397,3 +397,21 @@ def test_detect_marks_the_plane_of_a_waving_sheet_and_the_fit_is_not_used(monkey
 
 def Km_of(geo):
     return np.array([[800.0, 0, 640], [0, 800.0, 360], [0, 0, 1]])
+
+
+def test_a_blurred_flat_tag_squeezed_to_a_rhombus_does_not_use_the_surface_pose():
+    sys.path.insert(0, str(_B))
+    try:
+        spec = importlib.util.spec_from_file_location("eval_curved_wave", _B / "eval_curved_wave.py")
+        ew = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ew)
+    finally:
+        sys.path.remove(str(_B))
+    cv2.setRNGSeed(1)
+    for i in (280, 281, 282):
+        img, geo, tid = ew.make_image(246801, ("flat", "blur1", 96, 45), i)
+        for d in st.detect(img):
+            if d.id == tid and np.linalg.norm(np.asarray(d.corners).mean(0) - geo["center"]) < 0.3 * 96:
+                Km = np.array([[800.0, 0, 640], [0, 800.0, 360], [0, 0, 1]])
+                assert not _used(d, Km)
+                assert np.array_equal(d.pose(Km, None, SIZE)[0], d.poses(Km, None, SIZE)[0][0])

@@ -362,12 +362,15 @@ def _wave(H, o, ok, bend, ev, blur):
     return _hom(H, _C + out)
 
 
-def corners(gray, H, mod, pts, blur=0., wave=None):
+class WaveCorners(np.ndarray):
+    """The corners that `corners` gives when they are `_wave`'s (and not a smooth displacement's); `_curved_corners` marks `_plane` with it."""
+
+
+def corners(gray, H, mod, pts, blur=0.):
     """Corners (4 x 2, image px) of a found tag measured on its edge, or None to keep the plane ones. `H`: the tag's
     homography; `mod`, `pts`: the module-space points of the measured saddles and where they were measured; `blur`: the
     tag's blur (image px). Only a sheet that is seen to be bent (the saddles or the edge leave the plane) and fitted
-    well is changed; one that no low-order displacement fits gets `_wave` if it waves. `wave`: a list that gets True when the
-    corners are `_wave`'s (not a smooth displacement's)."""
+    well is changed; one that no low-order displacement fits gets `_wave` if it waves. The corners of `_wave` are a `WaveCorners`."""
     mod, pts = np.asarray(mod, float), np.asarray(pts, float)
     if len(mod) < 12:
         return None
@@ -391,9 +394,7 @@ def corners(gray, H, mod, pts, blur=0., wave=None):
     if c is not None:
         return c
     c = _wave(H, o, ok, bend, ev, blur)
-    if c is not None and wave is not None:
-        wave.append(True)
-    return c
+    return None if c is None else np.asarray(c).view(WaveCorners)
 
 
 def _smooth(gray, H, mod, su, o, ok, ev):

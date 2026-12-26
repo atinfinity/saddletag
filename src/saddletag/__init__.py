@@ -705,11 +705,11 @@ def _curved_corners(gray, dets):
         d._plane = d.corners
         meas = getattr(d, "_meas", None)
         if meas is not None:
-            wave = []
-            c = _curved.corners(gray, d.H, *meas, max(map(abs, d.blur[:2])) if d.blur else 0., wave)
+            c = _curved.corners(gray, d.H, *meas, max(map(abs, d.blur[:2])) if d.blur else 0.)
             if c is not None:
-                if wave:
+                if isinstance(c, _curved.WaveCorners):
                     d._plane = d._plane.view(_WavePlane)
+                    c = np.asarray(c)         # `corners` stay a plain array
                 d.corners = c
 
 
