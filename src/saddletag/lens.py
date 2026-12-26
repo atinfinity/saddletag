@@ -248,6 +248,10 @@ def relook(gray, dets, lens, work_size=None, **kw):
             if meas is not None:
                 m = to_image(lens, v, meas[1])
                 d._meas = (meas[0], m) if np.isfinite(m).all() else None
+            rem = getattr(d, "_remeas", None)
+            if rem is not None:
+                m = to_image(lens, v, rem[1])
+                d._remeas = (rem[0], m) if np.isfinite(m).all() else None
             if any(o.id == d.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o) for o in new):
                 continue
             new.append(d)
