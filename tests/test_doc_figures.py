@@ -16,14 +16,14 @@ def _load():
 
 
 def test_doc_figures(tmp_path):
-    """All 23 figures are drawn (failure, defocus, uneven and backlight figures with 2 images per condition) and stay small."""
+    """All 35 figures are drawn (failure, defocus, uneven, backlight and the limitations figures with 2 images per condition) and stay small."""
     mod = _load()
     stats = mod.main(tmp_path, n=2)
-    assert sorted(stats) == sorted(mod.FIGURES) and len(stats) == 23
+    assert sorted(stats) == sorted(mod.FIGURES) and len(stats) == 35
     for name, (path, shape, _) in stats.items():
         img = cv2.imread(str(path))
         assert img is not None and img.shape == shape, name
-        assert path.stat().st_size < (330_000 if name == "backlight" else 200_000), name      # backlight has 3 rows
+        assert path.stat().st_size < (330_000 if name in ("backlight", "far_tags") else 200_000), name      # backlight has 3 rows, far_tags a 24 px overview and 6 crops
     s = {k: v[2] for k, v in stats.items()}
     assert s["algo_marker_structure"]["saddles"] == 28                   # ID 0
     assert s["decode"]["id"] == s["decode"]["true"] and s["decode"]["erased"] >= 1

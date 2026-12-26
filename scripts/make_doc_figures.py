@@ -7,6 +7,8 @@ Figures of intermediate or final results call the detector itself (saddletag.det
 _blurdec_tables, lens.view / render_view / to_image, the same formulas as Tracker._roi); structure figures are drawn
 with OpenCV from module_matrix / saddle_points. All images are synthetic (saddletag.render and
 benchmarks/synth_distort.py); nothing here has been checked with a real camera.
+The limitations figures (occlusion, line_blur, curved_blur, low_contrast, far_tags, steep_tilt, curved_corners, rolling_shutter,
+pose_small, pose_curved, mirror, fake_grid) draw SaddleTag only, with the generators of the matching benchmarks/ scripts.
 Examples of failures are not picked: every condition uses a fixed base seed and N consecutive sub-seeds, the FIRST
 image is drawn, and the count over all N images is written on the tile.
 Colours follow the other figures: green = tag frame, magenta = saddle points, red / green / blue = x / y / z.
@@ -1510,6 +1512,629 @@ def fig_pose_cov():
     return img, {"n": len(R), "inside": inside, "ambiguous": int(R[:, 4].sum())}
 
 
+# ------------------------------------------------------------------ 20. concrete examples of the weaknesses (limitations.md)
+LIM_TILE = 300           # tile side of these figures [px]
+LIM_SEED = 8100          # base of the seeds of the weakness figures; condition k uses LIM_SEED + k, image j uses cv2.setRNGSeed(that * 100 + j)
+
+
+def _lim_rng(k):
+    return np.random.default_rng([LIM_SEED, k])
+
+
+def _lim_seed(k, j):
+    """Fixes the noise of cv2.randn (rd.render) for image j of condition k, so that a rebuild gives the same image."""
+    cv2.setRNGSeed((LIM_SEED + k) * 100 + j)
+
+
+def _judge_id(dets, tid, Hc=None, tol=None):
+    """(found detection or None, another ID seen). With `Hc` and `tol` the corners must also be within `tol` px on average."""
+    mine = [d for d in dets if d.id == tid]
+    if Hc is not None and tol is not None:
+        gt = corners_of(Hc)
+        mine = [d for d in mine if np.linalg.norm(d.corners - gt, axis=1).mean() < tol]
+    return (mine[0] if mine else None), any(d.id != tid for d in dets)
+
+
+def _gtile(img, outline, title, found, wrong, count, n, nwrong=None, span=1.7, tile=LIM_TILE, bright=1.0, extra=None,
+           note=None, minside=64, quant=2 * QUANT, second=None, lines=None, dash=True):
+    """One tile: crop around `outline` (4 x 2), SaddleTag's result drawn (green frame + magenta saddles, or red dashed
+    true position), a title band and a band that says what the first image gave and how many of n were found.
+    `bright` multiplies the displayed gray values (for dark images; the tile says so in `note`), `extra(p, mp)` draws more,
+    `second` is an extra line of the band, `lines` [(text, colour)] replaces the band, `dash=False` draws nothing for a miss."""
+    c = np.asarray(outline, float)
+    side = int(round(max(max(np.ptp(c[:, 0]), np.ptp(c[:, 1])) * span, minside)))
+    cx, cy = c.mean(0)
+    hh, ww = img.shape
+    side = min(side, hh, ww)
+    x0 = int(min(max(round(cx) - side // 2, 0), ww - side))
+    y0 = int(min(max(round(cy) - side // 2, 0), hh - side))
+    g = np.clip(img.astype(np.float32) * bright, 0, 255).astype(np.uint8) if bright != 1.0 else img
+    p, mp = zoom(g, x0, y0, side, side, tile / side, quant=quant)
+    if extra is not None:
+        extra(p, mp)
+    if found is not None:
+        poly(p, mp(found.corners), GREEN, 2)
+        for q in found.saddles:
+            dot(p, mp(q), 2, MAGENTA)
+    elif dash:
+        dashed(p, mp(c), RED)
+    p = titled(p, title, h=28, scale=0.55)
+    if lines is None:
+        lines = [("first image: " + ("found" if found is not None else "wrong ID" if wrong else "missed"),
+                  (0, 150, 0) if found is not None else (0, 0, 220)),
+                 (f"found in {count}/{n}" + (f", wrong ID {nwrong}" if nwrong else ""), DARK)]
+        if second:
+            lines.append((second, DARK))
+        if note:
+            lines.append((note, DARK))
+    band = np.full((6 + 24 * len(lines), p.shape[1], 3), 255, np.uint8)
+    for i, (s, col) in enumerate(lines):
+        put(band, s, (6, 20 + 24 * i), 0.5, col, 1)
+    return np.vstack([p, band])
+
+
+def _occluder(rng, mode, frac):
+    """benchmarks/bench_occlusion.py occluder(): a gray rectangle in tag units, edge / corner / interior."""
+    import bench_occlusion as bo
+    return bo.occluder(rng, mode, frac)
+
+
+OCC_CONDS = (("edge 10%", "edge", 0.10), ("edge 20%", "edge", 0.20), ("edge 30%", "edge", 0.30), ("corner 10%", "corner", 0.10))
+
+
+def fig_occlusion(n=N):
+    """The first image of each occlusion condition of benchmarks/bench_occlusion.py, read with the default (occluded=None)
+    and with occluded=True; the counts are over the n images of the condition."""
+    rows = {"default": [], "occluded=True": []}
+    stats = {}
+    for k, (name, mode, frac) in enumerate(OCC_CONDS):
+        rng = _lim_rng(k)
+        bg = rd.background(W, H, rng)
+        cnt = {m: 0 for m in rows}
+        wr = {m: 0 for m in rows}
+        first = None
+        for j in range(n):
+            R, t = rd.pose_from(0.75, rng.uniform(0, 50), rng.uniform(0, 360), rng.uniform(0, 360),
+                                (rng.uniform(-.18, .18), rng.uniform(-.09, .09)))
+            occ = _occluder(rng, mode, frac)
+            tid = int(rng.integers(0, len(st.CODES)))
+            _lim_seed(k, j)
+            img, Hc = rd.render(st.module_matrix(tid), SIZE, K, R, t, bg, rng, occ=occ)
+            res = {}
+            for m, kw in (("default", {}), ("occluded=True", {"occluded": True})):
+                d, w = _judge_id(st.detect(img, **kw), tid, Hc, hard.TOL)
+                cnt[m] += d is not None
+                wr[m] += w
+                res[m] = (d, w)
+            if j == 0:
+                first = (img, Hc, res)
+        img, Hc, res = first
+        for m in rows:
+            rows[m].append(_gtile(img, corners_of(Hc), f"{name}, {m}", res[m][0], res[m][1], cnt[m], n, wr[m]))
+            stats[f"{name} {m}"] = (cnt[m], n, res[m][0] is not None)
+    return vcat([hcat(rows[m], gap=6) for m in rows], gap=6), stats
+
+
+def _shake_images(kind, L, k, n):
+    """benchmarks/bench_shake.py: image j of (kind, L): pose and ID depend only on (seed, j), the PSF on the condition.
+    Yields (img, tid, Hc, R, psf)."""
+    import synth_shake as sh
+    seed = LIM_SEED + k
+    bg = rd.background(W, H, np.random.default_rng(seed))
+    for j in range(n):
+        pr = np.random.default_rng([seed, j])
+        R, t = rd.pose_from(0.75, pr.uniform(0, 50), pr.uniform(0, 360), pr.uniform(0, 360),
+                            (pr.uniform(-.15, .15) * 0.75, pr.uniform(-.08, .08) * 0.75))
+        tid = int(pr.integers(0, len(st.CODES)))
+        psf, _ = sh.make_psf(kind, L, np.random.default_rng([seed, j, 7]))
+        _lim_seed(k, j)
+        img, Hc = rd.render(st.module_matrix(tid), SIZE, K, R, t, bg, pr, noise=0)
+        yield sh.apply_psf(img, psf, noise=2.0), tid, Hc, R, psf
+
+
+def _rot_err(d, R):
+    r, _ = d.pose(K, None, SIZE)
+    Re, _ = cv2.Rodrigues(r)
+    return float(np.degrees(np.arccos(np.clip((np.trace(Re.T @ R) - 1) / 2, -1, 1))))
+
+
+def _psf_inset(psf, side=56):
+    """Draw function for _gtile: the blur kernel (white = more weight) in the lower left corner of the tile."""
+    def draw(p, mp):
+        k = cv2.resize((psf / psf.max() * 255).astype(np.uint8), (side, side), interpolation=cv2.INTER_NEAREST)
+        k = cv2.cvtColor(255 - k // 32 * 32, cv2.COLOR_GRAY2BGR)
+        h = p.shape[0]
+        p[h - side - 8:h - 8, 8:8 + side] = k
+        cv2.rectangle(p, (7, h - side - 9), (8 + side, h - 8), DARK, 1)
+    return draw
+
+
+def _shake_tiles(kind, L, k, n, runs, names=None, rot=False):
+    """Tiles of the first image of (kind, L) for each (label, detect options) in `runs`; counts over n images."""
+    cnt = {m: 0 for m, _ in runs}
+    wr = {m: 0 for m, _ in runs}
+    big = {m: 0 for m, _ in runs}
+    first = None
+    for j, (img, tid, Hc, R, psf) in enumerate(_shake_images(kind, L, k, n)):
+        res = {}
+        for m, kw in runs:
+            d, w = _judge_id(st.detect(img, **kw), tid)
+            cnt[m] += d is not None
+            wr[m] += w
+            e = _rot_err(d, R) if (d is not None and rot) else None
+            big[m] += e is not None and e > 5
+            res[m] = (d, w, e)
+        if j == 0:
+            first = (img, Hc, res, psf)
+    img, Hc, res, psf = first
+    tiles, stats = [], {}
+    for m, _ in runs:
+        d, w, e = res[m]
+        sec = None
+        if rot:
+            sec = f"rotation > 5 deg: {big[m]}/{n}" + (f" (this: {e:.1f})" if e is not None else "")
+        tiles.append(_gtile(img, corners_of(Hc), f"{kind} {L} px, {m}", d, w, cnt[m], n, wr[m],
+                            extra=_psf_inset(psf), second=sec))
+        stats[f"{kind} {L} {m}"] = (cnt[m], n, d is not None, big[m])
+    return tiles, stats
+
+
+def fig_line_blur(n=N):
+    """benchmarks/bench_shake.py, kind "line": 12 px, and 24 px with the automatic re-look off (strong_blur=False) and on
+    (the default). The two 24 px tiles are the same image. The kernel is drawn in the lower left corner."""
+    tiles, stats = [], {}
+    for kind, L, runs in (("line", 12, (("default", {}),)),
+                          ("line", 24, (("strong_blur=False", {"strong_blur": False}), ("default", {})))):
+        t, s = _shake_tiles(kind, L, 10, n, runs)
+        tiles += t
+        stats.update(s)
+    return hcat(tiles, gap=6), stats
+
+
+def fig_curved_blur(n=N):
+    """benchmarks/bench_shake.py, curved or uneven blur of 24 px (dwell, arc90, arc180, walk), default detect(); the number of
+    images whose rotation is off by more than 5 deg is written on the tile."""
+    tiles, stats = [], {}
+    for i, kind in enumerate(("dwell", "arc90", "arc180", "walk")):
+        t, s = _shake_tiles(kind, 24, 11, n, (("default", {}),), rot=True)
+        tiles += t
+        stats.update(s)
+    return hcat(tiles, gap=6), stats
+
+
+STEEP_TILTS = (70, 75, 80)
+STEEP_RUNS = (("default", {}), ("tilted=True", {"tilted": True}), ('tilted="steep"', {"tilted": "steep"}))
+
+
+def fig_steep_tilt(n=N):
+    """benchmarks/eval_uneven.py, paper (photo "ideal") at 1.0 m, tilt 70 / 75 / 80 deg: the same images read with the default,
+    tilted=True and tilted="steep"."""
+    import eval_uneven as eu
+    bg = rd.background(eu.W, eu.H, np.random.default_rng(eu.BG_SEED))
+    cols, stats = [], {}
+    for k, tilt in enumerate(STEEP_TILTS):
+        cnt = {m: 0 for m, _ in STEEP_RUNS}
+        wr = {m: 0 for m, _ in STEEP_RUNS}
+        first = None
+        gen = eu.condition_images(bg, "ideal", 1.0, tilt, n)
+        for j in range(n):
+            _lim_seed(20 + k, j)
+            sid, img, Hc, R, t, gd = next(gen)
+            res = {}
+            for m, kw in STEEP_RUNS:
+                d, w = _judge_id(st.detect(img, **kw), sid)
+                cnt[m] += d is not None
+                wr[m] += w
+                res[m] = (d, w)
+            if j == 0:
+                first = (img, Hc, res)
+        img, Hc, res = first
+        col = []
+        for m, _ in STEEP_RUNS:
+            col.append(_gtile(img, corners_of(Hc), f"{tilt} deg, {m}", res[m][0], res[m][1], cnt[m], n, wr[m], span=2.2))
+            stats[f"{tilt} {m}"] = (cnt[m], n, res[m][0] is not None)
+        cols.append(vcat(col, gap=6))
+    return hcat(cols, gap=6), stats
+
+
+FAR_SIZES = (16, 24, 32)
+
+
+def fig_far_tags(n=N):
+    """benchmarks/eval_multi.py, layout "far" (720p, busy background, tilt 0, sharp): a 100 px tag in one corner and a small tag
+    (16 / 24 / 32 px) in the middle part, read with the default and with far_tags=True. Top: the whole frame of the
+    24 px condition (first image); below: crops around the small tag."""
+    import eval_multi as em
+    Wd, Hd = em.RES[720]
+    seed = LIM_SEED + 30
+    cols, stats, over = [], {}, None
+    for size in FAR_SIZES:
+        cnt = {"default": 0, "far_tags=True": 0}
+        first = None
+        for i in range(n):
+            sc = em.scene(seed, 720, size, 0, i)
+            nz = em.noise(seed, 720, size, 0, i)
+            tid = sc["ids"]["SaddleTag"]
+            pos = em.layout_pos("far", sc, Wd, Hd)
+            a2, bcs = em.with_near(em.small_img(sc, nz, "SaddleTag", "busy", "sharp"), nz, "sharp", "SaddleTag", sc, pos)
+            res = {}
+            for m, kw in (("default", {}), ("far_tags=True", {"far_tags": True})):
+                ds = st.detect(a2, **kw)
+                ok = bool(em.score(em.to_dets(ds), tid, sc, size, bcs)[0])
+                mine = [d for d in ds if d.id == tid and np.linalg.norm(d.corners.mean(0) - sc["center"]) < 0.5 * size]
+                cnt[m] += ok
+                res[m] = (mine[0] if (ok and mine) else None, ds)
+            if i == 0:
+                first = (a2, sc, res)
+        a2, sc, res = first
+        col = []
+        for m in cnt:
+            col.append(_gtile(a2, sc["corners"], f"small tag {size} px, {m}", res[m][0], False, cnt[m], n,
+                              span=3.2, minside=72, tile=290))
+            stats[f"{size} {m}"] = (cnt[m], n, res[m][0] is not None)
+        cols.append(vcat(col, gap=6))
+        if size == 24:
+            over = (a2, sc, res, bcs)
+    a2, sc, res, bcs = over
+    full = bgr(a2, 2 * QUANT)
+    for d in res["default"][1]:
+        poly(full, d.corners, GREEN, 2)
+    dashed(full, sc["corners"], RED)
+    cv2.circle(full, tuple(int(v) for v in sc["center"]), 36, RED, 2, cv2.LINE_AA)
+    full = cv2.resize(full, (3 * 290 + 12, int(round((3 * 290 + 12) * Hd / Wd))), interpolation=cv2.INTER_AREA)
+    full = titled(full, "whole frame (24 px condition, first image): green = what the default read, red circle = the small tag", h=28, scale=0.5)
+    return vcat([full, hcat(cols, gap=6)], gap=6), stats
+
+
+def _robust_images(k, n, light, noise=2.0):
+    """benchmarks/eval_survey.py robust(): 0.75 m, tilt 0-50, random ID, noise-free render, then dimming by `light` and noise."""
+    seed = LIM_SEED + k
+    bg = rd.background(W, H, np.random.default_rng(seed))
+    for j in range(n):
+        pr = np.random.default_rng([seed, j])
+        R, t = rd.pose_from(0.75, pr.uniform(0, 50), pr.uniform(0, 360), pr.uniform(0, 360),
+                            (pr.uniform(-.15, .15), pr.uniform(-.08, .08)))
+        tid = int(pr.integers(0, len(st.CODES)))
+        _lim_seed(k, j)
+        img, Hc = rd.render(st.module_matrix(tid), SIZE, K, R, t, bg, pr, noise=0)
+        img = cv2.multiply(img, np.full(img.shape, light, np.float32), dtype=cv2.CV_8U)
+        n16 = np.empty(img.shape, np.int16)
+        cv2.randn(n16, 0, noise)
+        yield cv2.add(img, n16, dtype=cv2.CV_8U), tid, Hc
+
+
+def fig_low_contrast(n=N):
+    """Brightness x1.0 and x0.06 (benchmarks/eval_survey.py robust()), the same scenes, default detect(). The x0.06 image is shown twice:
+    as it is, and with its gray values multiplied by 16 for display only (the detector reads the dark one)."""
+    tiles, stats = [], {}
+    for light in (1.0, 0.06):
+        cnt = wr = 0
+        first = None
+        for j, (img, tid, Hc) in enumerate(_robust_images(40, n, light)):
+            d, w = _judge_id(st.detect(img), tid, Hc, hard.TOL)
+            cnt += d is not None
+            wr += w
+            if j == 0:
+                first = (img, Hc, d, w)
+        img, Hc, d, w = first
+        stats[f"x{light}"] = (cnt, n, d is not None, int(img.max()))
+        views = ((1.0, "as it is"),) if light == 1.0 else ((1.0, "as it is (very dark)"), (16.0, "same, brightened x16 for display"))
+        for b, note in views:
+            tiles.append(_gtile(img, corners_of(Hc), f"brightness x{light}", d, w, cnt, n, wr, bright=b, note=note, quant=2 if b == 1.0 and light < 1 else 2 * QUANT))
+    return hcat(tiles, gap=6), stats
+
+
+def _axes_on(Kc, dist, rvec, tvec, length, thin=False):
+    """Draw function for _gtile: the tag frame's x (red), y (green), z (blue, into the tag) axes of the pose (rvec, tvec).
+    thin=True draws them thin and white with a dark edge (the true pose, under the colours of the estimate)."""
+    def draw(p, mp):
+        pts = np.float64([[0, 0, 0], [length, 0, 0], [0, length, 0], [0, 0, length]])
+        q = mp(cv2.projectPoints(pts, np.asarray(rvec, float), np.asarray(tvec, float), Kc, dist)[0].reshape(-1, 2))
+        for col, e in zip((RED, GREEN_AX, BLUE), q[1:]):
+            if thin:
+                cv2.line(p, _p(q[0]), _p(e), DARK, 3, cv2.LINE_AA, SH)
+                cv2.line(p, _p(q[0]), _p(e), WHITE, 1, cv2.LINE_AA, SH)
+            else:
+                arrow(p, q[0], e, col, th=3, head=9)
+    return draw
+
+
+def _both(*fs):
+    def draw(p, mp):
+        for f in fs:
+            f(p, mp)
+    return draw
+
+
+def _rot_between(r1, r2):
+    R1, _ = cv2.Rodrigues(np.asarray(r1, float))
+    R2, _ = cv2.Rodrigues(np.asarray(r2, float))
+    return float(np.degrees(np.arccos(np.clip((np.trace(R1.T @ R2) - 1) / 2, -1, 1))))
+
+
+def _pose_row(img, outline, Kc, dist, size, rtrue, ttrue, d, label, tail, span=3.0, tile=290, minside=72):
+    """Three tiles of one image: the true pose, the pose() of the detection, and the other of the two solutions of poses()."""
+    sols = d.poses(Kc, dist, size)
+    rp, tp = d.pose(Kc, dist, size)
+    other = min(sols, key=lambda s: -_rot_between(s[0], rp))      # the solution that is not pose() (the one farthest from it)
+    length = 0.6 * size
+    tiles = []
+    for name, (r, t), e in (("true pose", (rtrue, ttrue), None), ("pose()", (rp, tp), _rot_between(rp, rtrue)),
+                            ("other solution of poses()", (other[0], other[1]), _rot_between(other[0], rtrue))):
+        lines = [(label, DARK), (f"rotation error {e:.1f} deg" if e is not None else "axes: x red, y green, z blue (into the tag)",
+                                 (0, 0, 220) if (e is not None and e > 5) else DARK), (tail, DARK)]
+        tiles.append(_gtile(img, outline, name, d, False, 0, 0, span=span, minside=minside, tile=tile,
+                            extra=_axes_on(Kc, dist, r, t, length), lines=lines))
+    return hcat(tiles, gap=6)
+
+
+def fig_pose_small(n=N):
+    """benchmarks/eval_survey.py fmac (640x480, tag 50 mm, 0.5-1.5 m, distortion): among the poses of the Halton set whose module is
+    under 2 px and that are detected, the first image and the first one whose rotation is off by more than 5 deg;
+    the three tiles of each are the true pose, pose() and the other IPPE solution."""
+    import eval_survey as es
+    poses = es.halton_poses(600, seed=0)
+    rng = np.random.default_rng(0)
+    cases, tot, bad = {}, 0, 0
+    for i, (R, t) in enumerate(poses):
+        sid = int(rng.integers(0, len(st.CODES)))
+        rng.integers(0, 250)
+        gt = es.gt_corners(R, t)
+        mod = float(np.mean(np.linalg.norm(gt - np.roll(gt, 1, 0), axis=1)) / st.M)
+        if mod >= 2.0:
+            continue
+        img = es.render_fmac(st.module_matrix(sid), R, t)
+        mine = [d for d in st.detect(img, work_size=es.WS) if d.id == sid]
+        if not mine:
+            continue
+        tot += 1
+        rp, _ = mine[0].pose(es.FK, es.FD, es.FSIZE)
+        e = _rot_between(rp, cv2.Rodrigues(R)[0])
+        bad += e > 5
+        if "first" not in cases:
+            cases["first"] = (img, gt, R, t, mine[0], i, mod, e)
+        if e > 5 and "fail" not in cases:
+            cases["fail"] = (img, gt, R, t, mine[0], i, mod, e)
+    rows = []
+    for key, name in (("first", "first image"), ("fail", "first with error > 5 deg")):
+        img, gt, R, t, d, i, mod, e = cases[key]
+        rows.append(_pose_row(img, gt, es.FK, es.FD, es.FSIZE, cv2.Rodrigues(R)[0], t, d, f"{name} (#{i}, {mod:.1f} px/module)",
+                              f"error > 5 deg: {bad}/{tot} detected"))
+    return vcat(rows, gap=6), {"detected": tot, "bad": bad, "first": cases["first"][5], "fail": cases["fail"][5]}
+
+
+def _curved_images(cid, size, tilt, k, n, max_scan=None):
+    """benchmarks/eval_paper_curve.py: image i of condition `cid` (96 or 48 px, tilt), skipping those with a grazing edge (as the bench).
+    Yields (img, tid, sc, geo)."""
+    import eval_paper_curve as pc
+    seed = pc.SEED_BASE
+    got = 0
+    for i in range(max_scan or 4 * n):
+        sc, ids, phi0, sign = pc.scene_of(seed, size, tilt, i)
+        g = pc.geometry(sc, pc.COND[cid], phi0, sign, st.M)
+        if g["graz"] > pc.GRAZING_DEG:
+            continue
+        tid = ids["SaddleTag"]
+        noise = pc.noise_for((sc["bg"].shape[0], sc["bg"].shape[1]), size, tilt, i, 0)
+        img = pc.ec.to_u8(pc.render_curved(st.module_matrix(tid), sc, g["prof"], g["phi"], g["light"]) + noise)
+        yield img, tid, sc, g
+        got += 1
+        if got >= (max_scan or n):
+            return
+
+
+CURVED_CASES = (("cyl-0.4@0", "concave cylinder 22.9 deg"), ("wave0.02/0.5@0", "wave 14.4 deg"))
+
+
+def fig_curved_corners(n=N):
+    """benchmarks/eval_paper_curve.py, 96 px, tilt 45 deg, noise 2: the true edge of the bent paper (cyan, from the paper's
+    shape), the corners of the plane H (orange) and d.corners (green); next to it, 12x zoom of the corner where H is farthest from the edge."""
+    import eval_paper_curve as pc
+    tiles, stats = [], {}
+    for cid, name in CURVED_CASES:
+        eh, ec_, first, found = [], [], None, 0
+        for img, tid, sc, g in _curved_images(cid, 96, 45, 0, n):
+            ds = [d for d in st.detect(img) if d.id == tid and np.linalg.norm(d.corners.mean(0) - g["center"]) < 0.3 * 96]
+            if not ds:
+                if first is None:
+                    first = (img, sc, g, None)
+                continue
+            d = ds[0]
+            found += 1
+            eh.append(pc.ec.corner_max_err(corners_of(d.H), g["gt"]))
+            ec_.append(pc.ec.corner_max_err(d.corners, g["gt"]))
+            if first is None:
+                first = (img, sc, g, d)
+        img, sc, g, d = first
+        t = np.linspace(0, 1, 25)[:, None]
+        unit = np.float64([[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]])
+        edge = np.vstack([unit[i] + t * (unit[i + 1] - unit[i]) for i in range(4)])
+        true_edge = pc.project(sc, g["prof"], g["phi"], edge, 1)
+        sel = f"found in {found}/{n}"
+        med = (f"median: corners {np.median(ec_):.2f}, H {np.median(eh):.2f} px"
+               if found else "no corners")
+
+        def extra(p, mp, d=d, te=true_edge):
+            poly(p, mp(te), CYAN, 2, closed=False)
+            if d is not None:
+                poly(p, mp(corners_of(d.H)), ORANGE, 2)
+
+        if d is None:
+            lines = [("first image: missed", (0, 0, 220)), (sel, DARK), (med, DARK)]
+        else:
+            lines = [(f"first: corners {pc.ec.corner_max_err(d.corners, g['gt']):.2f}, H {pc.ec.corner_max_err(corners_of(d.H), g['gt']):.2f} px", DARK),
+                     (sel, DARK), (med, DARK)]
+        tiles.append(_gtile(img, g["gt"], f"{name}, tilt 45", d, False, 0, n, span=1.5, tile=300, extra=extra, lines=lines, dash=False))
+        stats[cid] = (found, n, d is not None, float(np.median(ec_)) if ec_ else None, float(np.median(eh)) if eh else None)
+        if d is not None:
+            Hc = corners_of(d.H)
+            gap = np.linalg.norm(Hc - g["gt"][np.argmin(np.linalg.norm(Hc[:, None] - g["gt"][None], axis=2), axis=1)], axis=1)
+            k = int(np.argmax(gap))
+            c0 = Hc[k]
+            zc = tuple(int(round(v)) for v in c0)
+            x0, y0 = max(zc[0] - 12, 0), max(zc[1] - 12, 0)
+            gp, mp = zoom(img, x0, y0, 24, 24, 12.5, quant=QUANT)
+            poly(gp, mp(true_edge), CYAN, 2, closed=False)
+            cross(gp, mp(Hc[k]), 9, ORANGE, 2)
+            kk = int(np.argmin(np.linalg.norm(d.corners - Hc[k], axis=1)))
+            cross(gp, mp(d.corners[kk]), 9, GREEN, 2)
+            gp = titled(gp, "zoom of the corner H is farthest from", h=28, scale=0.5)
+            ban = np.full((6 + 24 * 3, gp.shape[1], 3), 255, np.uint8)
+            for i, s in enumerate(("cyan: true edge of the paper", "orange: corner of H, green: d.corners",
+                                   f"this corner: H is {gap[k]:.2f} px off")):
+                put(ban, s, (6, 20 + 24 * i), 0.5, DARK, 1)
+            tiles.append(np.vstack([gp, ban]))
+    return hcat(tiles, gap=6), stats
+
+
+def fig_pose_curved(n=N):
+    """benchmarks/eval_paper_curve.py, concave cylinder 11.4 deg (cyl-0.2@0), 48 px, tilt 45 deg: the first image and the first image whose
+    rotation is off by more than 20 deg (scanned over up to 200 images); the tiles are the true pose, pose() and the other solution."""
+    import eval_paper_curve as pc
+    cases, tot, bad = {}, 0, 0
+    for img, tid, sc, g in _curved_images("cyl-0.2@0", 48, 45, 0, 200, max_scan=250):
+        ds = [d for d in st.detect(img) if d.id == tid and np.linalg.norm(d.corners.mean(0) - g["center"]) < 0.3 * 48]
+        if not ds:
+            continue
+        d = ds[0]
+        tot += 1
+        rp, _ = d.pose(sc["K"], None, pc.SIZE)
+        Rt, tt = g["truth"]
+        e = _rot_between(rp, cv2.Rodrigues(Rt)[0])
+        bad += e > pc.ROT_BIG
+        item = (img, g, sc, d, Rt, tt, tot, e)
+        cases.setdefault("first", item)
+        if e > pc.ROT_BIG:
+            cases.setdefault("fail", item)
+    rows = []
+    for key, name in (("first", "first image"), ("fail", "first with error > 20 deg")):
+        img, g, sc, d, Rt, tt, idx, e = cases[key]
+        rows.append(_pose_row(img, g["gt"], sc["K"], None, pc.SIZE, cv2.Rodrigues(Rt)[0], tt, d, f"{name} (no. {idx})",
+                              f"error > 20 deg: {bad}/{tot} detected", span=2.0, minside=48))
+    return vcat(rows, gap=6), {"detected": tot, "bad": bad}
+
+
+RS_PROCS = (("base", "static"), ("h 36", "pan, D = 36"), ("h 72", "pan, D = 72"))
+
+
+def fig_rolling_shutter(n=N):
+    """benchmarks/eval_rolling_shutter.py: tag 80 px facing the camera (tilt 0), the same scenes static and with a horizontal pan
+    (D = 36 / 72 px per readout). The detection is read as it is; the axes drawn thick are pose() from it, thin white axes are the true pose."""
+    import eval_rolling_shutter as rs
+    tiles, stats = [], {}
+    size, tilt, seed = 80, 0, rs.SEED_BASE
+    cnt = {p: 0 for p, _ in RS_PROCS}
+    rots = {p: [] for p, _ in RS_PROCS}
+    first = {}
+    for i in range(n):
+        sc, ids = rs.make_scene(seed, size, tilt, i)
+        tid = ids["SaddleTag"]
+        seeds = rs.noise_seeds(size, tilt, 0, i)
+        for p, _ in RS_PROCS:
+            img, gt, w = rs.render_proc(st.module_matrix(tid), sc, p)
+            u8 = rs.noisy(img, rs.SIGMA, seeds["SaddleTag"])
+            ds = [d for d in st.detect(u8) if d.id == tid and np.linalg.norm(d.corners.mean(0) - gt.mean(0)) < 0.3 * size]
+            e = None
+            if ds:
+                cnt[p] += 1
+                r, _ = ds[0].pose(sc["K"], None, rs.SIZE)
+                e = _rot_between(r, cv2.Rodrigues(sc["R"])[0])
+                rots[p].append(e)
+            if i == 0:
+                first[p] = (u8, gt, sc, ds[0] if ds else None, e)
+    for p, name in RS_PROCS:
+        u8, gt, sc, d, e = first[p]
+        r = rots[p]
+        lines = [("first image: " + ("found" if d is not None else "missed") + (f", rotation error {e:.1f} deg" if e is not None else ""), DARK),
+                 (f"found in {cnt[p]}/{n}", DARK),
+                 (f"rotation median {np.median(r):.1f} deg, > 20 deg: {sum(x > 20 for x in r)}/{len(r)}" if r else "no pose", DARK)]
+        Rt, tt = sc["R"], sc["t"]
+        extra = _both(_axes_on(sc["K"], None, d.pose(sc["K"], None, rs.SIZE)[0],
+                               d.pose(sc["K"], None, rs.SIZE)[1], 0.8 * rs.SIZE) if d is not None else (lambda p_, m_: None),
+                      _axes_on(sc["K"], None, cv2.Rodrigues(Rt)[0], tt, 0.8 * rs.SIZE, thin=True))
+        tiles.append(_gtile(u8, gt, name, d, False, 0, n, span=1.7, tile=300, extra=extra, lines=lines))
+        stats[p] = (cnt[p], n, d is not None, float(np.median(r)) if r else None)
+    return hcat(tiles, gap=6), stats
+
+
+def _num_corners(p, mp, d):
+    """Number the corners d.corners[0..3] on a white disc, pushed outwards from the centre, so that the order of a mirrored read shows."""
+    m = np.asarray([mp(q) for q in d.corners], float)
+    cen = m.mean(0)
+    for k, a in enumerate(m):
+        u = (a - cen) / max(np.linalg.norm(a - cen), 1e-6)
+        q = a + 16 * u
+        cv2.circle(p, _p(q), 11, WHITE, -1, cv2.LINE_AA, SH)
+        cv2.circle(p, _p(q), 11, ORANGE, 2, cv2.LINE_AA, SH)
+        put(p, str(k), (int(q[0]) - 5, int(q[1]) + 6), 0.5, DARK, 1)
+
+
+def fig_mirror(n=N):
+    """benchmarks/eval_mirror.py (640x480, 60 px tag, tilt 20 deg, noise 2): ID 23 (left-right symmetric) and ID 0 (one of the 8 words
+    that can read as another ID when flipped) as they are and flipped left-right. The tiles are picked by ID class, not by outcome.
+    The count reads all 32 IDs once each, flipped."""
+    import eval_mirror as em
+    seed = 40417
+    res = {}
+    for i in range(32):
+        img, c = em.frames(seed, "basic", 60, 20, "clean", i)[0]
+        fl = cv2.flip(img, 1)
+        ds = st.detect(fl)
+        near = [d for d in ds if np.linalg.norm(d.corners.mean(0) - np.array([img.shape[1] - 1 - c[0], c[1]])) < 30]
+        res[i] = (img, c, fl, near[0] if near else None)
+    same = sum(r[3] is not None and r[3].id == i for i, r in res.items())
+    other = sum(r[3] is not None and r[3].id != i for i, r in res.items())
+    none = sum(r[3] is None for r in res.values())
+    cnt = f"32 IDs flipped: same {same}, other {other}, none {none}"
+    tiles = []
+    for i, flip in ((23, False), (23, True), (0, True)):
+        img, c, fl, d = res[i]
+        im = fl if flip else img
+        cc = np.array([img.shape[1] - 1 - c[0], c[1]]) if flip else np.asarray(c, float)
+        if not flip:
+            ds = [x for x in st.detect(im) if np.linalg.norm(x.corners.mean(0) - cc) < 30]
+            d = ds[0] if ds else None
+        outline = np.array([cc + (-30, -30), cc + (30, -30), cc + (30, 30), cc + (-30, 30)])
+        what = "none" if d is None else (f"ID {d.id}" + ("" if d.id == i else " (other ID)"))
+        lines = [(f"ID {i} {'flipped' if flip else 'as it is'}: read as {what}", DARK if d is None or d.id == i else (0, 0, 220)),
+                 ("numbers: order of d.corners", DARK), (cnt, DARK)]
+        tiles.append(_gtile(im, outline, f"ID {i}, " + ("flipped left-right" if flip else "as it is"), d, False, 0, 1, span=2.4, minside=100,
+                            tile=300, lines=lines, dash=False,
+                            extra=(lambda p, mp, d=d: _num_corners(p, mp, d)) if d is not None else None))
+    return hcat(tiles, gap=6), {"same": same, "other": other, "none": none}
+
+
+def fig_fake_grid(n=200):
+    """benchmarks/eval_survey.py (c): a black-bordered random grid (10x10 and 8x8) rendered like a tag, 0.4-1.5 m, tilt 0-50 deg,
+    1280x720, n images each; the first image is drawn and the count of images read as some ID is written."""
+    import bench as B
+    tiles = []
+    stats = {}
+    for k, (name, cells, pad) in enumerate((("black-bordered grid 10x10", 8, 1), ("black-bordered grid 8x8", 6, 1))):
+        rng = np.random.default_rng(LIM_SEED + 50 + k)
+        cv2.setRNGSeed((LIM_SEED + 50 + k) * 100)
+        bg = rd.background(1280, 720, rng)
+        reads, first = [], None
+        for j in range(n):
+            mods = np.pad(rng.integers(0, 2, (cells, cells)).astype(np.uint8), pad)
+            R, t = rd.pose_from(rng.uniform(0.4, 1.5), rng.uniform(0, 50), rng.uniform(0, 360), rng.uniform(0, 360))
+            cv2.setRNGSeed((LIM_SEED + 50 + k) * 1000 + j)
+            img, Hc = rd.render(mods, 0.1, B.K, R, t, bg, rng)
+            kk = mods.shape[0]
+            gt = cv2.perspectiveTransform(np.float64([[[0, 0], [kk, 0], [kk, kk], [0, kk]]]), Hc)[0]
+            ds = st.detect(img)
+            reads.append(len(ds))
+            if first is None:
+                first = (img, gt, ds)
+        img, gt, ds = first
+        c = np.asarray(gt, float).reshape(-1, 2)
+        lines = [("first image: " + ("read as ID " + str(ds[0].id) if ds else "read as nothing"), (0, 0, 220) if ds else (0, 150, 0)),
+                 (f"read as some ID: {sum(r > 0 for r in reads)}/{n} images", DARK)]
+        tiles.append(_gtile(img, c, name, ds[0] if ds else None, False, 0, n, span=1.8, minside=100, tile=300, lines=lines, dash=False))
+        stats[name] = (sum(r > 0 for r in reads), n)
+    return hcat(tiles, gap=6), stats
+
+
 FIGURES = {
     "algo_marker_structure": fig_marker_layout,
     "candidates": fig_candidates,
@@ -1529,6 +2154,18 @@ FIGURES = {
     "defocus": fig_defocus,
     "uneven": fig_uneven,
     "backlight": fig_backlight,
+    "occlusion": fig_occlusion,
+    "line_blur": fig_line_blur,
+    "curved_blur": fig_curved_blur,
+    "steep_tilt": fig_steep_tilt,
+    "far_tags": fig_far_tags,
+    "low_contrast": fig_low_contrast,
+    "pose_small": fig_pose_small,
+    "curved_corners": fig_curved_corners,
+    "pose_curved": fig_pose_curved,
+    "rolling_shutter": fig_rolling_shutter,
+    "mirror": fig_mirror,
+    "fake_grid": fig_fake_grid,
     "pose_points": fig_pose_points,
     "threshold_free": fig_threshold_free,
     "error_chart": fig_error_chart,
@@ -1537,13 +2174,16 @@ FIGURES = {
 }
 
 
+N_FIGURES = ("failures", "defocus", "uneven", "backlight", "occlusion", "line_blur", "curved_blur", "steep_tilt", "far_tags", "low_contrast", "curved_corners", "rolling_shutter", "mirror")
+
+
 def main(out_dir="docs/img", only=None, n=N):
     out_dir = Path(out_dir)
     stats = {}
     for name, fn in FIGURES.items():
         if only and name not in only:
             continue
-        img, s = fn(n) if name in ("failures", "defocus", "uneven", "backlight") else fn()
+        img, s = fn(n) if name in N_FIGURES else fn()
         path = save(img, out_dir / f"{name}.png")
         stats[name] = (path, img.shape, s)
     return stats

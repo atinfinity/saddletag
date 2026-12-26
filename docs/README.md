@@ -113,4 +113,4 @@ AprilTag や ArUco は、外枠の 4 隅から姿勢を求め、白黒のしき�
 | [saddletag_fisheye.png](saddletag_fisheye.png) | 魚眼カメラでの検出例（評価） |
 | [saddletag_samples.png](saddletag_samples.png) | マーカーの例（アルゴリズム） |
 | [saddletag_id0_100mm.svg](saddletag_id0_100mm.svg) | 印刷用 SVG（ID 0、黒枠の外側 100 mm） |
-| [img/](img/) | 文書の説明図 23 枚（アルゴリズム、使い方、はじめに、既知の弱点、このページ）。すべて合成画像で、`scripts/make_doc_figures.py` で作り直せる |
+| [img/](img/) | 文書の説明図 35 枚（アルゴリズム、使い方、はじめに、既知の弱点、このページ）。すべて合成画像で、`scripts/make_doc_figures.py` で作り直せる |
