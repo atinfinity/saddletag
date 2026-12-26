@@ -235,6 +235,72 @@ def test_a_detection_without_a_plane_still_works(sheet):
     assert _tag(tr.update(sheet[0]), sheet[1], sheet[2], 96) is not None
 
 
+_PLANE_SCENES = [(96, 0, "cyl-0.8@0", 0), (96, 0, "cyl-0.4@0", 1), (48, 0, "cyl-0.8@0", 2), (96, 45, "cyl-0.4@45", 3),
+                 (48, 45, "cyl-0.4@45", 4), (96, 0, "none", 5)]
+
+
+@pytest.mark.parametrize("args", _PLANE_SCENES, ids=lambda a: "%d-%d-%s-%d" % a)
+def test_what_the_plane_reads_is_not_changed(args):
+    """The second reading only adds: every detection of `curved=False` is there with the same H and pose, and the
+    corners of its plane are what `curved=False` has as corners."""
+    img, tid, geo, K = _scene(*args)
+    base = st.detect(img, curved=False)
+    new = st.detect(img)
+    assert len(new) >= len(base)
+    for b in base:
+        n = [d for d in new if d.id == b.id and np.linalg.norm(st._plane_corners(d).mean(0) - b.corners.mean(0)) < 1e-6]
+        assert len(n) == 1
+        n = n[0]
+        assert np.array_equal(n.H, b.H) and n.hamming == b.hamming and n.score == b.score
+        assert np.array_equal(st._plane_corners(n), b.corners)
+        for x, y in zip(n.pose(K, None, 0.1), b.pose(K, None, 0.1)):
+            assert np.array_equal(x, y)
+
+
+def _quad(c, side, id_=1):
+    d = st.Detection()
+    d.id = id_
+    d.corners = np.array([[c[0] - side / 2, c[1] - side / 2], [c[0] + side / 2, c[1] - side / 2],
+                          [c[0] + side / 2, c[1] + side / 2], [c[0] - side / 2, c[1] + side / 2]], float)
+    d._plane = d.corners.copy()
+    return d
+
+
+def test_join_late_adds_only_where_the_plane_has_nothing():
+    plane = _quad((100, 100), 40)
+    near = _quad((105, 103), 40, 2)          # centre 5.8 px away: within a quarter of the side (10 px)
+    far = _quad((200, 100), 40, 3)
+    out = st._join_late([plane], [near, far])
+    assert [d.id for d in out] == [1, 3]
+    assert out[0] is plane
+    # the same tag twice among the second readings comes once
+    assert [d.id for d in st._join_late([plane], [far, _quad((201, 100), 40, 3)])] == [1, 3]
+    # a second reading is also left out where the plane reading is of another ID: the plane reading is not replaced
+    assert [d.id for d in st._join_late([plane], [_quad((100, 100), 40, 9)])] == [1]
+
+
+def test_aside_keeps_the_plane_readings_in_place():
+    plane = _quad((100, 100), 40)
+    del plane._plane
+    second = _quad((200, 100), 40, 2)
+    late = []
+    assert st._aside([plane, second], late) == [plane] and late == [second]
+
+
+def test_no_second_reading_is_added_next_to_a_plane_reading(monkeypatch, sheet):
+    img, tid, geo, _ = sheet
+    base = st.detect(img, curved=False)
+    assert _tag(base, tid, geo, 96) is not None
+    d = _copy(_tag(base, tid, geo, 96))
+    d.id, d.hamming, d.score = (tid + 1) % 20, 0, 0.99
+    d.corners = d.corners + (3.0, 2.0)
+    d._plane = d.corners
+    monkeypatch.setattr(st, "_curved_read", lambda *a, **k: [d])
+    assert [x.id for x in st.detect(img)] == [x.id for x in base]
+    d.corners = d._plane = d.corners + (150.0, 0.0)          # a place with no reading: it is added
+    assert len(st.detect(img)) == len(base) + 1
+
+
 def _unreadable_mosaic(n=12):
     """Tags with a pattern that is no dictionary word, on bent sheets, tiled into one image."""
     rng = np.random.default_rng(5)

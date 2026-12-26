@@ -463,6 +463,11 @@ def _pattern(tid, k):
     return p
 
 
+def _around(cnt, x, y):
+    bx, by, bw, bh = cv2.boundingRect(cnt)
+    return bx <= x < bx + bw and by <= y < by + bh
+
+
 def _curved_read(gray, cands, out, fx, fy, min_contrast, binary, centred=False):
     """Second reading (#214) of outlines whose plane reading failed because the sheet is bent: `cands` are the
     (contour, polygon) pairs of the main loop, `out` the detections so far. Returns the new detections. `saddles`, `_meas`
@@ -471,18 +476,17 @@ def _curved_read(gray, cands, out, fx, fy, min_contrast, binary, centred=False):
     new = []
     budget = [_curved.MAX]
     # the largest outlines first, so that the cap leaves out the small ones; the detections come in the order of `cands`
-    order = sorted(range(len(cands)), key=lambda i: -cv2.contourArea(cands[i][0]))
+    todo = [i for i in range(len(cands)) if len(cands[i][0]) >= 56]
+    if centred:       # in a crop made for a small blob only the outline around its centre is of interest
+        mx, my = binary.shape[1] / 2, binary.shape[0] / 2
+        todo = [i for i in todo if _around(cands[i][0], mx, my)]
+    area = {i: cv2.contourArea(cands[i][0], True) for i in todo}        # signed, once
+    order = sorted(todo, key=lambda i: -abs(area[i]))
     got = {}
     for i in order:
         cnt, ap = cands[i]
         n = len(cnt)
-        if n < 56:
-            continue
-        if centred:       # in a crop made for a small blob only the outline around its centre is of interest
-            bx, by, bw, bh = cv2.boundingRect(cnt)
-            if not (bx <= binary.shape[1] / 2 < bx + bw and by <= binary.shape[0] / 2 < by + bh):
-                continue
-        ca = -cv2.contourArea(cnt, True)
+        ca = -area[i]
         if ca < .45 * (n / 4) ** 2:      # only the outer outline (not a hole) of a dark blob, not thin
             continue
         if _crossings(binary, *cv2.boundingRect(cnt)) < _curved.CROSS:
