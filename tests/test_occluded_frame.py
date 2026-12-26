@@ -299,6 +299,26 @@ def test_lens_look_reads_a_hidden_tag_after_the_look_through_the_lens(occ):
     assert [d.id for d in st.detect(img, lens=lens)] == [4]
 
 
+def test_what_the_rescue_reads_is_looked_at_through_the_lens(monkeypatch):
+    """The last look through the lens gets the rescued tag, does not rescue again, and its result is returned (#215)."""
+    from saddletag import lens as sl
+    calls, real = [], sl.relook
+
+    def relook(gray, dets, lens, **kw):
+        out = real(gray, dets, lens, **kw)
+        calls.append(([d.id for d in dets], kw["occluded"], out))
+        return out
+
+    monkeypatch.setattr(sl, "relook", relook)
+    dets = st.detect(_image(1, 4, DARK), lens=sl.Brown(K))
+    ids, occluded, out = calls[-1]
+    assert ids == [4] and occluded is False
+    assert [d.id for d in dets] == [4] and any(dets[0] is d for d in out)
+    calls.clear()
+    st.detect(_image(1, 4, DARK), lens=sl.Brown(K), occluded=np.True_)
+    assert calls and all(c[1] is True for c in calls)
+
+
 def _blob(binary, x, y, n=60):
     """A tag-like dark square with a busy pattern (40 black/white changes along the box lines)."""
     binary[y:y + n, x:x + n] = 255
@@ -344,7 +364,7 @@ def test_occl_cands_returns_at_most_the_limit_largest_first():
 
 
 def test_the_rescue_is_the_last_automatic_look(monkeypatch):
-    """A frame in which the other looks read something is not rescued: the rescue comes after them (#215)."""
+    """The rescue is tried after the other automatic looks (#215)."""
     order = []
     real_blur, real_pick = st._strong_motion, st._rescue_pick
     monkeypatch.setattr(st, "_strong_motion", lambda *a, **k: order.append("blur") or real_blur(*a, **k))

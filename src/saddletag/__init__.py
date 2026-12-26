@@ -983,7 +983,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     and after the look through `lens` (what it reads is then looked at through `lens` too). As with
     `tilted`, nothing is automatic with tilted=True or False, with small_tags="off" or refine=False, nor in nested
     calls. A tag in a backlit frame is not looked for this way.
-    What None finds, True finds too (same ID, same corners; checked on synthetic images, fakes and photos). The corners of
+    What this look finds with None, True finds too (same ID, same corners; checked on synthetic images, fakes and photos;
+    with `lens` the corners can differ by some hundredths of a pixel). The corners of
     a tag rebuilt from three sides are less exact than the others. A frame in which nothing is found takes about 1 ms longer
     with None (720p: 4.4 to 5.4-5.7 ms); a frame with a tag read is not slower. True: the same look in every frame, for
     every outline (about +1.9 ms per frame; 720p: 4.3 ms with or without a tag, vs 2.4 ms with a tag and 2.3 ms without
@@ -1315,7 +1316,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
             out += _second_pass(gray, far_small, out, fx, fy, f, FAR_SMALL_MAX, kc, up=2.0, min2=SMALL_MIN_SCORE2)
     if lens is not None:
         from .lens import relook
-        kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=occluded is True, strong_blur=bool(strong_blur))
+        kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=bool(occluded), strong_blur=bool(strong_blur))
         out = relook(gray, _dedupe(out), lens, **kw)
         if auto and not out:
             out = auto_looks(out, strong_blur is None, backlight is None)
@@ -2455,7 +2456,7 @@ class Tracker:
         self.far_tags = far_tags is None or bool(far_tags)     # small far tags next to a read tag (#195); False: never
         self.predicted = predicted is None or bool(predicted)  # last look at the predicted outline (#176); False: never
         self._step = {}                       # id -> how far each corner moved in the last frame
-        self.occluded = occluded is None or bool(occluded)     # second look in the crop (#171); False: never
+        self.occluded = occluded is None or bool(occluded)     # second look in the crop (#171), automatic look in full frames (#215); False: neither
         self.backlight = backlight
         self.strong_blur = strong_blur
         self.K, self.dist, self.size = K, dist, size
