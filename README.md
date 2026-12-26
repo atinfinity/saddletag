@@ -103,6 +103,7 @@ for d in st.detect(gray):
 | [はじめに](https://atinfinity.github.io/saddletag/user/getting-started/) | インストール、タグの印刷、1 枚の画像での検出、姿勢推定、動画での追跡 |
 | [マーカーの作り方](https://atinfinity.github.io/saddletag/user/markers/) | マーカーの各部分、作り方（`saddletag gen`）、大きさの選び方、印刷と画面表示の注意 |
 | [使い方](https://atinfinity.github.io/saddletag/user/usage/) | API（`detect` の引数、戻り値、`Tracker`、レンズモデル、調整用の定数） |
+| [API リファレンス](https://atinfinity.github.io/saddletag/user/api/) | 公開の関数・クラス・定数の書式、引数、戻り値、例外 |
 | [評価](https://atinfinity.github.io/saddletag/user/evaluation/) | 合成画像での評価（AprilTag 3、ArUco との比較）、自然画像での誤検出 |
 | [既知の弱点](https://atinfinity.github.io/saddletag/user/limitations/) | 苦手な条件と、その測定 |
 | [アルゴリズム](https://atinfinity.github.io/saddletag/dev/algorithm/) | マーカーの設計と、検出の各段階 |

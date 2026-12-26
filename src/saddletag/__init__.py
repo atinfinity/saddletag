@@ -172,7 +172,7 @@ def _is_mirror(word, tid, k, erased):
 
 # ------------------------------------------------------------------ rendering
 def module_matrix(tag_id):
-    """M x M array, 1 = white, 0 = black (border included)."""
+    """M x M array, 1 = white, 0 = black (border included). `tag_id` is 0 .. len(CODES) - 1."""
     bits = _to_bits(CODES[tag_id])
     m = np.zeros((M, M), dtype=np.uint8)
     for i in range(N):
@@ -185,12 +185,17 @@ def module_matrix(tag_id):
 
 
 def draw(tag_id, px_per_module=40, quiet=1):
+    """Marker image (uint8, white 255, black 0), square, side (M + 2 * quiet) * px_per_module px.
+    `px_per_module`: pixels per module; `quiet`: white quiet zone around the black border, in modules."""
     m = module_matrix(tag_id)
     m = np.pad(m, quiet, constant_values=1)
     return np.kron(m, np.ones((px_per_module, px_per_module), dtype=np.uint8)) * 255
 
 
 def svg(tag_id, size_mm=100.0, quiet=1):
+    """Marker as an SVG string (black rectangles on a white square, in mm).
+    `size_mm`: outer edge of the black border; the quiet zone (`quiet` modules) comes on top of it,
+    so the whole image is size_mm * (M + 2 * quiet) / M mm wide."""
     m = np.pad(module_matrix(tag_id), quiet, constant_values=1)
     k = m.shape[0]
     total = size_mm * k / M
@@ -204,7 +209,8 @@ def svg(tag_id, size_mm=100.0, quiet=1):
 
 
 def saddle_points(tag_id):
-    """Saddle locations in module coordinates (x right, y down, origin = outer TL corner)."""
+    """Saddle locations, array (n, 2), in module coordinates (x right, y down, origin = outer TL corner).
+    `tag_id` is 0 .. len(CODES) - 1."""
     bits = _to_bits(CODES[tag_id]).astype(int)
     pts = [(2 + 2 * j, 2 + 2 * i) for i in range(N) for j in range(N)]            # block centres
     for i in range(N):
@@ -227,7 +233,8 @@ _ROTS = [_rotations(c) for c in CODES]
 
 
 def object_points(tag_id, size):
-    """3-D saddle positions (z = 0) for a tag whose outer edge is `size` long. x right, y down."""
+    """3-D saddle positions, array (n, 3) with z = 0, for a tag whose outer edge is `size` long. x right, y down,
+    origin at the tag centre; the unit is that of `size`. `tag_id` is 0 .. len(CODES) - 1."""
     p = (_SADDLES[tag_id] - M / 2.0) * (size / M)
     return np.c_[p, np.zeros(len(p))]
 
@@ -259,6 +266,8 @@ class Detection:
 
     def pose(self, K, dist, size):
         """Returns rvec, tvec (tag frame: origin at centre, x right, y down, z into the tag).
+        `K`: 3x3 camera matrix; `dist`: distortion coefficients as for cv2.solvePnP (None or zeros for an undistorted
+        image); `size`: outer edge of the black border, in the unit you want `tvec` in.
         For a sharp tag the choice between the two IPPE solutions also looks at the saddles as they were measured
         (see `poses`); the value returned is always one of the two."""
         meas = getattr(self, "_meas", None)      # absent on a hand-built or old pickled Detection
@@ -274,6 +283,7 @@ class Detection:
 
     def poses(self, K, dist, size):
         """Both IPPE solutions, each LM-refined, in IPPE's order: [(rvec, tvec, rms_px), ...] (rms = reprojection RMS in px).
+        `K`, `dist`, `size` are as for `pose()`.
         The first one equals `pose()`. A plane seen from a small tag has two near-mirror solutions;
         when the two rms values are close, the direction of the tilt is not determined by this image (#45).
         On a curved sheet the saddles rebuilt from the plane fit carry no trace of the bend, and the wrong one of the two can
@@ -1188,6 +1198,7 @@ WORK_MIN, WORK_MAX = 640, 960   # auto work size: never below WORK_MIN, divide t
 
 def auto_work_size(h, w):
     """Long side (px) of the work image that `detect()` uses when `work_size` is None.
+    `h`, `w`: height and width of the image in px.
 
     The long side L is divided by the smallest integer k that brings it to WORK_MAX (960) or less, but the
     result is never below WORK_MIN (640): max(640, L / ceil(L / 960)). 1280x720 -> 640, 1920x1080 -> 960,
@@ -1200,6 +1211,8 @@ def auto_work_size(h, w):
 
 def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=None, lens=None, tilted=None, strong_blur=None, backlight=None, _quads=None, far_tags=None, _fine=True, curved=None, _top=True):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
+
+    gray: 2-D uint8 array (height, width); pixel centres are at integer coordinates.
 
     small_tags controls the second look at small quad-like blobs that did not decode in the
     work image (they are re-examined in a crop at 2x finer scale):
@@ -2068,7 +2081,8 @@ LINEARIZE = None         # optional 256-entry float32 LUT: encoded pixel value -
 
 
 def set_gamma(kind=None):
-    """Tell the dense step how the camera encodes intensity: None (linear), 'srgb', 'rec709' or a number."""
+    """Tell the dense step how the camera encodes intensity: None (linear), 'srgb', 'rec709' or a number.
+    A number g means linear light = (value / 255) ** g. The setting is global (`LINEARIZE`) and applies to later calls."""
     global LINEARIZE
     v = np.arange(256, dtype=np.float64) / 255.0
     if kind is None:
@@ -2843,7 +2857,12 @@ class Tracker:
     motion goes on: for a tag that has just stopped, the pose is right without the correction and wrong with it (by about a quarter
     of the shift the uncorrected pose had while it moved); a sudden start keeps about a quarter of its shift, a turn back about a half. `update(gray, dt)`: `dt` is the number of
     frame intervals since the previous `update()` (2.0 after one dropped frame); without it a dropped frame doubles the
-    velocity and the correction overshoots. It is not used for tracking."""
+    velocity and the correction overshoots. It is not used for tracking.
+
+    `work_size`: long side (px) of the work image of the full-frame detections (None: `auto_work_size`).
+    `margin`: how far around the predicted position a tag is searched, as a fraction of its side (8 px more).
+    `small_tags`: as in `detect`, for the full-frame detections only. `curved`: as in `detect`, for the
+    full-frame detections and the crops (None: `CURVED`)."""
 
     def __init__(self, work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=None,
                  K=None, dist=None, size=None, strong_blur=None, backlight=None, predicted=None, far_tags=None, curved=None, rolling_shutter=None):
@@ -2905,6 +2924,10 @@ class Tracker:
         return _shift(ds[0], x0, y0)
 
     def update(self, gray, dt=1.0):
+        """Detections of one video frame (list of Detection): the tracked tags are searched near their last position,
+        the full frame when needed (see the class). `gray`: 2-D uint8 array. `dt`: frame intervals since the previous
+        call (2.0 after one dropped frame); only the `rolling_shutter` correction uses it. Raises ValueError unless
+        `dt` is a finite number above 0."""
         if isinstance(dt, (bool, np.bool_)) or not isinstance(dt, (int, float, np.integer, np.floating)) or not (math.isfinite(dt) and dt > 0):
             raise ValueError("dt must be a finite number above 0")
         self.n += 1

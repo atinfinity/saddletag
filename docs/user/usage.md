@@ -1,6 +1,6 @@
 # 使い方
 
-`import saddletag as st` で使える関数・クラス・定数をまとめます。手順を追って動かしたいときは [はじめに](getting-started.md) を見てください。
+`import saddletag as st` で使える関数・クラス・定数をまとめます。手順を追って動かしたいときは [はじめに](getting-started.md) を見てください。引数の型、既定値、戻り値、例外だけを引きたいときは [API リファレンス](api.md) があります。
 
 ```python
 import cv2, numpy as np, saddletag as st
