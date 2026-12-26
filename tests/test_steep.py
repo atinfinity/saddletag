@@ -7,7 +7,6 @@ import pytest
 
 import saddletag as st
 from saddletag import _stretch
-from saddletag import lens as sl
 from saddletag import render as rd
 
 W, H, F = 1920, 1080, 1421.0
@@ -131,7 +130,7 @@ def test_a_read_on_a_tag_already_read_is_dropped(monkeypatch):
     assert len(b) == 1 and _same(a[0], b[0])
 
 
-@pytest.mark.parametrize("kw", [dict(lens=sl.Brown(K)), dict(refine=False), dict(small_tags="off"), dict(_top=False), dict(_k=1.0)])
+@pytest.mark.parametrize("kw", [dict(refine=False), dict(small_tags="off"), dict(_top=False), dict(_k=1.0)])
 def test_it_is_not_made_where_it_does_not_apply(looks, kw):
     _, img, _ = scene(SEED80)
     st.detect(img, tilted="steep", **kw)

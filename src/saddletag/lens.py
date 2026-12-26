@@ -11,12 +11,16 @@ Pixel convention: as everywhere in saddletag, integer coordinates are pixel cent
 import numpy as np
 import cv2
 
+from . import _stretch
+
 MAX_THETA = np.deg2rad(85.0)     # rays farther than this from the optical axis are not used (NaN)
 MAX_CANDIDATES = 8               # blobs (largest first) that get a rectified second look per image
 CROP_SCALE = 2.2                 # crop side = this x the diagonal of the candidate's bounding box ...
 CROP_MAX = 512                   # ... at most this many pixels
 CROP_MIN = 32
 HULL_MIN = 0.7                   # a blob must fill this fraction of its convex hull
+STEEP_CROPS = 3                  # tilted="steep": at most this many places of the image get a crop with the stretched look (#231) ...
+STEEP_PLACES = 1                 # ... and in each crop, at most this many thin blobs
 MAX_HAMMING = 1                  # a crop detection needing a 2-bit correction is dropped (misreads near the rim)
 # A candidate whose narrow side (minimum-area rectangle) is below M * MIN_MODULE_PX pixels is not looked at again:
 # its modules would be thinner than the detector's smallest module in that direction (seen almost edge-on),
@@ -204,7 +208,54 @@ def _narrow(pts):
     return float(min(cv2.minAreaRect(np.asarray(pts, np.float32).reshape(-1, 1, 2))[1]))
 
 
-def relook(gray, dets, lens, work_size=None, late=None, **kw):
+def _back(lens, v, d, sad, cor):
+    """Put the crop detection `d` (read in view `v`) into the original pixels: `sad` and `cor` are its saddles and
+    corners already mapped. False (and `d` unchanged) when no homography can be made of them."""
+    Hm, _ = cv2.findHomography(d.obj_modules.astype(np.float64), sad, 0)
+    if Hm is None:
+        return False
+    d.saddles, d.corners, d.H = sad, cor, Hm
+    plane = getattr(d, "_plane", None)
+    if plane is not None:
+        p2 = to_image(lens, v, plane)          # the corners of the plane, kept apart from the measured edge (#214)
+        d._plane = p2 if np.isfinite(p2).all() else cor
+    meas = getattr(d, "_meas", None)
+    rem = getattr(d, "_remeas", None)
+    m = to_image(lens, v, meas[1]) if meas is not None else None
+    m_ok = m is not None and np.isfinite(m).all()
+    r = to_image(lens, v, rem[1]) if rem is not None else None
+    r_ok = r is not None and np.isfinite(r).all()
+    if meas is not None and rem is not None and not (m_ok and r_ok):
+        m_ok = r_ok = False      # a stale `_meas` and its `_remeas` go together: when one is lost, keep neither
+    if meas is not None:
+        d._meas = (meas[0], m) if m_ok else None
+    if rem is not None:
+        d._remeas = (rem[0], r) if r_ok else None
+    return True
+
+
+def _stretch_in_crop(lens, v, crop, c, dg, added):
+    """`tilted="steep"` through a lens (#231): the crop `crop` of view `v` read nothing, so the stretched look
+    (`_stretch.look`) is made in it, with the same conditions as without a lens (correlation, thinness) and the
+    conditions of a crop (`MAX_HAMMING`, the centre near the candidate `c` of diagonal `dg`). What it reads goes, in the
+    original pixels, to `added`."""
+    import saddletag as st
+    from . import _stretch
+    kc = st._contrast_scale(crop)
+    got = _stretch.look(crop, st.detect, kc, [], STEEP_PLACES, st.STEEP_LEVELS, st.STEEP_MIN_SCORE0, st.STEEP_MIN_SCORE2,
+                        st.STEEP_MIN_ASPECT)
+    for d in got:
+        if d.hamming > MAX_HAMMING:
+            continue
+        sad = to_image(lens, v, d.saddles)
+        cor = to_image(lens, v, d.corners)
+        if not (np.isfinite(sad).all() and np.isfinite(cor).all()) or np.linalg.norm(cor.mean(0) - c) > 0.5 * dg:
+            continue
+        if _back(lens, v, d, sad, cor):
+            added.append(d)
+
+
+def relook(gray, dets, lens, work_size=None, late=None, steep=False, **kw):
     """Second look through `lens` (see the module docstring). `dets` are the normal detections of `gray`;
     `kw` are passed on to `detect` for the crops. A crop keeps only a detection whose centre lies within half the
     candidate's diagonal of the candidate's centre, and only one with `hamming <= MAX_HAMMING`. Returns the merged list: a crop detection replaces a normal one
@@ -214,6 +265,11 @@ def relook(gray, dets, lens, work_size=None, late=None, **kw):
     In a detection from a crop, `saddles` and `corners` are mapped back to the original pixels; `H` is the
     least-squares homography from `obj_modules` to the mapped saddles (an approximation: under a distorting lens
     no homography is exact); `blur`, `score`, `iso` and `fit` refer to the crop.
+
+    `steep` (#231, `detect(..., tilted="steep")`): the thin places of fine texture that no detection covers (at most `STEEP_CROPS`; a
+    tag seen at a very flat angle makes no blob of its own) get a view of their own, unless a crop above read something at that place, and in it the
+    stretched look (`_stretch.look`; no plain look is made there). What it reads is only added: not where a tag is already read, and a read of the same ID at the same place is
+    dropped; every other reading is as without it.
 
     `late` (#214): the list of the second readings of a bent sheet that `detect` made of `gray` (a list, changed in
     place). They only add to the plane readings: what is looked at and what is replaced follows `dets` alone, as without
@@ -240,7 +296,8 @@ def relook(gray, dets, lens, work_size=None, late=None, **kw):
         c, dg = _center(d), _diag(d)
         if _narrow(d.corners) >= thin and not any(np.linalg.norm(c - c2) < 0.25 * max(dg, d2) for c2, d2 in seen + extra):
             extra.append((c, dg))
-    new, again = [], []
+    new, again, added = [], [], []
+    readat = []
     for n, (c, dg) in enumerate(cands + blobs + extra):
         v = view(lens, c, dg)
         if v is None:
@@ -250,6 +307,7 @@ def relook(gray, dets, lens, work_size=None, late=None, **kw):
         got = st.detect(crop, work_size=max(crop.shape), tilted=False, _top=False, **kw)
         second = []
         plain = st._aside(got, second)
+        read = 0
         if (st.CURVED if kw.get("curved") is None else kw["curved"]) and kw.get("refine", True):
             st._curved_corners(crop, plain)
         # candidates of `extra` take the plane readings of their crop as second readings: they add to `dets` only
@@ -262,32 +320,30 @@ def relook(gray, dets, lens, work_size=None, late=None, **kw):
                 continue
             if np.linalg.norm(cor.mean(0) - c) > 0.5 * dg:
                 continue          # each crop answers for its own candidate only (a tag near the rim is seen obliquely)
-            Hm, _ = cv2.findHomography(d.obj_modules.astype(np.float64), sad, 0)
-            if Hm is None:
+            if not _back(lens, v, d, sad, cor):
                 continue
-            d.saddles, d.corners, d.H = sad, cor, Hm
-            plane = getattr(d, "_plane", None)
-            if plane is not None:
-                p2 = to_image(lens, v, plane)          # the corners of the plane, kept apart from the measured edge (#214)
-                d._plane = p2 if np.isfinite(p2).all() else cor
-            meas = getattr(d, "_meas", None)
-            rem = getattr(d, "_remeas", None)
-            m = to_image(lens, v, meas[1]) if meas is not None else None
-            m_ok = m is not None and np.isfinite(m).all()
-            r = to_image(lens, v, rem[1]) if rem is not None else None
-            r_ok = r is not None and np.isfinite(r).all()
-            if meas is not None and rem is not None and not (m_ok and r_ok):
-                m_ok = r_ok = False      # a stale `_meas` and its `_remeas` go together: when one is lost, keep neither
-            if meas is not None:
-                d._meas = (meas[0], m) if m_ok else None
-            if rem is not None:
-                d._remeas = (rem[0], r) if r_ok else None
+            read += 1
             if any(o.id == d.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o) for o in sink):
                 continue
             sink.append(d)
+        if read:
+            readat.append((c, dg))
+    if steep:
+        # the stretched look, in the crops of the thin places of fine texture (as without a lens) that no detection covers: a
+        # tag seen so flatly that it makes no blob of its own is there. Not at a crop that read something.
+        for _, c, _, sides in _stretch.places(gray, [st._plane_corners(d) for d in dets], STEEP_CROPS):
+            dg = float(np.hypot(*sides))
+            v = None if any(np.linalg.norm(c - c2) < 0.25 * max(dg, d2) for c2, d2 in readat) else view(lens, c, dg)
+            if v is not None:
+                _stretch_in_crop(lens, v, render_view(gray, lens, v), c, dg, added)
     keep = [o for o in dets if not any(d.id == o.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o)
                                        for d in new)]
     if late is not None:
         late[:] = again + [o for o in late if not any(d.id == o.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o)
                                                       for d in again)]
-    return new + keep
+    out = new + keep
+    if added:
+        quads = [st._plane_corners(d) for d in out]
+        out += [d for d in added if not _stretch.on_tag(d.corners.mean(0), quads, 4) and not any(
+            d.id == o.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o) for o in out)]
+    return out

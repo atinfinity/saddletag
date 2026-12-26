@@ -519,6 +519,8 @@ st.set_gamma(None)                                # 元に戻す
 | `st.WORK_MIN` | `640` | `auto_work_size` の下限 |
 | `st.WORK_MAX` | `960` | `auto_work_size` の上限 |
 | `st.lens.MAX_CANDIDATES` | `8` | `lens=` で読み直す塊の数の上限 |
+| `st.lens.STEEP_CROPS` | `3` | `lens=` と `tilted="steep"` で、引き伸ばして読む切り出しの数の上限 |
+| `st.lens.STEEP_PLACES` | `1` | その切り出し 1 つの中で、引き伸ばして読む塊の数の上限 |
 | `st.lens.MAX_THETA` | `1.4835...`（85°） | レンズモデルが使う、光軸からの角度の上限 [rad] |
 
 ## st.lens
