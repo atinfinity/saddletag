@@ -240,7 +240,6 @@ def _stretch_in_crop(lens, v, crop, c, dg, added):
     conditions of a crop (`MAX_HAMMING`, the centre near the candidate `c` of diagonal `dg`). What it reads goes, in the
     original pixels, to `added`."""
     import saddletag as st
-    from . import _stretch
     kc = st._contrast_scale(crop)
     got = _stretch.look(crop, st.detect, kc, [], STEEP_PLACES, st.STEEP_LEVELS, st.STEEP_MIN_SCORE0, st.STEEP_MIN_SCORE2,
                         st.STEEP_MIN_ASPECT)
@@ -342,8 +341,8 @@ def relook(gray, dets, lens, work_size=None, late=None, steep=False, **kw):
         late[:] = again + [o for o in late if not any(d.id == o.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o)
                                                       for d in again)]
     out = new + keep
-    if added:
-        quads = [st._plane_corners(d) for d in out]
-        out += [d for d in added if not _stretch.on_tag(d.corners.mean(0), quads, 4) and not any(
-            d.id == o.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o) for o in out)]
+    for d in added:          # one by one: two crops may have read the same tag
+        if not _stretch.on_tag(d.corners.mean(0), [st._plane_corners(o) for o in out], 4) and not any(
+                d.id == o.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o) for o in out):
+            out.append(d)
     return out

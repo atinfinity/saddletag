@@ -150,3 +150,10 @@ def test_few_looks_per_frame(looks):
     _, img, _ = _tag(SEED)
     st.detect(img, lens=LENS, tilted="steep")
     assert len(looks) <= sl.STEEP_CROPS
+
+
+def test_a_tag_read_in_two_crops_is_added_once(monkeypatch):
+    tid, img, _ = _tag(SEED)
+    real = _stretch.places
+    monkeypatch.setattr(_stretch, "places", lambda g, found=(), most=4: real(g, found, most) * (2 if g.shape == img.shape else 1))
+    assert [d.id for d in st.detect(img, lens=LENS, tilted="steep")] == [tid]

@@ -10,7 +10,7 @@ from saddletag import gen, layout, lens
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "docs" / "user" / "api.md"
-USAGE = ROOT / "docs" / "user" / "usage.md"
+TUNING = ROOT / "docs" / "user" / "tuning.md"
 
 # Public-looking names that are deliberately not in the page. Each needs a reason; the page lists them in its last section.
 EXCLUDED = {
@@ -200,8 +200,8 @@ def test_every_documented_name_exists():
 
 def test_constants_of_the_usage_page_are_listed():
     text = PAGE.read_text(encoding="utf-8")
-    usage = USAGE.read_text(encoding="utf-8").split("## 調整用の定数")[1].split("\n## ")[0]
-    names = set(re.findall(r"`st\.([A-Za-z_][A-Za-z_0-9.]*)`", usage))
+    tuning = TUNING.read_text(encoding="utf-8").split("## 調整用の定数")[1].split("\n## ")[0]
+    names = set(re.findall(r"`st\.([A-Za-z_][A-Za-z_0-9.]*)`", tuning))
     names |= {"CODES", "M", "N", "NBITS", "WORK_MIN", "WORK_MAX", "CURVED"}
     assert len(names) > 30
     missing = [n for n in sorted(names) if f"`st.{n}`" not in text]

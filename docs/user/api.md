@@ -1,6 +1,6 @@
 # API リファレンス
 
-`import saddletag as st` で使う関数・クラス・定数の、書式、引数、戻り値、例外を引くためのページです。使い方の流れは [はじめに](getting-started.md)、引数ごとの詳しい説明と動作の条件は [使い方](usage.md)、苦手な条件は [既知の弱点](limitations.md) にあります。
+`import saddletag as st` で使う関数・クラス・定数の、書式、引数、戻り値、例外を引くためのページです。使い方の流れは [はじめに](getting-started.md)、引数ごとの詳しい説明と動作の条件は [使い方](usage.md) と、そこから分けたテーマごとのページ、苦手な条件は [既知の弱点](limitations.md) にあります。
 
 | 名前 | 説明 |
 |---|---|
@@ -27,7 +27,7 @@
 - タグの座標系（`pose`、`object_points`）は、原点がタグの中心、x が右、y が下、z がタグの奥向きです。
 - `size` は黒枠の外側の一辺の長さです。単位は自由で、`pose` が返す `tvec` と `object_points` の単位は `size` と同じです。メートルで姿勢を得るなら `size=0.10` のように渡します。`svg` の `size_mm` だけは mm です。
 - `rvec` は回転ベクトル（`cv2.Rodrigues` の形式、ラジアン）、`tvec` はカメラ座標系（z が光軸）でのタグ中心の位置です。どちらも形は (3, 1) です。
-- `detect` と `Tracker.update` が受け取る画像は、レンズの歪みを補正した 8 ビットのグレースケール（形は (高さ, 幅) の `uint8`）です（[使い方](usage.md#入力は歪みを補正した画像)）。
+- `detect` と `Tracker.update` が受け取る画像は、レンズの歪みを補正した 8 ビットのグレースケール（形は (高さ, 幅) の `uint8`）です（[レンズの歪みと魚眼](lens.md#入力は歪みを補正した画像)）。
 
 以下の例は、この準備のあとに上から順に実行できます（合成画像で完結します）。
 
@@ -144,16 +144,16 @@ st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=None, len
 | 引数 | 型 | 既定 | 意味 |
 |---|---|---|---|
 | `gray` | `uint8` の配列 | 必須 | 形が (高さ, 幅) の 8 ビットのグレースケール画像 |
-| `work_size` | int, float または None | `None` | 四角形を探す作業画像の長辺 [px]。`None` は `st.auto_work_size(h, w)`。大きくすると小さいタグを拾いやすいが遅い（[work_size の自動](usage.md#work_size-の自動)） |
+| `work_size` | int, float または None | `None` | 四角形を探す作業画像の長辺 [px]。`None` は `st.auto_work_size(h, w)`。大きくすると小さいタグを拾いやすいが遅い（[work_size の自動](detect-options.md#work_size-の自動)） |
 | `refine` | bool | `True` | フル解像度でのサドル点の精緻化と、模様全体の相関の検査を行う。`False` では四角形から求めた位置をそのまま返し、`score` などは `None` |
-| `small_tags` | str または None | `None` | 小さい四角形らしい領域の見直し。`"off"`、`"auto"`、`"thorough"`。`None` は `st.SMALL_TAGS`（[small_tags](usage.md#small_tags)） |
-| `occluded` | bool または None | `None` | 指や物で黒枠が欠けたタグの探し直し。`None` は検出が 1 つもないフレームだけ、`True` は毎フレーム、`False` は行わない（[occluded](usage.md#occluded)） |
+| `small_tags` | str または None | `None` | 小さい四角形らしい領域の見直し。`"off"`、`"auto"`、`"thorough"`。`None` は `st.SMALL_TAGS`（[small_tags](detect-options.md#small_tags)） |
+| `occluded` | bool または None | `None` | 指や物で黒枠が欠けたタグの探し直し。`None` は検出が 1 つもないフレームだけ、`True` は毎フレーム、`False` は行わない（[occluded](detect-options.md#occluded)） |
 | `lens` | レンズモデルまたは None | `None` | 補正していない魚眼・広角画像用の `st.lens.Fisheye` か `st.lens.Brown`（[st.lens](#stlens)） |
-| `tilted` | bool、`"steep"` または None | `None` | 大きく傾いた細長いタグの探し直し。`None` は検出が 1 つもないフレームだけ軽く、`True` は毎フレーム広く、`False` は行わない。`"steep"` は `True` に加えて 80° 前後の細いタグを引き伸ばして読む（[tilted](usage.md#tilted)） |
-| `strong_blur` | bool または None | `None` | 強い直線ブレのタグの探し直し。`None` は検出が 1 つもないフレームだけ、`False` は行わない（[strong_blur](usage.md#strong_blur)） |
-| `backlight` | bool または None | `None` | 逆光で暗く写ったタグの探し直し。`None` は検出が 1 つもないフレームだけ、`False` は行わない（[backlight](usage.md#backlight)） |
-| `far_tags` | bool または None | `None` | 遠くの小さいタグの探し直し。`True` は大きいタグが読めたフレームでも探し、`False` は探さない（[far_tags](usage.md#far_tags)） |
-| `curved` | bool または None | `None` | 曲がった紙の読み直しと、四隅の縁からの測定。`None` は `st.CURVED`。`refine=False` では働かない（[curved](usage.md#curved)） |
+| `tilted` | bool、`"steep"` または None | `None` | 大きく傾いた細長いタグの探し直し。`None` は検出が 1 つもないフレームだけ軽く、`True` は毎フレーム広く、`False` は行わない。`"steep"` は `True` に加えて 80° 前後の細いタグを引き伸ばして読む（[tilted](detect-options.md#tilted)） |
+| `strong_blur` | bool または None | `None` | 強い直線ブレのタグの探し直し。`None` は検出が 1 つもないフレームだけ、`False` は行わない（[strong_blur](detect-options.md#strong_blur)） |
+| `backlight` | bool または None | `None` | 逆光で暗く写ったタグの探し直し。`None` は検出が 1 つもないフレームだけ、`False` は行わない（[backlight](detect-options.md#backlight)） |
+| `far_tags` | bool または None | `None` | 遠くの小さいタグの探し直し。`True` は大きいタグが読めたフレームでも探し、`False` は探さない（[far_tags](detect-options.md#far_tags)） |
+| `curved` | bool または None | `None` | 曲がった紙の読み直しと、四隅の縁からの測定。`None` は `st.CURVED`。`refine=False` では働かない（[curved](detect-options.md#curved)） |
 
 `small_tags` より後の引数は、名前をつけて渡してください（`occluded=True` のように）。間に内部用の引数があり、位置では正しく渡りません。
 
@@ -171,7 +171,7 @@ print([d.id for d in dets])                       # [3]
 dets_far = st.detect(gray, far_tags=True, small_tags="thorough")
 ```
 
-詳しい説明: [使い方](usage.md#検出-detect)、[自動の見直し](usage.md#自動の見直し)。
+詳しい説明: [使い方](usage.md#検出-detect)、[自動の見直し](detect-options.md#自動の見直し)。
 
 ### st.auto_work_size
 
@@ -192,7 +192,7 @@ st.auto_work_size(h, w)
 n = st.auto_work_size(1080, 1920)                 # 960.0
 ```
 
-詳しい説明: [work_size の自動](usage.md#work_size-の自動)。
+詳しい説明: [work_size の自動](detect-options.md#work_size-の自動)。
 
 ## st.Detection
 
@@ -250,7 +250,7 @@ Detection.poses(K, dist, size)
 sols = d.poses(K, None, 0.10)
 ```
 
-詳しい説明: [姿勢 pose と poses](usage.md#姿勢-pose-と-poses)、[既知の弱点](limitations.md#小さいタグの姿勢の外れ2-解の取り違え)。
+詳しい説明: [姿勢 pose と poses](pose.md#姿勢-pose-と-poses)、[既知の弱点](limitations.md#小さいタグの姿勢の外れ2-解の取り違え)。
 
 ### Detection.pose_cov
 
@@ -269,7 +269,7 @@ cov, ambiguous = d.pose_cov(K, None, 0.10)
 sd_deg = np.degrees(np.sqrt(np.trace(cov[:3, :3])))   # 回転の誤差の大きさ [度]
 ```
 
-詳しい説明: [姿勢の誤差 pose_cov](usage.md#姿勢の誤差-pose_cov)、[既知の弱点](limitations.md#誤差の見積もりが合わない条件)。
+詳しい説明: [姿勢の誤差 pose_cov](pose.md#姿勢の誤差-pose_cov)、[既知の弱点](limitations.md#誤差の見積もりが合わない条件)。
 
 ## st.Tracker
 
@@ -308,7 +308,7 @@ for frame in [gray, gray]:
 print(trk.full_frames)                            # 1
 ```
 
-詳しい説明: [動画 Tracker](usage.md#動画-tracker)。
+詳しい説明: [動画 Tracker](tracker.md#動画-tracker)。
 
 ### Tracker.update
 
@@ -374,7 +374,7 @@ lay = st.Layout({3: (None, (0.0, 0.0, 0.0), 0.04), 7: (None, (0.05, 0.0, 0.0), 0
 print(lay.ids)                                    # (3, 7)
 ```
 
-詳しい説明: [複数のタグの配置 Layout](usage.md#複数のタグの配置-layout)。
+詳しい説明: [複数のタグの配置 Layout](pose.md#複数のタグの配置-layout)。
 
 ### Layout.grid
 
@@ -453,7 +453,7 @@ st.set_gamma("srgb")                              # ガンマのかかった画�
 st.set_gamma(None)                                # 元に戻す
 ```
 
-詳しい説明: [画像の階調 set_gamma](usage.md#画像の階調-set_gamma)。
+詳しい説明: [画像の階調 set_gamma](tuning.md#画像の階調-set_gamma)。
 
 ## 定数
 
@@ -473,7 +473,7 @@ st.set_gamma(None)                                # 元に戻す
 | `st.MIN_SCORE` | `(0.77, 0.83)` | 模様全体の相関の下限（訂正 0 ビット、1 ビット以上） |
 | `st.DENSE_FROM` | `0.13` | ぼけの標準偏差がモジュールのこの比を超えるとき、模様全体の合わせ込みを使う。`0` で使わない |
 
-`detect` の既定値と見直しの上限、閾値は次のとおりです。意味と使いどころは [調整用の定数](usage.md#調整用の定数) にあります。
+`detect` の既定値と見直しの上限、閾値は次のとおりです。意味と使いどころは [調整用の定数](tuning.md#調整用の定数) にあります。
 
 | 名前 | 既定 | 使う引数 |
 |---|---|---|
@@ -525,7 +525,7 @@ st.set_gamma(None)                                # 元に戻す
 
 ## st.lens
 
-`detect(gray, lens=...)` に渡すレンズモデルです。補正していない魚眼や強い広角の画像を、タグの候補ごとの切り出しで読み直します（[lens=](usage.md#上級-魚眼広角レンズを補正せずに使う-lens)）。`st.lens.Fisheye` と `st.lens.Brown` は、どちらも `project`、`unproject`、`undistort` を持ちます。
+`detect(gray, lens=...)` に渡すレンズモデルです。補正していない魚眼や強い広角の画像を、タグの候補ごとの切り出しで読み直します（[lens=](lens.md#上級-魚眼広角レンズを補正せずに使う-lens)）。`st.lens.Fisheye` と `st.lens.Brown` は、どちらも `project`、`unproject`、`undistort` を持ちます。
 
 ### st.lens.Fisheye
 
