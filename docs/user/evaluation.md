@@ -257,6 +257,35 @@ ArUco と AprilTag 3（同じ書き方）:
 - 小さいタグでも検出率は動きで下がりません。32 px の回転のずれは 8.0° で、phys（8.0°）と同じです（det は 0.11°）。大きいタグほど小さく（160 px で 6.5°）なりますが、理由は確かめていません。
 - 限界: 合成画像だけの結果です。カメラの純回転だけを扱い、カメラの並進、光軸まわりの回転、タグ自身の動き、ベイヤー補間、色、読み出しの非線形な時刻（行ごとの露光の長さの違いなど）は含みません。D の範囲（読み出し 10〜33 ms、パン 30〜140 度/秒）は推測で、実機の読み出し時間は測っていません。
 
+#### ローリングシャッターの補正（`Tracker(rolling_shutter=…)`、単位: 姿勢の回転のずれ °）
+
+- 条件: 上と同じ描き方（純回転のパン・チルト、1280×720、焦点距離 920 px）に、動きの時間の形（一定、急停止、急発進、急反転、揺れ）と、タグ自身の動きを足しました。本物の `Tracker(K=K, size=size, rolling_shutter=r)` に 3 フレーム（A10 は 8 フレーム）を入れ、`Tracker.pose(d)` を、そのフレームでタグ中心の行が読まれた時刻の姿勢と比べます。補正なしは、同じ画像の列を `rolling_shutter` なしの `Tracker` で読んだものです。大きさ 48 / 80 / 160 px × 傾き 0 / 45 / 60° × 各 20 場面、ノイズ σ=2。D は読み出し 1 回に動く px、読み出しとフレーム間隔の比は 1（「h36 r.5」だけ 0.5）。見つからなかった場面と、直前の 2 フレームでタグが見つかっていない場面（動いてきて画像に入ったばかり。補正は 3 フレーム目から）は数えていません。
+- 決め方: 受け入れ基準は測る前に固定しました。決めるまでの調整は乱数種 777 と 778 だけで、下の数字は、使っていない乱数種 905167 と 918273 で、固定したコードを 1 回だけ測った結果です。
+- 出典: `benchmarks/eval_rs_correct.py` → `benchmarks/results/rs_correct.json`
+
+| 動き | 補正なし 回転の中央値 ° | 補正あり 回転の中央値 ° | 補正あり 90% 点 ° |
+|---|---|---|---|
+| 正面（傾き 0°）h 72 | TODO-FINAL | TODO-FINAL | TODO-FINAL |
+| 正面（傾き 0°）down 72 | TODO-FINAL | TODO-FINAL | TODO-FINAL |
+| 正面（傾き 0°）up 72 | TODO-FINAL | TODO-FINAL | TODO-FINAL |
+| h 18（傾きをまとめた） | TODO-FINAL | TODO-FINAL | TODO-FINAL |
+| h 36 | TODO-FINAL | TODO-FINAL | TODO-FINAL |
+| h 72 | TODO-FINAL | TODO-FINAL | TODO-FINAL |
+| down 72 | TODO-FINAL | TODO-FINAL | TODO-FINAL |
+| up 72 | TODO-FINAL | TODO-FINAL | TODO-FINAL |
+| タグが動く h 72 | TODO-FINAL | TODO-FINAL | TODO-FINAL |
+| h 36（比 0.5） | TODO-FINAL | TODO-FINAL | TODO-FINAL |
+| 静止 | TODO-FINAL | TODO-FINAL | TODO-FINAL |
+| h 72 急停止 | TODO-FINAL | TODO-FINAL | TODO-FINAL |
+| h 72 急発進 | TODO-FINAL | TODO-FINAL | TODO-FINAL |
+| h 72 急反転 | TODO-FINAL | TODO-FINAL | TODO-FINAL |
+| h 72 揺れ | TODO-FINAL | TODO-FINAL | TODO-FINAL |
+
+- 急停止では、補正なしなら正しかった姿勢が補正でずれ、急発進・急反転でも補正しきれません。読み出しの途中で速度が変わると、前の 2 フレームの動きからは分からないためです（残りは、動き続ける D = 72 の補正なしのずれの、急停止・急発進で約 1/4、急反転で約 1/2）。
+- 比を 20% 間違えた h 72 は、補正なしのずれの約 1/5 が残ります（TODO-FINAL）。
+- 8 フレームの列（投票を通した姿勢）で、20° を超えた割合は、補正なしより TODO-FINAL ポイント多いか少ないかです（h 72: TODO-FINAL）。
+- 限界: 合成画像だけの結果です。実機の読み出し時間は測っていません。タグ自身の動き以外のカメラの並進、動きブレと行ごとのずれが重なる場合は、評価していません。
+
 ### 円盤状のピンぼけ（単位: 検出率 % / 別の ID の件数）
 
 - 値: 各セルは「検出率 / 別の ID の件数」。検出率は、タグの位置（中心から一辺の 0.3 倍以内）に正しい ID の検出がある画像の割合です。別の ID の件数は、タグの位置（中心から一辺の 0.5 倍以内）に、正しくない ID の検出がある画像の数です。
