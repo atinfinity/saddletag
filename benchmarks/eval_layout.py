@@ -365,7 +365,7 @@ def cmd_table(a):
         print("| M11 | " + " | ".join(cells) + f" | {'合格' if ok else '不合格'} |")
     else:
         print("| M11 | 未測定（--speed がない） |" + " |" * len(seeds))
-    full = (speed is not None and tuple(seeds) == tuple(sorted(FINAL_SEEDS))
+    full = (bool(speed) and tuple(seeds) == tuple(sorted(FINAL_SEEDS))
             and all({r["i"] for r in rows if r["seed"] == sd} == set(range(SCENES)) for sd in seeds))
     allpass &= full
     print("全部の基準:", "合格" if allpass else "不合格" if full else f"判定できない（M11 と、乱数 {FINAL_SEEDS} だけの各 {SCENES} 場面が要る）")

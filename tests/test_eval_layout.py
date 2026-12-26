@@ -95,3 +95,5 @@ def test_table_gives_the_overall_verdict_only_for_the_two_final_seeds(tmp_path, 
     assert verdict([a, b], bad1_dropped=False) == "全部の基準: 不合格"
     for seeds, first in (([a], 0), ([1, 2], 0), ([a, b, 1], 0), ([a, b], 1)):
         assert "判定できない" in verdict(seeds, first)
+    speed.write_text("{}")                                    # an empty file is not a measurement
+    assert "判定できない" in verdict([a, b])
