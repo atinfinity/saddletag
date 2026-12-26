@@ -177,6 +177,19 @@ def test_saddletag_smoke():
         assert st.detect(free) == []
 
 
+def test_the_default_column_is_the_plain_call_on_the_same_image():
+    assert eb.OWN == ("SaddleTag", eb.DEFAULT, eb.BACKLIGHT) and eb.METHODS[:3] == eb.OWN
+    r = eb.run_task((eb.LEVELS.index(("EV-6", -6, 64, 0.01)), "behind", 96, 0, 3, False, 640, 360))
+    assert list(r["r"]) == list(eb.OWN) and set(r["hits"]) == set(eb.OWN)
+    assert all(len(h) == 3 for h in r["hits"].values())
+    assert r["r"][eb.DEFAULT]["wrong"] == 0 and r["r"][eb.BACKLIGHT]["wrong"] == 0
+    assert all(b >= a for a, b in zip(r["hits"]["SaddleTag"], r["hits"][eb.DEFAULT]))      # a read frame stays read
+    img = eb.make_image(_scene()[0], st.module_matrix(3), eb.LEVEL["EV-6"], np.random.default_rng(0))
+    got, ref = eb.detect_corners(eb.DEFAULT, img), st.detect(img)
+    assert [i for i, _ in got] == [int(d.id) for d in ref]
+    assert all(np.array_equal(c, d.corners) for (_, c), d in zip(got, ref))
+
+
 def test_baselines_read_control():
     pytest.importorskip("pupil_apriltags")
     sc, r = _scene("behind", 96, 0, 0)

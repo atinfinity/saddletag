@@ -1,6 +1,6 @@
 {
  "env": {
-  "date": "2026-12-22",
+  "date": "2026-12-26",
   "python": "3.12.13",
   "platform": "macOS-26.6.2-arm64-arm-64bit",
   "machine": "arm64",
@@ -8,7 +8,7 @@
   "opencv": "5.1.0",
   "opencv_dist": "5.1.0.95",
   "pupil_apriltags": "1.0.4.post11",
-  "saddletag": "0.2.0"
+  "saddletag": "0.3.0"
  },
  "model": {
   "paper_white": 0.8,
@@ -143,6 +143,7 @@
  ],
  "methods": [
   "SaddleTag",
+  "SaddleTag default",
   "SaddleTag backlight=True",
   "ArUco",
   "AprilTag"
@@ -156,7 +157,19 @@
     "wrong": 0,
     "far": 0,
     "loose": 0,
-    "corner_px_med": 0.103,
+    "corner_px_med": 0.1025,
+    "free_n": 50,
+    "free_images": 0,
+    "free_dets": 0
+   },
+   "SaddleTag default": {
+    "n": 360,
+    "ok": 348,
+    "rate": 0.9666666666666667,
+    "wrong": 0,
+    "far": 0,
+    "loose": 0,
+    "corner_px_med": 0.1005,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
@@ -168,7 +181,7 @@
     "wrong": 0,
     "far": 0,
     "loose": 0,
-    "corner_px_med": 0.103,
+    "corner_px_med": 0.1025,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
@@ -207,6 +220,18 @@
     "far": 0,
     "loose": 0,
     "corner_px_med": 0.1085,
+    "free_n": 50,
+    "free_images": 0,
+    "free_dets": 0
+   },
+   "SaddleTag default": {
+    "n": 360,
+    "ok": 333,
+    "rate": 0.925,
+    "wrong": 0,
+    "far": 0,
+    "loose": 0,
+    "corner_px_med": 0.116,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
@@ -261,6 +286,18 @@
     "free_images": 0,
     "free_dets": 0
    },
+   "SaddleTag default": {
+    "n": 360,
+    "ok": 324,
+    "rate": 0.9,
+    "wrong": 0,
+    "far": 0,
+    "loose": 0,
+    "corner_px_med": 0.116,
+    "free_n": 50,
+    "free_images": 0,
+    "free_dets": 0
+   },
    "SaddleTag backlight=True": {
     "n": 360,
     "ok": 323,
@@ -311,10 +348,22 @@
     "free_images": 0,
     "free_dets": 0
    },
+   "SaddleTag default": {
+    "n": 360,
+    "ok": 320,
+    "rate": 0.8888888888888888,
+    "wrong": 0,
+    "far": 0,
+    "loose": 0,
+    "corner_px_med": 0.1175,
+    "free_n": 50,
+    "free_images": 0,
+    "free_dets": 0
+   },
    "SaddleTag backlight=True": {
     "n": 360,
-    "ok": 313,
-    "rate": 0.8694444444444445,
+    "ok": 319,
+    "rate": 0.8861111111111111,
     "wrong": 0,
     "far": 0,
     "loose": 0,
@@ -355,20 +404,32 @@
     "rate": 0.4027777777777778,
     "wrong": 0,
     "far": 0,
-    "loose": 1,
+    "loose": 0,
     "corner_px_med": 0.104,
+    "free_n": 50,
+    "free_images": 0,
+    "free_dets": 0
+   },
+   "SaddleTag default": {
+    "n": 360,
+    "ok": 322,
+    "rate": 0.8944444444444445,
+    "wrong": 0,
+    "far": 0,
+    "loose": 0,
+    "corner_px_med": 0.116,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
    },
    "SaddleTag backlight=True": {
     "n": 360,
-    "ok": 299,
-    "rate": 0.8305555555555556,
+    "ok": 321,
+    "rate": 0.8916666666666667,
     "wrong": 0,
     "far": 0,
-    "loose": 1,
-    "corner_px_med": 0.115,
+    "loose": 0,
+    "corner_px_med": 0.116,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
@@ -411,14 +472,26 @@
     "free_images": 0,
     "free_dets": 0
    },
-   "SaddleTag backlight=True": {
+   "SaddleTag default": {
     "n": 360,
-    "ok": 130,
-    "rate": 0.3611111111111111,
+    "ok": 320,
+    "rate": 0.8888888888888888,
     "wrong": 0,
     "far": 0,
     "loose": 0,
-    "corner_px_med": 0.0985,
+    "corner_px_med": 0.1185,
+    "free_n": 50,
+    "free_images": 0,
+    "free_dets": 0
+   },
+   "SaddleTag backlight=True": {
+    "n": 360,
+    "ok": 320,
+    "rate": 0.8888888888888888,
+    "wrong": 0,
+    "far": 0,
+    "loose": 0,
+    "corner_px_med": 0.1185,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
@@ -455,19 +528,31 @@
     "rate": 0.6,
     "wrong": 0,
     "far": 0,
-    "loose": 1,
+    "loose": 0,
     "corner_px_med": 0.119,
+    "free_n": 50,
+    "free_images": 0,
+    "free_dets": 0
+   },
+   "SaddleTag default": {
+    "n": 360,
+    "ok": 324,
+    "rate": 0.9,
+    "wrong": 0,
+    "far": 0,
+    "loose": 0,
+    "corner_px_med": 0.124,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
    },
    "SaddleTag backlight=True": {
     "n": 360,
-    "ok": 321,
-    "rate": 0.8916666666666667,
+    "ok": 324,
+    "rate": 0.9,
     "wrong": 0,
     "far": 0,
-    "loose": 1,
+    "loose": 0,
     "corner_px_med": 0.124,
     "free_n": 50,
     "free_images": 0,
@@ -505,8 +590,20 @@
     "rate": 0.40555555555555556,
     "wrong": 0,
     "far": 0,
-    "loose": 1,
-    "corner_px_med": 0.1945,
+    "loose": 0,
+    "corner_px_med": 0.194,
+    "free_n": 50,
+    "free_images": 0,
+    "free_dets": 0
+   },
+   "SaddleTag default": {
+    "n": 360,
+    "ok": 284,
+    "rate": 0.7888888888888889,
+    "wrong": 0,
+    "far": 0,
+    "loose": 0,
+    "corner_px_med": 0.2265,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
@@ -517,8 +614,8 @@
     "rate": 0.7888888888888889,
     "wrong": 0,
     "far": 0,
-    "loose": 1,
-    "corner_px_med": 0.228,
+    "loose": 0,
+    "corner_px_med": 0.2265,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
@@ -561,14 +658,26 @@
     "free_images": 0,
     "free_dets": 0
    },
-   "SaddleTag backlight=True": {
+   "SaddleTag default": {
     "n": 360,
-    "ok": 99,
-    "rate": 0.275,
+    "ok": 218,
+    "rate": 0.6055555555555555,
     "wrong": 0,
     "far": 0,
     "loose": 0,
-    "corner_px_med": 0.195,
+    "corner_px_med": 0.2525,
+    "free_n": 50,
+    "free_images": 0,
+    "free_dets": 0
+   },
+   "SaddleTag backlight=True": {
+    "n": 360,
+    "ok": 218,
+    "rate": 0.6055555555555555,
+    "wrong": 0,
+    "far": 0,
+    "loose": 0,
+    "corner_px_med": 0.2525,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
@@ -611,14 +720,26 @@
     "free_images": 0,
     "free_dets": 0
    },
-   "SaddleTag backlight=True": {
+   "SaddleTag default": {
     "n": 360,
-    "ok": 146,
-    "rate": 0.40555555555555556,
+    "ok": 253,
+    "rate": 0.7027777777777777,
     "wrong": 0,
     "far": 0,
     "loose": 0,
-    "corner_px_med": 0.2255,
+    "corner_px_med": 0.249,
+    "free_n": 50,
+    "free_images": 0,
+    "free_dets": 0
+   },
+   "SaddleTag backlight=True": {
+    "n": 360,
+    "ok": 253,
+    "rate": 0.7027777777777777,
+    "wrong": 0,
+    "far": 0,
+    "loose": 0,
+    "corner_px_med": 0.249,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
@@ -650,6 +771,18 @@
   },
   "EV-8 Rw256": {
    "SaddleTag": {
+    "n": 360,
+    "ok": 2,
+    "rate": 0.005555555555555556,
+    "wrong": 0,
+    "far": 0,
+    "loose": 0,
+    "corner_px_med": 2.4025,
+    "free_n": 50,
+    "free_images": 0,
+    "free_dets": 0
+   },
+   "SaddleTag default": {
     "n": 360,
     "ok": 2,
     "rate": 0.005555555555555556,
@@ -704,12 +837,14 @@
   "EV-2": {
    "behind": {
     "SaddleTag": 0.35,
+    "SaddleTag default": 0.9111111111111111,
     "SaddleTag backlight=True": 0.9111111111111111,
     "ArUco": 0.7166666666666667,
     "AprilTag": 0.2
    },
    "side": {
     "SaddleTag": 0.9388888888888889,
+    "SaddleTag default": 0.9388888888888889,
     "SaddleTag backlight=True": 0.9388888888888889,
     "ArUco": 0.9388888888888889,
     "AprilTag": 0.8722222222222222
@@ -718,12 +853,14 @@
   "EV-3": {
    "behind": {
     "SaddleTag": 0.21666666666666667,
+    "SaddleTag default": 0.8888888888888888,
     "SaddleTag backlight=True": 0.8888888888888888,
     "ArUco": 0.6944444444444444,
     "AprilTag": 0.2
    },
    "side": {
     "SaddleTag": 0.9055555555555556,
+    "SaddleTag default": 0.9111111111111111,
     "SaddleTag backlight=True": 0.9055555555555556,
     "ArUco": 0.9333333333333333,
     "AprilTag": 0.8888888888888888
@@ -732,13 +869,15 @@
   "EV-4": {
    "behind": {
     "SaddleTag": 0.15,
+    "SaddleTag default": 0.8611111111111112,
     "SaddleTag backlight=True": 0.8611111111111112,
     "ArUco": 0.6666666666666666,
     "AprilTag": 0.20555555555555555
    },
    "side": {
     "SaddleTag": 0.8444444444444444,
-    "SaddleTag backlight=True": 0.8777777777777778,
+    "SaddleTag default": 0.9166666666666666,
+    "SaddleTag backlight=True": 0.9111111111111111,
     "ArUco": 0.9222222222222223,
     "AprilTag": 0.8777777777777778
    }
@@ -746,13 +885,15 @@
   "EV-5": {
    "behind": {
     "SaddleTag": 0.005555555555555556,
-    "SaddleTag backlight=True": 0.8222222222222222,
+    "SaddleTag default": 0.8888888888888888,
+    "SaddleTag backlight=True": 0.8888888888888888,
     "ArUco": 0.36666666666666664,
     "AprilTag": 0.20555555555555555
    },
    "side": {
     "SaddleTag": 0.8,
-    "SaddleTag backlight=True": 0.8388888888888889,
+    "SaddleTag default": 0.9,
+    "SaddleTag backlight=True": 0.8944444444444445,
     "ArUco": 0.9111111111111111,
     "AprilTag": 0.8555555555555555
    }
@@ -760,13 +901,15 @@
   "EV-6": {
    "behind": {
     "SaddleTag": 0.0,
-    "SaddleTag backlight=True": 0.0,
+    "SaddleTag default": 0.8944444444444445,
+    "SaddleTag backlight=True": 0.8944444444444445,
     "ArUco": 0.022222222222222223,
     "AprilTag": 0.2
    },
    "side": {
     "SaddleTag": 0.7222222222222222,
-    "SaddleTag backlight=True": 0.7222222222222222,
+    "SaddleTag default": 0.8833333333333333,
+    "SaddleTag backlight=True": 0.8833333333333333,
     "ArUco": 0.6777777777777778,
     "AprilTag": 0.8444444444444444
    }
@@ -774,13 +917,15 @@
   "EV-4 g0": {
    "behind": {
     "SaddleTag": 0.3055555555555556,
+    "SaddleTag default": 0.8888888888888888,
     "SaddleTag backlight=True": 0.8888888888888888,
     "ArUco": 0.7166666666666667,
     "AprilTag": 0.20555555555555555
    },
    "side": {
     "SaddleTag": 0.8944444444444445,
-    "SaddleTag backlight=True": 0.8944444444444445,
+    "SaddleTag default": 0.9111111111111111,
+    "SaddleTag backlight=True": 0.9111111111111111,
     "ArUco": 0.9166666666666666,
     "AprilTag": 0.85
    }
@@ -788,12 +933,14 @@
   "EV-4 g4%": {
    "behind": {
     "SaddleTag": 0.0,
+    "SaddleTag default": 0.7277777777777777,
     "SaddleTag backlight=True": 0.7277777777777777,
     "ArUco": 0.17222222222222222,
     "AprilTag": 0.2
    },
    "side": {
     "SaddleTag": 0.8111111111111111,
+    "SaddleTag default": 0.85,
     "SaddleTag backlight=True": 0.85,
     "ArUco": 0.9166666666666666,
     "AprilTag": 0.8888888888888888
@@ -802,13 +949,15 @@
   "EV-6 g4%": {
    "behind": {
     "SaddleTag": 0.0,
-    "SaddleTag backlight=True": 0.0,
+    "SaddleTag default": 0.3611111111111111,
+    "SaddleTag backlight=True": 0.3611111111111111,
     "ArUco": 0.005555555555555556,
     "AprilTag": 0.17222222222222222
    },
    "side": {
     "SaddleTag": 0.55,
-    "SaddleTag backlight=True": 0.55,
+    "SaddleTag default": 0.85,
+    "SaddleTag backlight=True": 0.85,
     "ArUco": 0.2,
     "AprilTag": 0.6833333333333333
    }
@@ -816,13 +965,15 @@
   "EV-6 Rw256": {
    "behind": {
     "SaddleTag": 0.0,
-    "SaddleTag backlight=True": 0.22777777777777777,
+    "SaddleTag default": 0.5555555555555556,
+    "SaddleTag backlight=True": 0.5555555555555556,
     "ArUco": 0.0,
     "AprilTag": 0.08888888888888889
    },
    "side": {
     "SaddleTag": 0.5666666666666667,
-    "SaddleTag backlight=True": 0.5833333333333334,
+    "SaddleTag default": 0.85,
+    "SaddleTag backlight=True": 0.85,
     "ArUco": 0.3,
     "AprilTag": 0.7166666666666667
    }
@@ -830,12 +981,14 @@
   "EV-8 Rw256": {
    "behind": {
     "SaddleTag": 0.0,
+    "SaddleTag default": 0.0,
     "SaddleTag backlight=True": 0.0,
     "ArUco": 0.0,
     "AprilTag": 0.0
    },
    "side": {
     "SaddleTag": 0.011111111111111112,
+    "SaddleTag default": 0.011111111111111112,
     "SaddleTag backlight=True": 0.011111111111111112,
     "ArUco": 0.0,
     "AprilTag": 0.0
@@ -843,49 +996,6 @@
   }
  },
  "conditions": [
-  {
-   "level": "control",
-   "layout": "none",
-   "size": 48,
-   "tilt": 60,
-   "n": 60,
-   "r": {
-    "SaddleTag": {
-     "ok": 51,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.064
-    },
-    "SaddleTag backlight=True": {
-     "ok": 51,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.064
-    },
-    "ArUco": {
-     "ok": 52,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.7565
-    },
-    "AprilTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.466
-    }
-   },
-   "hits": {
-    "SaddleTag": "111111111111011111111111101110111111101011001111111100111111",
-    "SaddleTag backlight=True": "111111111111011111111111101110111111101011001111111100111111",
-    "ArUco": "110111111111011111111111101110110111111011101111111110111111",
-    "AprilTag": "110011000001011110111100100110110101100010001000101100101110"
-   }
-  },
   {
    "level": "control",
    "layout": "none",
@@ -899,6 +1009,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.074
+    },
+    "SaddleTag default": {
+     "ok": 60,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.073
     },
     "SaddleTag backlight=True": {
      "ok": 59,
@@ -924,6 +1041,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111011111111111111111111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111011111111111111111111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111111111111111111111111111111111",
     "AprilTag": "100111111101011111111011011111111011111101111111111111111111"
@@ -937,6 +1055,13 @@
    "n": 60,
    "r": {
     "SaddleTag": {
+     "ok": 60,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.0905
+    },
+    "SaddleTag default": {
      "ok": 60,
      "wrong": 0,
      "far": 0,
@@ -967,6 +1092,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111111111111111111111111111111111"
@@ -975,87 +1101,52 @@
   {
    "level": "control",
    "layout": "none",
-   "size": 96,
+   "size": 48,
    "tilt": 60,
    "n": 60,
    "r": {
     "SaddleTag": {
-     "ok": 55,
+     "ok": 51,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.126
+     "corner_px_med": 0.064
     },
-    "SaddleTag backlight=True": {
-     "ok": 55,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.126
-    },
-    "ArUco": {
-     "ok": 57,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.651
-    },
-    "AprilTag": {
+    "SaddleTag default": {
      "ok": 54,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.5085
-    }
-   },
-   "hits": {
-    "SaddleTag": "111111111111111111101111101101111111111111011111111011111111",
-    "SaddleTag backlight=True": "111111111111111111101111101101111111111111011111111011111111",
-    "ArUco": "111111111111111111101111111101111111111111011111111111111111",
-    "AprilTag": "111111110111111111101111101101111111111111011111111011111111"
-   }
-  },
-  {
-   "level": "control",
-   "layout": "none",
-   "size": 96,
-   "tilt": 45,
-   "n": 60,
-   "r": {
-    "SaddleTag": {
-     "ok": 59,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.136
+     "corner_px_med": 0.063
     },
     "SaddleTag backlight=True": {
-     "ok": 59,
+     "ok": 51,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.136
+     "corner_px_med": 0.064
     },
     "ArUco": {
-     "ok": 60,
+     "ok": 52,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.645
+     "corner_px_med": 0.7565
     },
     "AprilTag": {
-     "ok": 60,
+     "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.502
+     "corner_px_med": 0.466
     }
    },
    "hits": {
-    "SaddleTag": "111111111111111111111111111111111111111111101111111111111111",
-    "SaddleTag backlight=True": "111111111111111111111111111111111111111111101111111111111111",
-    "ArUco": "111111111111111111111111111111111111111111111111111111111111",
-    "AprilTag": "111111111111111111111111111111111111111111111111111111111111"
+    "SaddleTag": "111111111111011111111111101110111111101011001111111100111111",
+    "SaddleTag default": "111111111111011111111111111110111111101011101111111110111111",
+    "SaddleTag backlight=True": "111111111111011111111111101110111111101011001111111100111111",
+    "ArUco": "110111111111011111111111101110110111111011101111111110111111",
+    "AprilTag": "110011000001011110111100100110110101100010001000101100101110"
    }
   },
   {
@@ -1066,6 +1157,13 @@
    "n": 60,
    "r": {
     "SaddleTag": {
+     "ok": 60,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.138
+    },
+    "SaddleTag default": {
      "ok": 60,
      "wrong": 0,
      "far": 0,
@@ -1096,52 +1194,112 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111111111111111111111111111111111"
    }
   },
   {
-   "level": "EV-2",
-   "layout": "behind",
-   "size": 48,
-   "tilt": 0,
-   "n": 30,
+   "level": "control",
+   "layout": "none",
+   "size": 96,
+   "tilt": 45,
+   "n": 60,
    "r": {
     "SaddleTag": {
-     "ok": 17,
+     "ok": 59,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.078
+     "corner_px_med": 0.136
+    },
+    "SaddleTag default": {
+     "ok": 59,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.136
     },
     "SaddleTag backlight=True": {
-     "ok": 30,
+     "ok": 59,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.077
+     "corner_px_med": 0.136
     },
     "ArUco": {
-     "ok": 30,
+     "ok": 60,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.478
+     "corner_px_med": 0.645
     },
     "AprilTag": {
-     "ok": 0,
+     "ok": 60,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": null
+     "corner_px_med": 0.502
     }
    },
    "hits": {
-    "SaddleTag": "110001000110110111011110110010",
-    "SaddleTag backlight=True": "111111111111111111111111111111",
-    "ArUco": "111111111111111111111111111111",
-    "AprilTag": "000000000000000000000000000000"
+    "SaddleTag": "111111111111111111111111111111111111111111101111111111111111",
+    "SaddleTag default": "111111111111111111111111111111111111111111101111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111111111111111101111111111111111",
+    "ArUco": "111111111111111111111111111111111111111111111111111111111111",
+    "AprilTag": "111111111111111111111111111111111111111111111111111111111111"
+   }
+  },
+  {
+   "level": "control",
+   "layout": "none",
+   "size": 96,
+   "tilt": 60,
+   "n": 60,
+   "r": {
+    "SaddleTag": {
+     "ok": 55,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.126
+    },
+    "SaddleTag default": {
+     "ok": 55,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.126
+    },
+    "SaddleTag backlight=True": {
+     "ok": 55,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.126
+    },
+    "ArUco": {
+     "ok": 57,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.651
+    },
+    "AprilTag": {
+     "ok": 54,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.5085
+    }
+   },
+   "hits": {
+    "SaddleTag": "111111111111111111101111101101111111111111011111111011111111",
+    "SaddleTag default": "111111111111111111101111101101111111111111011111111011111111",
+    "SaddleTag backlight=True": "111111111111111111101111101101111111111111011111111011111111",
+    "ArUco": "111111111111111111101111111101111111111111011111111111111111",
+    "AprilTag": "111111110111111111101111101101111111111111011111111011111111"
    }
   },
   {
@@ -1157,6 +1315,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.116
+    },
+    "SaddleTag default": {
+     "ok": 26,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1585
     },
     "SaddleTag backlight=True": {
      "ok": 26,
@@ -1182,8 +1347,60 @@
    },
    "hits": {
     "SaddleTag": "100010010001000011100000010001",
+    "SaddleTag default": "100111111111011111111011111111",
     "SaddleTag backlight=True": "100111111111011111111011111111",
     "ArUco": "100011011001001011110001010001",
+    "AprilTag": "000000000000000000000000000000"
+   }
+  },
+  {
+   "level": "EV-2",
+   "layout": "behind",
+   "size": 48,
+   "tilt": 0,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 17,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.078
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.077
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.077
+    },
+    "ArUco": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.478
+    },
+    "AprilTag": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    }
+   },
+   "hits": {
+    "SaddleTag": "110001000110110111011110110010",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
+    "ArUco": "111111111111111111111111111111",
     "AprilTag": "000000000000000000000000000000"
    }
   },
@@ -1200,6 +1417,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.125
+    },
+    "SaddleTag default": {
+     "ok": 22,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.237
     },
     "SaddleTag backlight=True": {
      "ok": 22,
@@ -1225,52 +1449,10 @@
    },
    "hits": {
     "SaddleTag": "000011000001010000010000000000",
+    "SaddleTag default": "110111011101011111111100101110",
     "SaddleTag backlight=True": "110111011101011111111100101110",
     "ArUco": "010000000001010010011000000000",
     "AprilTag": "000000000000000000000000000000"
-   }
-  },
-  {
-   "level": "EV-2",
-   "layout": "behind",
-   "size": 96,
-   "tilt": 45,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 8,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.154
-    },
-    "SaddleTag backlight=True": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.144
-    },
-    "ArUco": {
-     "ok": 28,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.479
-    },
-    "AprilTag": {
-     "ok": 4,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.2815
-    }
-   },
-   "hits": {
-    "SaddleTag": "010000000001101000000011001100",
-    "SaddleTag backlight=True": "111111111111111111111111111111",
-    "ArUco": "101111111111111111111011111111",
-    "AprilTag": "000000100000000001001001000000"
    }
   },
   {
@@ -1286,6 +1468,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.158
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1605
     },
     "SaddleTag backlight=True": {
      "ok": 30,
@@ -1311,9 +1500,61 @@
    },
    "hits": {
     "SaddleTag": "110011011111100011100111101111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
+   }
+  },
+  {
+   "level": "EV-2",
+   "layout": "behind",
+   "size": 96,
+   "tilt": 45,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 8,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.154
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.144
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.144
+    },
+    "ArUco": {
+     "ok": 28,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.479
+    },
+    "AprilTag": {
+     "ok": 4,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.2815
+    }
+   },
+   "hits": {
+    "SaddleTag": "010000000001101000000011001100",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
+    "ArUco": "101111111111111111111011111111",
+    "AprilTag": "000000100000000001001001000000"
    }
   },
   {
@@ -1329,6 +1570,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.145
+    },
+    "SaddleTag default": {
+     "ok": 26,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.147
     },
     "SaddleTag backlight=True": {
      "ok": 26,
@@ -1354,6 +1602,7 @@
    },
    "hits": {
     "SaddleTag": "000101000000001000000000000000",
+    "SaddleTag default": "111111111101111111101111101101",
     "SaddleTag backlight=True": "111111111101111111101111101101",
     "ArUco": "011111110100111101001111101101",
     "AprilTag": "000100000000000000000000000001"
@@ -1367,6 +1616,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.08549999999999999
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -1397,6 +1653,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -1410,6 +1667,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.0765
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -1440,6 +1704,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111101111111111111111111111111",
     "AprilTag": "110101111001111111111111111111"
@@ -1453,6 +1718,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 22,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.07050000000000001
+    },
+    "SaddleTag default": {
      "ok": 22,
      "wrong": 0,
      "far": 0,
@@ -1483,6 +1755,7 @@
    },
    "hits": {
     "SaddleTag": "011111110100111111101011010111",
+    "SaddleTag default": "011111110100111111101011010111",
     "SaddleTag backlight=True": "011111110100111111101011010111",
     "ArUco": "011111110100111111101111010111",
     "AprilTag": "011011110100011001001011010111"
@@ -1496,6 +1769,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.118
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -1526,6 +1806,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -1539,6 +1820,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.118
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -1569,6 +1857,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -1582,6 +1871,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 27,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.109
+    },
+    "SaddleTag default": {
      "ok": 27,
      "wrong": 0,
      "far": 0,
@@ -1612,9 +1908,61 @@
    },
    "hits": {
     "SaddleTag": "011111111111111111101110111111",
+    "SaddleTag default": "011111111111111111101110111111",
     "SaddleTag backlight=True": "011111111111111111101110111111",
     "ArUco": "011111111111111111101110111111",
     "AprilTag": "010111111111010111101110111111"
+   }
+  },
+  {
+   "level": "EV-3",
+   "layout": "behind",
+   "size": 48,
+   "tilt": 45,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 10,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.111
+    },
+    "SaddleTag default": {
+     "ok": 26,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1485
+    },
+    "SaddleTag backlight=True": {
+     "ok": 26,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1485
+    },
+    "ArUco": {
+     "ok": 12,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.551
+    },
+    "AprilTag": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    }
+   },
+   "hits": {
+    "SaddleTag": "100010010001000011100000010101",
+    "SaddleTag default": "100111111111011111111011111111",
+    "SaddleTag backlight=True": "100111111111011111111011111111",
+    "ArUco": "100010011001001011110000010001",
+    "AprilTag": "000000000000000000000000000000"
    }
   },
   {
@@ -1626,6 +1974,13 @@
    "r": {
     "SaddleTag": {
      "ok": 15,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.083
+    },
+    "SaddleTag default": {
+     "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
@@ -1655,51 +2010,9 @@
    },
    "hits": {
     "SaddleTag": "110001000110110110011110110000",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
-    "AprilTag": "000000000000000000000000000000"
-   }
-  },
-  {
-   "level": "EV-3",
-   "layout": "behind",
-   "size": 48,
-   "tilt": 45,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 10,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.111
-    },
-    "SaddleTag backlight=True": {
-     "ok": 26,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.1485
-    },
-    "ArUco": {
-     "ok": 12,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.551
-    },
-    "AprilTag": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    }
-   },
-   "hits": {
-    "SaddleTag": "100010010001000011100000010101",
-    "SaddleTag backlight=True": "100111111111011111111011111111",
-    "ArUco": "100010011001001011110000010001",
     "AprilTag": "000000000000000000000000000000"
    }
   },
@@ -1716,6 +2029,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.131
+    },
+    "SaddleTag default": {
+     "ok": 20,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1935
     },
     "SaddleTag backlight=True": {
      "ok": 20,
@@ -1741,6 +2061,7 @@
    },
    "hits": {
     "SaddleTag": "000011000001010000010000000000",
+    "SaddleTag default": "110111001101011111111100100110",
     "SaddleTag backlight=True": "110111001101011111111100100110",
     "ArUco": "010000000001010010011000000000",
     "AprilTag": "000000000000000000000000000000"
@@ -1759,6 +2080,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.1555
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.159
     },
     "SaddleTag backlight=True": {
      "ok": 30,
@@ -1784,6 +2112,7 @@
    },
    "hits": {
     "SaddleTag": "010000000001000000000000000000",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -1802,6 +2131,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.145
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.149
     },
     "SaddleTag backlight=True": {
      "ok": 30,
@@ -1827,6 +2163,7 @@
    },
    "hits": {
     "SaddleTag": "000000000001000010100010001000",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "101111111111111111111011111111",
     "AprilTag": "000000100000000001001001000000"
@@ -1841,6 +2178,13 @@
    "r": {
     "SaddleTag": {
      "ok": 2,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1505
+    },
+    "SaddleTag default": {
+     "ok": 24,
      "wrong": 0,
      "far": 0,
      "loose": 0,
@@ -1870,6 +2214,7 @@
    },
    "hits": {
     "SaddleTag": "000101000000000000000000000000",
+    "SaddleTag default": "111111111101111101001111101101",
     "SaddleTag backlight=True": "111111111101111101001111101101",
     "ArUco": "010111110100111001001111101101",
     "AprilTag": "000100000000000000000000000001"
@@ -1883,6 +2228,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.086
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -1913,6 +2265,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -1927,6 +2280,13 @@
    "r": {
     "SaddleTag": {
      "ok": 28,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.082
+    },
+    "SaddleTag default": {
+     "ok": 29,
      "wrong": 0,
      "far": 0,
      "loose": 0,
@@ -1956,6 +2316,7 @@
    },
    "hits": {
     "SaddleTag": "111101111101111111111111111111",
+    "SaddleTag default": "111111111101111111111111111111",
     "SaddleTag backlight=True": "111101111101111111111111111111",
     "ArUco": "111101111111111111111111111111",
     "AprilTag": "110101111101111111111111111111"
@@ -1969,6 +2330,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 18,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.0695
+    },
+    "SaddleTag default": {
      "ok": 18,
      "wrong": 0,
      "far": 0,
@@ -1999,6 +2367,7 @@
    },
    "hits": {
     "SaddleTag": "011111110100011001001011010111",
+    "SaddleTag default": "011111110100011001001011010111",
     "SaddleTag backlight=True": "011111110100011001001011010111",
     "ArUco": "011111110100111111101011010111",
     "AprilTag": "011011110100011001001011010111"
@@ -2012,6 +2381,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1195
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -2042,6 +2418,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -2055,6 +2432,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.118
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -2085,6 +2469,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -2098,6 +2483,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 27,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.113
+    },
+    "SaddleTag default": {
      "ok": 27,
      "wrong": 0,
      "far": 0,
@@ -2128,52 +2520,10 @@
    },
    "hits": {
     "SaddleTag": "011111111111111111101110111111",
+    "SaddleTag default": "011111111111111111101110111111",
     "SaddleTag backlight=True": "011111111111111111101110111111",
     "ArUco": "011111111111111111101110111111",
     "AprilTag": "011111111111011111101110111111"
-   }
-  },
-  {
-   "level": "EV-4",
-   "layout": "behind",
-   "size": 48,
-   "tilt": 0,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 12,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.07050000000000001
-    },
-    "SaddleTag backlight=True": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.082
-    },
-    "ArUco": {
-     "ok": 29,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.521
-    },
-    "AprilTag": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    }
-   },
-   "hits": {
-    "SaddleTag": "000001000110110110010110110000",
-    "SaddleTag backlight=True": "111111111111111111111111111111",
-    "ArUco": "111111111111101111111111111111",
-    "AprilTag": "000000000000000000000000000000"
    }
   },
   {
@@ -2189,6 +2539,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.11449999999999999
+    },
+    "SaddleTag default": {
+     "ok": 24,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1355
     },
     "SaddleTag backlight=True": {
      "ok": 24,
@@ -2214,8 +2571,60 @@
    },
    "hits": {
     "SaddleTag": "000010010001000001100000000100",
+    "SaddleTag default": "100111011101011111111111011111",
     "SaddleTag backlight=True": "100111011101011111111111011111",
     "ArUco": "100010001001001011110000010001",
+    "AprilTag": "000000000000000000000000000000"
+   }
+  },
+  {
+   "level": "EV-4",
+   "layout": "behind",
+   "size": 48,
+   "tilt": 0,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 12,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.07050000000000001
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.082
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.082
+    },
+    "ArUco": {
+     "ok": 29,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.521
+    },
+    "AprilTag": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    }
+   },
+   "hits": {
+    "SaddleTag": "000001000110110110010110110000",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
+    "ArUco": "111111111111101111111111111111",
     "AprilTag": "000000000000000000000000000000"
    }
   },
@@ -2232,6 +2641,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.1275
+    },
+    "SaddleTag default": {
+     "ok": 19,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.184
     },
     "SaddleTag backlight=True": {
      "ok": 19,
@@ -2257,6 +2673,7 @@
    },
    "hits": {
     "SaddleTag": "000001000001010000010000000000",
+    "SaddleTag default": "110011001101011111111100100110",
     "SaddleTag backlight=True": "110011001101011111111100100110",
     "ArUco": "010000000001000010011000000000",
     "AprilTag": "000000000000000000000000000000"
@@ -2275,6 +2692,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.15
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.16
     },
     "SaddleTag backlight=True": {
      "ok": 30,
@@ -2300,6 +2724,7 @@
    },
    "hits": {
     "SaddleTag": "000000000001000000000000000000",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -2318,6 +2743,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.1405
+    },
+    "SaddleTag default": {
+     "ok": 29,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.145
     },
     "SaddleTag backlight=True": {
      "ok": 29,
@@ -2343,6 +2775,7 @@
    },
    "hits": {
     "SaddleTag": "000000000001000000000000001000",
+    "SaddleTag default": "111111111111111111111011111111",
     "SaddleTag backlight=True": "111111111111111111111011111111",
     "ArUco": "111111111011111111111011111111",
     "AprilTag": "000000100000000001001001000000"
@@ -2361,6 +2794,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.1575
+    },
+    "SaddleTag default": {
+     "ok": 23,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.152
     },
     "SaddleTag backlight=True": {
      "ok": 23,
@@ -2386,6 +2826,7 @@
    },
    "hits": {
     "SaddleTag": "000101000000000000000000000000",
+    "SaddleTag default": "111111110101111101001111101101",
     "SaddleTag backlight=True": "111111110101111101001111101101",
     "ArUco": "010111110000101001001111101101",
     "AprilTag": "000100000000001000000000000001"
@@ -2400,6 +2841,13 @@
    "r": {
     "SaddleTag": {
      "ok": 28,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.0905
+    },
+    "SaddleTag default": {
+     "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
@@ -2429,6 +2877,7 @@
    },
    "hits": {
     "SaddleTag": "111111111110111111111111110111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -2448,12 +2897,19 @@
      "loose": 0,
      "corner_px_med": 0.0785
     },
-    "SaddleTag backlight=True": {
-     "ok": 27,
+    "SaddleTag default": {
+     "ok": 29,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.079
+     "corner_px_med": 0.081
+    },
+    "SaddleTag backlight=True": {
+     "ok": 29,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.081
     },
     "ArUco": {
      "ok": 29,
@@ -2472,7 +2928,8 @@
    },
    "hits": {
     "SaddleTag": "100100111101111111111011111111",
-    "SaddleTag backlight=True": "110101111101111111111111111111",
+    "SaddleTag default": "111111111101111111111111111111",
+    "SaddleTag backlight=True": "111111111101111111111111111111",
     "ArUco": "111111111101111111111111111111",
     "AprilTag": "110101111101111111111111111111"
    }
@@ -2491,12 +2948,19 @@
      "loose": 0,
      "corner_px_med": 0.0725
     },
-    "SaddleTag backlight=True": {
-     "ok": 15,
+    "SaddleTag default": {
+     "ok": 20,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.073
+     "corner_px_med": 0.074
+    },
+    "SaddleTag backlight=True": {
+     "ok": 19,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.075
     },
     "ArUco": {
      "ok": 20,
@@ -2515,7 +2979,8 @@
    },
    "hits": {
     "SaddleTag": "010011110100011001001010010011",
-    "SaddleTag backlight=True": "010011110100011001001010010111",
+    "SaddleTag default": "111111110100111001001011010111",
+    "SaddleTag backlight=True": "111011110100111001001011010111",
     "ArUco": "111111110100111001001011010111",
     "AprilTag": "001011110100011001001010010111"
    }
@@ -2528,6 +2993,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.121
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -2558,6 +3030,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -2571,6 +3044,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1155
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -2601,6 +3081,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -2614,6 +3095,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 26,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.111
+    },
+    "SaddleTag default": {
      "ok": 26,
      "wrong": 0,
      "far": 0,
@@ -2644,9 +3132,61 @@
    },
    "hits": {
     "SaddleTag": "010111111111111111101110111111",
+    "SaddleTag default": "010111111111111111101110111111",
     "SaddleTag backlight=True": "010111111111111111101110111111",
     "ArUco": "011111111111111111101110111111",
     "AprilTag": "011111111111011111101110111111"
+   }
+  },
+  {
+   "level": "EV-5",
+   "layout": "behind",
+   "size": 48,
+   "tilt": 45,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
+    "SaddleTag default": {
+     "ok": 24,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1395
+    },
+    "SaddleTag backlight=True": {
+     "ok": 24,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1395
+    },
+    "ArUco": {
+     "ok": 6,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.9645
+    },
+    "AprilTag": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    }
+   },
+   "hits": {
+    "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "100111111101011111111011011111",
+    "SaddleTag backlight=True": "100111111101011111111011011111",
+    "ArUco": "100000001001001010000001000000",
+    "AprilTag": "000000000000000000000000000000"
    }
   },
   {
@@ -2662,6 +3202,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.075
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.082
     },
     "SaddleTag backlight=True": {
      "ok": 30,
@@ -2687,51 +3234,9 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000010000",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "000100000000000000010000000001",
-    "AprilTag": "000000000000000000000000000000"
-   }
-  },
-  {
-   "level": "EV-5",
-   "layout": "behind",
-   "size": 48,
-   "tilt": 45,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    },
-    "SaddleTag backlight=True": {
-     "ok": 23,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.138
-    },
-    "ArUco": {
-     "ok": 6,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.9645
-    },
-    "AprilTag": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    }
-   },
-   "hits": {
-    "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "100111111001011111111011011111",
-    "ArUco": "100000001001001010000001000000",
     "AprilTag": "000000000000000000000000000000"
    }
   },
@@ -2749,12 +3254,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 15,
+    "SaddleTag default": {
+     "ok": 19,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.16
+     "corner_px_med": 0.188
+    },
+    "SaddleTag backlight=True": {
+     "ok": 19,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.188
     },
     "ArUco": {
      "ok": 3,
@@ -2773,7 +3285,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "110011001001011010111100000110",
+    "SaddleTag default": "110111001101011110111100100110",
+    "SaddleTag backlight=True": "110111001101011110111100100110",
     "ArUco": "010000000001010000000000000000",
     "AprilTag": "000000000000000000000000000000"
    }
@@ -2791,6 +3304,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": null
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.161
     },
     "SaddleTag backlight=True": {
      "ok": 30,
@@ -2816,6 +3336,7 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111101111001101111100",
     "AprilTag": "111111111111111111111111111111"
@@ -2835,8 +3356,15 @@
      "loose": 0,
      "corner_px_med": null
     },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1525
+    },
     "SaddleTag backlight=True": {
-     "ok": 28,
+     "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
@@ -2859,7 +3387,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "111111111101111111111011111111",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "011111111011011000101011101001",
     "AprilTag": "000000100000000001001001000000"
    }
@@ -2878,12 +3407,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 22,
+    "SaddleTag default": {
+     "ok": 27,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.157
+     "corner_px_med": 0.163
+    },
+    "SaddleTag backlight=True": {
+     "ok": 27,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.163
     },
     "ArUco": {
      "ok": 11,
@@ -2902,7 +3438,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "111111110100111101001111101101",
+    "SaddleTag default": "111111111111111111101111101101",
+    "SaddleTag backlight=True": "111111111111111111101111101101",
     "ArUco": "000001110000000001001011101101",
     "AprilTag": "000100000000001000000000000001"
    }
@@ -2920,6 +3457,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.0905
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.092
     },
     "SaddleTag backlight=True": {
      "ok": 30,
@@ -2945,6 +3489,7 @@
    },
    "hits": {
     "SaddleTag": "111111111110111111101111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -2964,12 +3509,19 @@
      "loose": 0,
      "corner_px_med": 0.084
     },
-    "SaddleTag backlight=True": {
-     "ok": 25,
+    "SaddleTag default": {
+     "ok": 28,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.089
+     "corner_px_med": 0.091
+    },
+    "SaddleTag backlight=True": {
+     "ok": 28,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.091
     },
     "ArUco": {
      "ok": 29,
@@ -2988,7 +3540,8 @@
    },
    "hits": {
     "SaddleTag": "000100111100110111111011111111",
-    "SaddleTag backlight=True": "110101111100110111111111111111",
+    "SaddleTag default": "111101111101111111111111111111",
+    "SaddleTag backlight=True": "111101111101111111111111111111",
     "ArUco": "111111111101111111111111111111",
     "AprilTag": "110101011100101111111111011111"
    }
@@ -3007,12 +3560,19 @@
      "loose": 0,
      "corner_px_med": 0.085
     },
-    "SaddleTag backlight=True": {
-     "ok": 12,
+    "SaddleTag default": {
+     "ok": 18,
      "wrong": 0,
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.086
+    },
+    "SaddleTag backlight=True": {
+     "ok": 17,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.087
     },
     "ArUco": {
      "ok": 18,
@@ -3031,7 +3591,8 @@
    },
    "hits": {
     "SaddleTag": "010011010100011000001000010011",
-    "SaddleTag backlight=True": "010011010100011000001000010111",
+    "SaddleTag default": "011111110100011001001011010111",
+    "SaddleTag backlight=True": "011111110100011001001001010111",
     "ArUco": "011111110100011001001011010111",
     "AprilTag": "011011110100011001001010010111"
    }
@@ -3044,6 +3605,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1115
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -3074,6 +3642,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -3087,6 +3656,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.11
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -3117,6 +3693,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -3133,15 +3710,22 @@
      "ok": 24,
      "wrong": 0,
      "far": 0,
-     "loose": 1,
-     "corner_px_med": 0.1175
+     "loose": 0,
+     "corner_px_med": 0.117
     },
-    "SaddleTag backlight=True": {
-     "ok": 24,
+    "SaddleTag default": {
+     "ok": 26,
      "wrong": 0,
      "far": 0,
-     "loose": 1,
-     "corner_px_med": 0.1175
+     "loose": 0,
+     "corner_px_med": 0.1165
+    },
+    "SaddleTag backlight=True": {
+     "ok": 26,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1165
     },
     "ArUco": {
      "ok": 27,
@@ -3160,52 +3744,10 @@
    },
    "hits": {
     "SaddleTag": "010111111111100111101110111111",
-    "SaddleTag backlight=True": "010111111111100111101110111111",
+    "SaddleTag default": "010111111111111111101110111111",
+    "SaddleTag backlight=True": "010111111111111111101110111111",
     "ArUco": "011111111111111111101110111111",
     "AprilTag": "010111111111011111101110111111"
-   }
-  },
-  {
-   "level": "EV-6",
-   "layout": "behind",
-   "size": 48,
-   "tilt": 0,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    },
-    "SaddleTag backlight=True": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    },
-    "ArUco": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    },
-    "AprilTag": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    }
-   },
-   "hits": {
-    "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "000000000000000000000000000000",
-    "ArUco": "000000000000000000000000000000",
-    "AprilTag": "000000000000000000000000000000"
    }
   },
   {
@@ -3222,12 +3764,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 0,
+    "SaddleTag default": {
+     "ok": 25,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": null
+     "corner_px_med": 0.15
+    },
+    "SaddleTag backlight=True": {
+     "ok": 25,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.15
     },
     "ArUco": {
      "ok": 0,
@@ -3246,7 +3795,59 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "000000000000000000000000000000",
+    "SaddleTag default": "100111111101011111111011111111",
+    "SaddleTag backlight=True": "100111111101011111111011111111",
+    "ArUco": "000000000000000000000000000000",
+    "AprilTag": "000000000000000000000000000000"
+   }
+  },
+  {
+   "level": "EV-6",
+   "layout": "behind",
+   "size": 48,
+   "tilt": 0,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1015
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1015
+    },
+    "ArUco": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
+    "AprilTag": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    }
+   },
+   "hits": {
+    "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
    }
@@ -3265,12 +3866,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 0,
+    "SaddleTag default": {
+     "ok": 20,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": null
+     "corner_px_med": 0.20650000000000002
+    },
+    "SaddleTag backlight=True": {
+     "ok": 20,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.20650000000000002
     },
     "ArUco": {
      "ok": 0,
@@ -3289,7 +3897,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "000000000000000000000000000000",
+    "SaddleTag default": "110111001101011111111100100110",
+    "SaddleTag backlight=True": "110111001101011111111100100110",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
    }
@@ -3308,12 +3917,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 0,
+    "SaddleTag default": {
+     "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": null
+     "corner_px_med": 0.156
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.156
     },
     "ArUco": {
      "ok": 2,
@@ -3332,7 +3948,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "000000000000000000000000000000",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "000000000001000001000000000000",
     "AprilTag": "111111111111111111111111111111"
    }
@@ -3351,12 +3968,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 0,
+    "SaddleTag default": {
+     "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": null
+     "corner_px_med": 0.1435
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1435
     },
     "ArUco": {
      "ok": 1,
@@ -3375,7 +3999,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "000000000000000000000000000000",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "000000000000000000000000001000",
     "AprilTag": "000000100000000001001001000000"
    }
@@ -3394,12 +4019,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 0,
+    "SaddleTag default": {
+     "ok": 26,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": null
+     "corner_px_med": 0.1555
+    },
+    "SaddleTag backlight=True": {
+     "ok": 26,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1555
     },
     "ArUco": {
      "ok": 1,
@@ -3418,7 +4050,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "000000000000000000000000000000",
+    "SaddleTag default": "111111111110111111101111101101",
+    "SaddleTag backlight=True": "111111111110111111101111101101",
     "ArUco": "000000000000000000000000000100",
     "AprilTag": "000100000000000000000000000001"
    }
@@ -3437,12 +4070,19 @@
      "loose": 0,
      "corner_px_med": 0.1
     },
-    "SaddleTag backlight=True": {
-     "ok": 26,
+    "SaddleTag default": {
+     "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.1
+     "corner_px_med": 0.1015
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1015
     },
     "ArUco": {
      "ok": 29,
@@ -3461,7 +4101,8 @@
    },
    "hits": {
     "SaddleTag": "111111111110111111100111110111",
-    "SaddleTag backlight=True": "111111111110111111100111110111",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111110111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
    }
@@ -3480,12 +4121,19 @@
      "loose": 0,
      "corner_px_med": 0.099
     },
-    "SaddleTag backlight=True": {
-     "ok": 18,
+    "SaddleTag default": {
+     "ok": 27,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.099
+     "corner_px_med": 0.104
+    },
+    "SaddleTag backlight=True": {
+     "ok": 27,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.104
     },
     "ArUco": {
      "ok": 21,
@@ -3504,7 +4152,8 @@
    },
    "hits": {
     "SaddleTag": "000100011100110111111010011111",
-    "SaddleTag backlight=True": "000100011100110111111010011111",
+    "SaddleTag default": "110101111101111111111111111111",
+    "SaddleTag backlight=True": "110101111101111111111111111111",
     "ArUco": "000001111000111111111111110111",
     "AprilTag": "100101111100111111011111011111"
    }
@@ -3523,12 +4172,19 @@
      "loose": 0,
      "corner_px_med": 0.11049999999999999
     },
-    "SaddleTag backlight=True": {
-     "ok": 8,
+    "SaddleTag default": {
+     "ok": 16,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.11049999999999999
+     "corner_px_med": 0.105
+    },
+    "SaddleTag backlight=True": {
+     "ok": 16,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.105
     },
     "ArUco": {
      "ok": 12,
@@ -3547,7 +4203,8 @@
    },
    "hits": {
     "SaddleTag": "000001010100011000001000010001",
-    "SaddleTag backlight=True": "000001010100011000001000010001",
+    "SaddleTag default": "011111110100011001001001010101",
+    "SaddleTag backlight=True": "011111110100011001001001010101",
     "ArUco": "000101110000011000001010010111",
     "AprilTag": "001011110100011001001010010111"
    }
@@ -3560,6 +4217,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.092
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -3590,6 +4254,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "100110100010101011101111001101",
     "AprilTag": "111111111111111111111111111111"
@@ -3609,12 +4274,19 @@
      "loose": 0,
      "corner_px_med": 0.098
     },
-    "SaddleTag backlight=True": {
-     "ok": 29,
+    "SaddleTag default": {
+     "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.098
+     "corner_px_med": 0.101
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.101
     },
     "ArUco": {
      "ok": 22,
@@ -3633,7 +4305,8 @@
    },
    "hits": {
     "SaddleTag": "111111011111111111111111111111",
-    "SaddleTag backlight=True": "111111011111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "011100111101111111001111101101",
     "AprilTag": "111111111111111111111111111111"
    }
@@ -3652,12 +4325,19 @@
      "loose": 0,
      "corner_px_med": 0.108
     },
-    "SaddleTag backlight=True": {
-     "ok": 19,
+    "SaddleTag default": {
+     "ok": 26,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.108
+     "corner_px_med": 0.1135
+    },
+    "SaddleTag backlight=True": {
+     "ok": 26,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1135
     },
     "ArUco": {
      "ok": 21,
@@ -3676,7 +4356,8 @@
    },
    "hits": {
     "SaddleTag": "010011010111000111100110111111",
-    "SaddleTag backlight=True": "010011010111000111100110111111",
+    "SaddleTag default": "010111111111111111101110111111",
+    "SaddleTag backlight=True": "010111111111111111101110111111",
     "ArUco": "010111111111010110101010011111",
     "AprilTag": "010111111111011111101010111111"
    }
@@ -3694,6 +4375,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.08499999999999999
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.0835
     },
     "SaddleTag backlight=True": {
      "ok": 30,
@@ -3719,6 +4407,7 @@
    },
    "hits": {
     "SaddleTag": "110001000110110110010110110000",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "000000000000000000000000000000"
@@ -3737,6 +4426,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.125
+    },
+    "SaddleTag default": {
+     "ok": 26,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1525
     },
     "SaddleTag backlight=True": {
      "ok": 26,
@@ -3762,6 +4458,7 @@
    },
    "hits": {
     "SaddleTag": "100110010001000011100000010101",
+    "SaddleTag default": "100111111111011111111111011111",
     "SaddleTag backlight=True": "100111111111011111111111011111",
     "ArUco": "100010011001001011110001010001",
     "AprilTag": "000000000000000000000000000000"
@@ -3780,6 +4477,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.121
+    },
+    "SaddleTag default": {
+     "ok": 21,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.233
     },
     "SaddleTag backlight=True": {
      "ok": 21,
@@ -3805,6 +4509,7 @@
    },
    "hits": {
     "SaddleTag": "000011000001010000010000000000",
+    "SaddleTag default": "110111001101011111111100101110",
     "SaddleTag backlight=True": "110111001101011111111100101110",
     "ArUco": "010010000001010010011000000100",
     "AprilTag": "000000000000000000000000000000"
@@ -3823,6 +4528,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.1335
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.135
     },
     "SaddleTag backlight=True": {
      "ok": 30,
@@ -3848,6 +4560,7 @@
    },
    "hits": {
     "SaddleTag": "111010111111000001000010101000",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -3866,6 +4579,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.1305
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.13
     },
     "SaddleTag backlight=True": {
      "ok": 30,
@@ -3891,6 +4611,7 @@
    },
    "hits": {
     "SaddleTag": "011100000011000001001000001000",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111011111011",
     "AprilTag": "000000100000000001001001000000"
@@ -3909,6 +4630,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.138
+    },
+    "SaddleTag default": {
+     "ok": 23,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.135
     },
     "SaddleTag backlight=True": {
      "ok": 23,
@@ -3934,6 +4662,7 @@
    },
    "hits": {
     "SaddleTag": "000101000000001000000000000000",
+    "SaddleTag default": "111111110100111111001111101101",
     "SaddleTag backlight=True": "111111110100111111001111101101",
     "ArUco": "010111110100111101001111101101",
     "AprilTag": "000100000000001000000000000001"
@@ -3947,6 +4676,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.093
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -3977,6 +4713,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -3996,12 +4733,19 @@
      "loose": 0,
      "corner_px_med": 0.077
     },
-    "SaddleTag backlight=True": {
-     "ok": 27,
+    "SaddleTag default": {
+     "ok": 29,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.077
+     "corner_px_med": 0.075
+    },
+    "SaddleTag backlight=True": {
+     "ok": 29,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.075
     },
     "ArUco": {
      "ok": 29,
@@ -4020,7 +4764,8 @@
    },
    "hits": {
     "SaddleTag": "110101111101111111111111111111",
-    "SaddleTag backlight=True": "110101111101111111111111111111",
+    "SaddleTag default": "111111111101111111111111111111",
+    "SaddleTag backlight=True": "111111111101111111111111111111",
     "ArUco": "111101111111111111111111111111",
     "AprilTag": "010101111000111111111111111111"
    }
@@ -4039,12 +4784,19 @@
      "loose": 0,
      "corner_px_med": 0.085
     },
-    "SaddleTag backlight=True": {
-     "ok": 17,
+    "SaddleTag default": {
+     "ok": 18,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.085
+     "corner_px_med": 0.0825
+    },
+    "SaddleTag backlight=True": {
+     "ok": 18,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.0825
     },
     "ArUco": {
      "ok": 19,
@@ -4063,7 +4815,8 @@
    },
    "hits": {
     "SaddleTag": "011011110100011001001011010111",
-    "SaddleTag backlight=True": "011011110100011001001011010111",
+    "SaddleTag default": "011111110100011001001011010111",
+    "SaddleTag backlight=True": "011111110100011001001011010111",
     "ArUco": "011111110100111001001011010111",
     "AprilTag": "001011010100011001001010010111"
    }
@@ -4076,6 +4829,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.14
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -4106,6 +4866,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -4119,6 +4880,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.133
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -4149,6 +4917,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -4165,14 +4934,21 @@
      "ok": 27,
      "wrong": 0,
      "far": 0,
-     "loose": 1,
+     "loose": 0,
+     "corner_px_med": 0.129
+    },
+    "SaddleTag default": {
+     "ok": 27,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
      "corner_px_med": 0.129
     },
     "SaddleTag backlight=True": {
      "ok": 27,
      "wrong": 0,
      "far": 0,
-     "loose": 1,
+     "loose": 0,
      "corner_px_med": 0.129
     },
     "ArUco": {
@@ -4192,6 +4968,7 @@
    },
    "hits": {
     "SaddleTag": "011111111111111111101110111111",
+    "SaddleTag default": "011111111111111111101110111111",
     "SaddleTag backlight=True": "011111111111111111101110111111",
     "ArUco": "011111111111111111101110111111",
     "AprilTag": "010111111111011111101110111111"
@@ -4210,6 +4987,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": null
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1915
     },
     "SaddleTag backlight=True": {
      "ok": 30,
@@ -4235,6 +5019,7 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
@@ -4253,6 +5038,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": null
+    },
+    "SaddleTag default": {
+     "ok": 16,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.20450000000000002
     },
     "SaddleTag backlight=True": {
      "ok": 16,
@@ -4278,6 +5070,7 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "100111011001001011110001010101",
     "SaddleTag backlight=True": "100111011001001011110001010101",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
@@ -4296,6 +5089,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": null
+    },
+    "SaddleTag default": {
+     "ok": 8,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1885
     },
     "SaddleTag backlight=True": {
      "ok": 8,
@@ -4321,6 +5121,7 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "010011001001010000011000000000",
     "SaddleTag backlight=True": "010011001001010000011000000000",
     "ArUco": "000000000001000000000000000000",
     "AprilTag": "000000000000000000000000000000"
@@ -4339,6 +5140,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": null
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.369
     },
     "SaddleTag backlight=True": {
      "ok": 30,
@@ -4364,6 +5172,7 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "110101111110101001000101010001",
     "AprilTag": "111111111111111111111111111111"
@@ -4382,6 +5191,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": null
+    },
+    "SaddleTag default": {
+     "ok": 27,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.349
     },
     "SaddleTag backlight=True": {
      "ok": 27,
@@ -4407,6 +5223,7 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "111111111111111011111011111011",
     "SaddleTag backlight=True": "111111111111111011111011111011",
     "ArUco": "010111010000110000001011000000",
     "AprilTag": "000000100000000001001001000000"
@@ -4425,6 +5242,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": null
+    },
+    "SaddleTag default": {
+     "ok": 20,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.322
     },
     "SaddleTag backlight=True": {
      "ok": 20,
@@ -4450,6 +5274,7 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "010111110100111101001111101101",
     "SaddleTag backlight=True": "010111110100111101001111101101",
     "ArUco": "000000000000000000000101100100",
     "AprilTag": "000100000000000000000000000001"
@@ -4468,6 +5293,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.2075
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.2145
     },
     "SaddleTag backlight=True": {
      "ok": 30,
@@ -4493,6 +5325,7 @@
    },
    "hits": {
     "SaddleTag": "111111111110111111101111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -4511,6 +5344,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.171
+    },
+    "SaddleTag default": {
+     "ok": 25,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.198
     },
     "SaddleTag backlight=True": {
      "ok": 25,
@@ -4536,6 +5376,7 @@
    },
    "hits": {
     "SaddleTag": "000100111100110111111011111111",
+    "SaddleTag default": "100101111100111111111111111111",
     "SaddleTag backlight=True": "100101111100111111111111111111",
     "ArUco": "111111111101111111111111111111",
     "AprilTag": "110101111101111111111111111111"
@@ -4554,6 +5395,13 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.173
+    },
+    "SaddleTag default": {
+     "ok": 13,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.175
     },
     "SaddleTag backlight=True": {
      "ok": 13,
@@ -4579,6 +5427,7 @@
    },
    "hits": {
     "SaddleTag": "010011010100011000001010010011",
+    "SaddleTag default": "010011010100011000001010010111",
     "SaddleTag backlight=True": "010011010100011000001010010111",
     "ArUco": "011111110100011001101011010111",
     "AprilTag": "011011110100011001001011010111"
@@ -4592,6 +5441,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.22
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -4622,6 +5478,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -4635,6 +5492,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1915
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -4665,6 +5529,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
     "AprilTag": "111111111111111111111111111111"
@@ -4681,15 +5546,22 @@
      "ok": 25,
      "wrong": 0,
      "far": 0,
-     "loose": 1,
-     "corner_px_med": 0.19
+     "loose": 0,
+     "corner_px_med": 0.189
+    },
+    "SaddleTag default": {
+     "ok": 25,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.189
     },
     "SaddleTag backlight=True": {
      "ok": 25,
      "wrong": 0,
      "far": 0,
-     "loose": 1,
-     "corner_px_med": 0.19
+     "loose": 0,
+     "corner_px_med": 0.189
     },
     "ArUco": {
      "ok": 27,
@@ -4708,6 +5580,7 @@
    },
    "hits": {
     "SaddleTag": "010011111111111111101110111111",
+    "SaddleTag default": "010011111111111111101110111111",
     "SaddleTag backlight=True": "010011111111111111101110111111",
     "ArUco": "011111111111111111101110111111",
     "AprilTag": "010111111111111111101110111111"
@@ -4727,12 +5600,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 0,
+    "SaddleTag default": {
+     "ok": 4,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": null
+     "corner_px_med": 0.27049999999999996
+    },
+    "SaddleTag backlight=True": {
+     "ok": 4,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.27049999999999996
     },
     "ArUco": {
      "ok": 1,
@@ -4751,7 +5631,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "000000000000000000000000000000",
+    "SaddleTag default": "000000001000001000000001010000",
+    "SaddleTag backlight=True": "000000001000001000000001010000",
     "ArUco": "000100000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
    }
@@ -4770,12 +5651,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 0,
+    "SaddleTag default": {
+     "ok": 1,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": null
+     "corner_px_med": 0.172
+    },
+    "SaddleTag backlight=True": {
+     "ok": 1,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.172
     },
     "ArUco": {
      "ok": 0,
@@ -4794,7 +5682,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "000000000000000000000000000000",
+    "SaddleTag default": "000000000001000000000000000000",
+    "SaddleTag backlight=True": "000000000001000000000000000000",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
    }
@@ -4813,6 +5702,13 @@
      "loose": 0,
      "corner_px_med": null
     },
+    "SaddleTag default": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
     "SaddleTag backlight=True": {
      "ok": 0,
      "wrong": 0,
@@ -4837,6 +5733,7 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "000000000000000000000000000000",
     "SaddleTag backlight=True": "000000000000000000000000000000",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
@@ -4856,12 +5753,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 0,
+    "SaddleTag default": {
+     "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": null
+     "corner_px_med": 0.366
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.366
     },
     "ArUco": {
      "ok": 0,
@@ -4880,7 +5784,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "000000000000000000000000000000",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "111111111111101111100111001111"
    }
@@ -4899,12 +5804,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 0,
+    "SaddleTag default": {
+     "ok": 18,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": null
+     "corner_px_med": 0.3445
+    },
+    "SaddleTag backlight=True": {
+     "ok": 18,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.3445
     },
     "ArUco": {
      "ok": 0,
@@ -4923,7 +5835,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "000000000000000000000000000000",
+    "SaddleTag default": "011111111001111001101011010000",
+    "SaddleTag backlight=True": "011111111001111001101011010000",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000100000000001001001000000"
    }
@@ -4942,12 +5855,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 0,
+    "SaddleTag default": {
+     "ok": 12,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": null
+     "corner_px_med": 0.347
+    },
+    "SaddleTag backlight=True": {
+     "ok": 12,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.347
     },
     "ArUco": {
      "ok": 0,
@@ -4966,7 +5886,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "000000000000000000000000000000",
+    "SaddleTag default": "010101110000001000001101001101",
+    "SaddleTag backlight=True": "010101110000001000001101001101",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000100000000000000000000000001"
    }
@@ -4985,12 +5906,19 @@
      "loose": 0,
      "corner_px_med": 0.186
     },
-    "SaddleTag backlight=True": {
-     "ok": 19,
+    "SaddleTag default": {
+     "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.186
+     "corner_px_med": 0.20600000000000002
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.20600000000000002
     },
     "ArUco": {
      "ok": 12,
@@ -5009,7 +5937,8 @@
    },
    "hits": {
     "SaddleTag": "111111111110001100101110010001",
-    "SaddleTag backlight=True": "111111111110001100101110010001",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "011111000000010010101110000001",
     "AprilTag": "111111101101111100101111110101"
    }
@@ -5028,12 +5957,19 @@
      "loose": 0,
      "corner_px_med": 0.241
     },
-    "SaddleTag backlight=True": {
-     "ok": 7,
+    "SaddleTag default": {
+     "ok": 25,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.241
+     "corner_px_med": 0.217
+    },
+    "SaddleTag backlight=True": {
+     "ok": 25,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.217
     },
     "ArUco": {
      "ok": 7,
@@ -5052,7 +5988,8 @@
    },
    "hits": {
     "SaddleTag": "000001010000000010001000010101",
-    "SaddleTag backlight=True": "000001010000000010001000010101",
+    "SaddleTag default": "100101111100111111111111111111",
+    "SaddleTag backlight=True": "100101111100111111111111111111",
     "ArUco": "000000010000100101010000010100",
     "AprilTag": "010000110000010011011010111100"
    }
@@ -5071,12 +6008,19 @@
      "loose": 0,
      "corner_px_med": 0.221
     },
-    "SaddleTag backlight=True": {
-     "ok": 2,
+    "SaddleTag default": {
+     "ok": 12,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.221
+     "corner_px_med": 0.194
+    },
+    "SaddleTag backlight=True": {
+     "ok": 12,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.194
     },
     "ArUco": {
      "ok": 5,
@@ -5095,7 +6039,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000010000000000000001",
-    "SaddleTag backlight=True": "000000000000010000000000000001",
+    "SaddleTag default": "010011110000011001001000010101",
+    "SaddleTag backlight=True": "010011110000011001001000010101",
     "ArUco": "000000000100011000000010000010",
     "AprilTag": "010000010100011000001010000110"
    }
@@ -5108,6 +6053,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.23299999999999998
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -5138,6 +6090,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "000000000000000000101000001000",
     "AprilTag": "111111111011111111111111111111"
@@ -5157,12 +6110,19 @@
      "loose": 0,
      "corner_px_med": 0.186
     },
-    "SaddleTag backlight=True": {
-     "ok": 26,
+    "SaddleTag default": {
+     "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.186
+     "corner_px_med": 0.195
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.195
     },
     "ArUco": {
      "ok": 4,
@@ -5181,7 +6141,8 @@
    },
    "hits": {
     "SaddleTag": "111111011110111111111110111011",
-    "SaddleTag backlight=True": "111111011110111111111110111011",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "010000000001000000001010000000",
     "AprilTag": "111101011111111111111111111111"
    }
@@ -5200,12 +6161,19 @@
      "loose": 0,
      "corner_px_med": 0.165
     },
-    "SaddleTag backlight=True": {
-     "ok": 15,
+    "SaddleTag default": {
+     "ok": 26,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.165
+     "corner_px_med": 0.197
+    },
+    "SaddleTag backlight=True": {
+     "ok": 26,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.197
     },
     "ArUco": {
      "ok": 5,
@@ -5224,7 +6192,8 @@
    },
    "hits": {
     "SaddleTag": "010010001111000111000010111101",
-    "SaddleTag backlight=True": "010010001111000111000010111101",
+    "SaddleTag default": "010111111111111111101110111111",
+    "SaddleTag backlight=True": "010111111111111111101110111111",
     "ArUco": "000000000010000100100100000100",
     "AprilTag": "010011111111010111001010111111"
    }
@@ -5243,12 +6212,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 0,
+    "SaddleTag default": {
+     "ok": 27,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": null
+     "corner_px_med": 0.215
+    },
+    "SaddleTag backlight=True": {
+     "ok": 27,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.215
     },
     "ArUco": {
      "ok": 0,
@@ -5267,7 +6243,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "000000000000000000000000000000",
+    "SaddleTag default": "101110101111111111111111111111",
+    "SaddleTag backlight=True": "101110101111111111111111111111",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
    }
@@ -5286,12 +6263,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 0,
+    "SaddleTag default": {
+     "ok": 4,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": null
+     "corner_px_med": 0.3205
+    },
+    "SaddleTag backlight=True": {
+     "ok": 4,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.3205
     },
     "ArUco": {
      "ok": 0,
@@ -5310,7 +6294,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "000000000000000000000000000000",
+    "SaddleTag default": "000000001001001000000000000001",
+    "SaddleTag backlight=True": "000000001001001000000000000001",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
    }
@@ -5329,12 +6314,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 0,
+    "SaddleTag default": {
+     "ok": 2,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": null
+     "corner_px_med": 0.299
+    },
+    "SaddleTag backlight=True": {
+     "ok": 2,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.299
     },
     "ArUco": {
      "ok": 0,
@@ -5353,7 +6345,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "000000000000000000000000000000",
+    "SaddleTag default": "010000000001000000000000000000",
+    "SaddleTag backlight=True": "010000000001000000000000000000",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
    }
@@ -5372,12 +6365,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 25,
+    "SaddleTag default": {
+     "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.357
+     "corner_px_med": 0.35
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.35
     },
     "ArUco": {
      "ok": 0,
@@ -5396,7 +6396,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "000111111111111111111111101011",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "100100111111000111000010111100"
    }
@@ -5415,12 +6416,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 10,
+    "SaddleTag default": {
+     "ok": 22,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.33
+     "corner_px_med": 0.319
+    },
+    "SaddleTag backlight=True": {
+     "ok": 22,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.319
     },
     "ArUco": {
      "ok": 0,
@@ -5439,7 +6447,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "011000000000111001101011000000",
+    "SaddleTag default": "011111111011111001101011111001",
+    "SaddleTag backlight=True": "011111111011111001101011111001",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
    }
@@ -5458,12 +6467,19 @@
      "loose": 0,
      "corner_px_med": null
     },
-    "SaddleTag backlight=True": {
-     "ok": 6,
+    "SaddleTag default": {
+     "ok": 15,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.3135
+     "corner_px_med": 0.323
+    },
+    "SaddleTag backlight=True": {
+     "ok": 15,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.323
     },
     "ArUco": {
      "ok": 0,
@@ -5482,7 +6498,8 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "010101110000000000000000000001",
+    "SaddleTag default": "010101110000001001001111101101",
+    "SaddleTag backlight=True": "010101110000001001001111101101",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
    }
@@ -5501,12 +6518,19 @@
      "loose": 0,
      "corner_px_med": 0.20400000000000001
     },
-    "SaddleTag backlight=True": {
-     "ok": 25,
+    "SaddleTag default": {
+     "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.213
+     "corner_px_med": 0.211
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.211
     },
     "ArUco": {
      "ok": 16,
@@ -5525,7 +6549,8 @@
    },
    "hits": {
     "SaddleTag": "111111111110001111100111100011",
-    "SaddleTag backlight=True": "111111111110001111111111101011",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111100010001100101101001001",
     "AprilTag": "011111111101110110101111010111"
    }
@@ -5544,12 +6569,19 @@
      "loose": 0,
      "corner_px_med": 0.16
     },
-    "SaddleTag backlight=True": {
-     "ok": 7,
+    "SaddleTag default": {
+     "ok": 24,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.16
+     "corner_px_med": 0.21250000000000002
+    },
+    "SaddleTag backlight=True": {
+     "ok": 24,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.21250000000000002
     },
     "ArUco": {
      "ok": 7,
@@ -5568,7 +6600,8 @@
    },
    "hits": {
     "SaddleTag": "000000010000100010001000010101",
-    "SaddleTag backlight=True": "000000010000100010001000010101",
+    "SaddleTag default": "100101111100111111111111011111",
+    "SaddleTag backlight=True": "100101111100111111111111011111",
     "ArUco": "000000010000110001010001000100",
     "AprilTag": "110100111000000011111101001111"
    }
@@ -5587,12 +6620,19 @@
      "loose": 0,
      "corner_px_med": 0.111
     },
-    "SaddleTag backlight=True": {
-     "ok": 3,
+    "SaddleTag default": {
+     "ok": 13,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.111
+     "corner_px_med": 0.189
+    },
+    "SaddleTag backlight=True": {
+     "ok": 13,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.189
     },
     "ArUco": {
      "ok": 7,
@@ -5611,7 +6651,8 @@
    },
    "hits": {
     "SaddleTag": "000000010100010000000000000000",
-    "SaddleTag backlight=True": "000000010100010000000000000000",
+    "SaddleTag default": "010011110100011001001000010101",
+    "SaddleTag backlight=True": "010011110100011001001000010101",
     "ArUco": "010010000000010000000010010011",
     "AprilTag": "000010010100001000000010010011"
    }
@@ -5624,6 +6665,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.228
+    },
+    "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
@@ -5654,6 +6702,7 @@
    },
    "hits": {
     "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "100000100001000011001000000000",
     "AprilTag": "111111111111111111111111111111"
@@ -5673,12 +6722,19 @@
      "loose": 0,
      "corner_px_med": 0.1645
     },
-    "SaddleTag backlight=True": {
-     "ok": 26,
+    "SaddleTag default": {
+     "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.1645
+     "corner_px_med": 0.1675
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1675
     },
     "ArUco": {
      "ok": 6,
@@ -5697,7 +6753,8 @@
    },
    "hits": {
     "SaddleTag": "111111011111111111111010111011",
-    "SaddleTag backlight=True": "111111011111111111111010111011",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "010000010001010010000010000000",
     "AprilTag": "111111011111111111111111111111"
    }
@@ -5716,12 +6773,19 @@
      "loose": 0,
      "corner_px_med": 0.1785
     },
-    "SaddleTag backlight=True": {
-     "ok": 14,
+    "SaddleTag default": {
+     "ok": 26,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.1785
+     "corner_px_med": 0.204
+    },
+    "SaddleTag backlight=True": {
+     "ok": 26,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.204
     },
     "ArUco": {
      "ok": 12,
@@ -5740,7 +6804,8 @@
    },
    "hits": {
     "SaddleTag": "010010000111000111000010111101",
-    "SaddleTag backlight=True": "010010000111000111000010111101",
+    "SaddleTag default": "010111111111111111101110111111",
+    "SaddleTag backlight=True": "010111111111111111101110111111",
     "ArUco": "000010101010010100101110010001",
     "AprilTag": "010111111111010111101010110111"
    }
@@ -5749,49 +6814,6 @@
    "level": "EV-8 Rw256",
    "layout": "behind",
    "size": 48,
-   "tilt": 0,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    },
-    "SaddleTag backlight=True": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    },
-    "ArUco": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    },
-    "AprilTag": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    }
-   },
-   "hits": {
-    "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag backlight=True": "000000000000000000000000000000",
-    "ArUco": "000000000000000000000000000000",
-    "AprilTag": "000000000000000000000000000000"
-   }
-  },
-  {
-   "level": "EV-8 Rw256",
-   "layout": "behind",
-   "size": 48,
    "tilt": 45,
    "n": 30,
    "r": {
@@ -5802,6 +6824,13 @@
      "loose": 0,
      "corner_px_med": null
     },
+    "SaddleTag default": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
     "SaddleTag backlight=True": {
      "ok": 0,
      "wrong": 0,
@@ -5826,6 +6855,58 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "000000000000000000000000000000",
+    "SaddleTag backlight=True": "000000000000000000000000000000",
+    "ArUco": "000000000000000000000000000000",
+    "AprilTag": "000000000000000000000000000000"
+   }
+  },
+  {
+   "level": "EV-8 Rw256",
+   "layout": "behind",
+   "size": 48,
+   "tilt": 0,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
+    "SaddleTag default": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
+    "SaddleTag backlight=True": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
+    "ArUco": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
+    "AprilTag": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    }
+   },
+   "hits": {
+    "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "000000000000000000000000000000",
     "SaddleTag backlight=True": "000000000000000000000000000000",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
@@ -5845,6 +6926,13 @@
      "loose": 0,
      "corner_px_med": null
     },
+    "SaddleTag default": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
     "SaddleTag backlight=True": {
      "ok": 0,
      "wrong": 0,
@@ -5869,6 +6957,7 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "000000000000000000000000000000",
     "SaddleTag backlight=True": "000000000000000000000000000000",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
@@ -5888,6 +6977,13 @@
      "loose": 0,
      "corner_px_med": null
     },
+    "SaddleTag default": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
     "SaddleTag backlight=True": {
      "ok": 0,
      "wrong": 0,
@@ -5912,6 +7008,7 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "000000000000000000000000000000",
     "SaddleTag backlight=True": "000000000000000000000000000000",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
@@ -5931,6 +7028,13 @@
      "loose": 0,
      "corner_px_med": null
     },
+    "SaddleTag default": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
     "SaddleTag backlight=True": {
      "ok": 0,
      "wrong": 0,
@@ -5955,6 +7059,7 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "000000000000000000000000000000",
     "SaddleTag backlight=True": "000000000000000000000000000000",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
@@ -5974,6 +7079,13 @@
      "loose": 0,
      "corner_px_med": null
     },
+    "SaddleTag default": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
     "SaddleTag backlight=True": {
      "ok": 0,
      "wrong": 0,
@@ -5998,6 +7110,7 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "000000000000000000000000000000",
     "SaddleTag backlight=True": "000000000000000000000000000000",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
@@ -6017,6 +7130,13 @@
      "loose": 0,
      "corner_px_med": null
     },
+    "SaddleTag default": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
     "SaddleTag backlight=True": {
      "ok": 0,
      "wrong": 0,
@@ -6041,6 +7161,7 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "000000000000000000000000000000",
     "SaddleTag backlight=True": "000000000000000000000000000000",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
@@ -6060,6 +7181,13 @@
      "loose": 0,
      "corner_px_med": null
     },
+    "SaddleTag default": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
     "SaddleTag backlight=True": {
      "ok": 0,
      "wrong": 0,
@@ -6084,6 +7212,7 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "000000000000000000000000000000",
     "SaddleTag backlight=True": "000000000000000000000000000000",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
@@ -6103,6 +7232,13 @@
      "loose": 0,
      "corner_px_med": null
     },
+    "SaddleTag default": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
     "SaddleTag backlight=True": {
      "ok": 0,
      "wrong": 0,
@@ -6127,6 +7263,7 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "000000000000000000000000000000",
     "SaddleTag backlight=True": "000000000000000000000000000000",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
@@ -6140,6 +7277,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 1,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 2.78
+    },
+    "SaddleTag default": {
      "ok": 1,
      "wrong": 0,
      "far": 0,
@@ -6170,6 +7314,7 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000001000000000",
+    "SaddleTag default": "000000000000000000001000000000",
     "SaddleTag backlight=True": "000000000000000000001000000000",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
@@ -6183,6 +7328,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 1,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 2.025
+    },
+    "SaddleTag default": {
      "ok": 1,
      "wrong": 0,
      "far": 0,
@@ -6213,6 +7365,7 @@
    },
    "hits": {
     "SaddleTag": "000000010000000000000000000000",
+    "SaddleTag default": "000000010000000000000000000000",
     "SaddleTag backlight=True": "000000010000000000000000000000",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
@@ -6226,6 +7379,13 @@
    "n": 30,
    "r": {
     "SaddleTag": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
+    "SaddleTag default": {
      "ok": 0,
      "wrong": 0,
      "far": 0,
@@ -6256,6 +7416,7 @@
    },
    "hits": {
     "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "000000000000000000000000000000",
     "SaddleTag backlight=True": "000000000000000000000000000000",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"

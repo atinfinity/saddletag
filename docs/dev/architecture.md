@@ -51,7 +51,7 @@
 | `benchmarks/eval_survey.py` | 既存の比較研究の手順に合わせた評価（FMAC 方式の 6 自由度精度、誤検出、モーションブラー・影・低照度） |
 | `benchmarks/eval_defocus.py` | 円盤状のピンぼけ（絞りの形のぼけ）での検出率と別の ID の測定（#113） |
 | `benchmarks/eval_mirror.py` | 鏡に映ったタグ（左右反転した画像）を別の ID として読む数と、反転しない画像の検出数の測定（#207） |
-| `benchmarks/eval_backlight.py` | 紙のタグを窓や照明を背にして撮る（逆光）合成画像での検出率・別の ID・誤検出の測定（#162。SaddleTag は見直しなしと `backlight=True` の 2 列、#165） |
+| `benchmarks/eval_backlight.py` | 紙のタグを窓や照明を背にして撮る（逆光）合成画像での検出率・別の ID・誤検出の測定（#162。SaddleTag は見直しなし、既定、`backlight=True` の 3 列、#165、#216） |
 | `benchmarks/eval_auto_look.py`, `benchmarks/speed_auto_look.py` | 何も見つからなかったフレームの自動の見直しの検出率・余分な検出と、時間の測定（#212） |
 | `benchmarks/eval_uneven.py` | 画面に出したタグの大きな傾き、コントラストの低下、映り込みでの検出率（#109） |
 | `benchmarks/fetch_commons_cc0.py`, `benchmarks/eval_indoor_fp.py` | 屋内写真（Wikimedia Commons の CC0）の取得と、その誤検出と候補の分布の測定 |
@@ -135,6 +135,7 @@ flowchart TD
 | `_curved.MAX`, `_curved.MIN_SCORE` | 6, 0.90 | `_curved.py` | 1 回の `detect` で曲面として読み直す枠の上限、その読みに要る模様との相関 |
 | `ADAPT_C`, `MIN_CONTRAST` | 7, 12 | `__init__.py` | 適応しきい値のオフセット、白黒の差の下限 |
 | `CONTRAST_REF`, `DIM_BELOW`, `ADAPT_C_MIN`, `MIN_CONTRAST_MIN` | 32, 25, 2.0, 4.0 | `__init__.py` | 暗い画像でしきい値を縮める規則 |
+| `DIM_LEVELS`, `DIM_BRIGHT`, `DIM_BRIGHT_FRAC`, `DIM_DARK`, `DIM_C`, `DIM_K`, `DIM_BLOCK_DIV`, `DIM_MIN_SCORE`, `DIM_MIN_CONTRAST` | (64,), 100, 0.02, (50, 0.5), 2.0, 0.3, 4, 0.85, 10.0 | `__init__.py` | 強い逆光で暗く写ったタグの見直し（#216）の条件、二値化、返す読みの下限 |
 | `MIN_MODULE_PX` | 1.5 | `__init__.py` | 探す最小のモジュール（作業画像の px） |
 | `DESPECKLE` | `True` | `__init__.py` | 二値画像の孤立点を消す（`'median'` でメディアン） |
 | `SMALL_TAGS`, `SMALL_MAX`, `SMALL_BELOW`, `SMALL_COMPACT` | `"auto"`, 4, 3.5, 0.45 | `__init__.py` | 小さいタグの見直し |

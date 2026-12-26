@@ -626,6 +626,15 @@ def _shift(d, x0, y0):
 SAT_LEVEL = 245       # gray level from which a pixel counts as saturated (a window, a lamp, the sky)
 SAT_FRAC = 0.02       # share of saturated pixels from which the second look at the unlit threshold is taken
 MASK_LEVELS = (245, 160)   # the second look is taken once per level: pixels at or above it stay out of the local mean
+DIM_LEVELS = (64,)         # dim look (#216): once per level, pixels at or above it stay out of the local mean
+DIM_BRIGHT = 100           # ... taken when at least DIM_BRIGHT_FRAC of the sample is at this level or more
+DIM_BRIGHT_FRAC = 0.02
+DIM_DARK = (50, 0.5)       # ... and at least DIM_DARK[1] of it is below DIM_DARK[0]
+DIM_C = 2.0                # offset of the local threshold (ADAPT_C_MIN): the tag is dim, its contrast small
+DIM_K = 0.3                # contrast scale of the nested decoding (floors of the thresholds)
+DIM_BLOCK_DIV = 4          # window of the local mean: a quarter of the short side of the work image
+DIM_MIN_SCORE = 0.85       # a read of the dim look needs at least this pattern/image correlation (when refined) ...
+DIM_MIN_CONTRAST = 10.0    # ... and this white - black difference (grey levels): a dimmer read has corners that are off
 
 
 def _has_glare(img):
@@ -661,6 +670,43 @@ def _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occlu
         out += detect(gray, work_size=work_size, small_tags="off", tilted=tilted, occluded=occluded, refine=refine,
                       _k=kc, _quads=(contours, small_img, fx, fy, binary), curved=False, _top=False)
     return out
+
+
+def _dim_gate(small_img):
+    """True when a coarse sample of the work image has both a large bright part (a window, DIM_BRIGHT_FRAC at DIM_BRIGHT
+    or more) and a large dark part (DIM_DARK[1] below DIM_DARK[0]): a dim tag against a strong backlight."""
+    sub = small_img[::4, ::4]
+    if cv2.countNonZero(cv2.threshold(sub, DIM_BRIGHT - 1, 255, cv2.THRESH_BINARY)[1]) < DIM_BRIGHT_FRAC * sub.size:
+        return False
+    return cv2.countNonZero(cv2.threshold(sub, DIM_DARK[0] - 1, 255, cv2.THRESH_BINARY_INV)[1]) >= DIM_DARK[1] * sub.size
+
+
+def _dim_contrast(gray, d):
+    """White - black of a read, sampled through its homography as in `detect`."""
+    patch = cv2.warpPerspective(gray, d.H @ _CAN, (_MQ * _Q, _MQ * _Q),
+                                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+    mod = patch.reshape(_MQ, _Q, _MQ, _Q)[:, 1:3, :, 1:3].astype(np.float32).mean((1, 3))[1:-1, 1:-1]
+    inner = mod[1:-1, 1:-1].reshape(N, 2, N, 2)
+    diag = inner[:, 0, :, 0] + inner[:, 1, :, 1]
+    anti = inner[:, 0, :, 1] + inner[:, 1, :, 0]
+    return float((np.maximum(diag, anti).mean() - np.minimum(diag, anti).mean()) * 0.5)
+
+
+def _dim_pass(gray, small_img, work_size, fx, fy, occluded, refine, tilted):
+    """A dim tag in front of a bright window: the look at the unlit threshold (`_unlit_pass`) with the levels and the
+    offset of DIM_*, on the work image as it is (no smoothing), with a window of a quarter of its short side. Only the
+    binary image is made again: reading, refining and the score use the original image."""
+    blk = (min(small_img.shape) // DIM_BLOCK_DIV) | 1
+    out = []
+    for level in DIM_LEVELS:
+        binary = _adaptive_unlit(small_img, blk, DIM_C, level)
+        if DESPECKLE:
+            binary = cv2.bitwise_and(binary, cv2.threshold(cv2.blur(binary, (3, 3)), 255 * 2.5 / 9, 255, cv2.THRESH_BINARY)[1])
+        contours = cv2.findContours(binary, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]
+        out += detect(gray, work_size=work_size, small_tags="auto", tilted=tilted, occluded=occluded, refine=refine,
+                      _k=DIM_K, _quads=(contours, small_img, fx, fy, binary), curved=False, _top=False)
+    # a dim read whose pattern fits the image badly or whose white and black are close has corners that are off by a pixel or more
+    return [d for d in out if (d.score is None or d.score >= DIM_MIN_SCORE) and _dim_contrast(gray, d) >= DIM_MIN_CONTRAST]
 
 
 def _contrast_scale(img):
@@ -1163,8 +1209,9 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     refine=True). Such a tag is accepted only if every readable bit matches, at most one bit is unreadable, and the
     frame and score checks pass. Default None (automatic): only a frame in which nothing at all was found gets this
     look, for at most OCCL_AUTO_MAX outlines of dark blobs that have no four corners and look like a frame (_occl_cands).
-    It is the last of the automatic looks, after those of strong_blur, backlight, small quadrilaterals and the fine texture
-    and after the look through `lens` (what it reads is then looked at through `lens` too). As with
+    It comes after the other automatic looks, those of strong_blur, backlight, small quadrilaterals and the fine texture
+    and the look through `lens` (what it reads is then looked at through `lens` too); only the look for a dim tag of
+    `backlight` comes later (#216). As with
     `tilted`, nothing is automatic with tilted=True or False, with small_tags="off" or refine=False, nor in nested
     calls. A tag in a backlit frame is not looked for this way.
     What this look finds with None, True finds too (same ID, same corners; checked on synthetic images, fakes and photos;
@@ -1188,7 +1235,9 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     far_tags=True below; the other two looks of far_tags are not made). A frame with a detection is unchanged. As with `tilted`,
     nothing is automatic with tilted=True or False or with small_tags="off", nor in nested calls. True: the look as described
     below, in every frame it applies to. False: never; with all three and `occluded` False the results and the speed are
-    those of the plain call before #212. Cost: a frame without any tag takes about twice as long (see docs/user/limitations.md).
+    those of the plain call before #212. `backlight` also governs the look for a dim tag against a strong backlight
+    (below), the very last of the looks. Cost: a frame without any tag takes about twice as long (see
+    docs/user/limitations.md).
 
     strong_blur=True (needs refine=True): a frame in which nothing at all was found gets one more look for strong
     straight blur (about 2 modules long or more): the dark side of the binary image is thickened once (3x3), which closes the
@@ -1262,9 +1311,21 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     the binarisation above the whole tag, so paper and frame merge into one blob and no quad comes out. A frame in
     which at least SAT_FRAC of the (sampled) work image is saturated (SAT_LEVEL or more) then gets a second look: the
     binary image is made again with the bright pixels left out of the local mean (once for each of MASK_LEVELS), and
-    its outlines go through the normal decoding; a tag found twice is merged. Frames without that much saturation are
-    unchanged. Cost: a frame with a bright area takes longer (median 4.4 to 11.2 ms on indoor photographs; about
+    its outlines go through the normal decoding; a tag found twice is merged. Frames without that much saturation get
+    only the dim look below. Cost: a frame with a bright area takes longer (median 4.4 to 11.2 ms on indoor photographs; about
     18 % of them, see docs/user/limitations.md). `lens=` re-looks and `Tracker` crops do not use it.
+
+    A frame that is mostly dark with a large bright part (a dim tag against a strong backlight: at least DIM_BRIGHT_FRAC of
+    the sample at DIM_BRIGHT or more and at least DIM_DARK[1] of it below DIM_DARK[0], #216) gets one more look, the last
+    one: the same second look, once at the level DIM_LEVELS, with the offset DIM_C and a window of a quarter of the short side
+    of the work image, on the work image without smoothing. Only the binary image is made again; reading, refining and the
+    score use the original image. A read of this look is kept only with a score of at least DIM_MIN_SCORE and a white - black
+    difference of at least DIM_MIN_CONTRAST: a tag that dim (about EV-8 behind a window) is not read, because its corners are
+    off by more than a pixel. With the default (automatic) the look is made only when nothing at all was found, after the
+    other looks (a second reading of a bent sheet, see `curved`, does not count: a read of the look at its
+    place replaces it); True: in every frame it applies to, also one with a detection. False: never. This look always uses
+    `small_tags="auto"`, whatever is passed. Its reads are only added: with `lens=` they are not looked at again through the
+    lens. `Tracker` crops do not use it.
 
     curved (#214): a tag on a sheet of paper that is not flat. Default None: `CURVED` (True). With refine=True,
     (1) an outline that the plane reading could not decode (4 to 8 corners, the pattern of a tag along its box) is read
@@ -1528,7 +1589,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         found = outlines(need)       # waits also when they are not needed: no thread goes on after the return
         if need:
             out += _aside(_fine_look(gray, out, found, curved, late), late)       # after the look through `lens`: its reads are not re-looked, only added
-    if hidden and not out:                  # occluded=None: the last look, when every other one found nothing (#215); `late` does not count (#214)
+    if hidden and not out:                  # occluded=None: the look when every other one found nothing (#215); `late` does not count (#214)
         c = _occl_cands(hidden, binary)
         if c:
             out = detect(gray, work_size=work_size, small_tags="off", tilted=False, occluded=True, _k=kc,
@@ -1537,6 +1598,10 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
                 late2 = []
                 out = relook(gray, _dedupe(out), lens, late=late2, **kw)
                 late += late2
+    if (_quads is None and _k is None and (backlight or auto and backlight is None and not out)
+            and _dim_gate(small_img)):
+        # dim tag against a strong backlight (#216): the last look, after every other one; `late` does not count (#214)
+        out += _dim_pass(gray, small_img, work_size, fx, fy, bool(occluded), refine, tilted)
     out = _join_late(_dedupe(out), late)
     if _top and refine and curved and lens is None:
         _curved_corners(gray, out)     # (_top=False in a crop around one blob, None in a Tracker crop) a call inside another one (crop, look) leaves it to the call that made it
