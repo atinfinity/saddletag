@@ -44,7 +44,7 @@ def _read_scene():
 
 
 def test_the_default_call_reads_a_dim_tag_and_false_does_not():
-    n = ok = 0
+    ok = 0
     for i in range(6):
         img, tid, sc = _dim(i)
         ids = [d.id for d in st.detect(img)]
