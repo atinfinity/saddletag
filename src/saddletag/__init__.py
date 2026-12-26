@@ -987,8 +987,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     with `lens` the corners can differ by some hundredths of a pixel). The corners of
     a tag rebuilt from three sides are less exact than the others. A frame in which nothing is found takes about 1 ms longer
     with None (720p: 4.4 to 5.4-5.7 ms); a frame with a tag read is not slower. True: the same look in every frame, for
-    every outline (about +1.9 ms per frame; 720p: 4.3 ms with or without a tag, vs 2.4 ms with a tag and 2.3 ms without
-    one at False). False: never; the results and the speed are those before #215.
+    every outline (about +1.9 ms per frame at 720p: 4.2 ms with a tag and 6.1 ms without one, vs 2.2 and 4.3 ms at
+    False). False: never; the results and the speed are those before #215.
 
     With refine=True, a candidate that fails the frame check and has no exact dictionary word is also
     tried against templates of the 128 words under straight blur (strong motion blur, about 2 modules
