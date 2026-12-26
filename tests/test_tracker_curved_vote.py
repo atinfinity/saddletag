@@ -133,8 +133,8 @@ def mode(request, monkeypatch):
     calls = []
     real = st.Detection._poses_ev
 
-    def spy(self, K, dist, size, bent=None):
-        out, ev = real(self, K, dist, size, bent)
+    def spy(self, K, dist, size, bent=None, *rest):
+        out, ev = real(self, K, dist, size, bent, *rest)
         if bent is not None:                              # `Tracker` passes the list; `pose()` and `poses()` do not
             calls.append((bool(bent), ev))
         return out, ev

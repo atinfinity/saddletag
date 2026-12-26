@@ -1,17 +1,20 @@
-"""斜めに曲げた紙の上のタグで、`Detection.pose()` の「曲がった面の姿勢」を main と比べる評価 (#231)。
+"""斜めに曲げた紙の上のタグで、`Detection.pose()` の「曲がった面の姿勢」を 0.8.0 (main) と平面の姿勢に対して比べる評価 (#231、#245)。
 
-場面は eval_paper_curve.py と同じ（1280x720、タグ 48 / 96 px、傾き 0 / 45 度、11 種の条件 x 25 枚、ノイズ σ = 2）。
-乱数 seed ごと・大きさ・傾きごとに 1 つの job に分けて回す（1 job は約 1 分）。同じ場面を main と実装後で回し、
-1 枚ごとに姿勢・poses()・pose_cov()・検出の指紋・Tracker の最初のフレームを保存して、全基準をまとめて判定する。
+場面は eval_paper_curve.py と同じ（1280x720、タグ 48 / 96 px、傾き 0 / 45 度、11 種の標準条件 x 25 枚、ノイズ σ = 2）。
+`--set extra` は追加条件（#245 の波・弱い円筒など 14 種、約 1 分かかる job）。
+乱数 seed ごと・大きさ・傾きごとに 1 つの job に分けて回す（標準 1 job は約 1 分）。同じ場面を main (0.8.0 = fb344b2) と実装後で回し、
+1 枚ごとに姿勢・poses()・pose_cov()・検出の指紋・Tracker の最初のフレームを保存する。実装後の gen は、円筒の合わせを止めた値
+（`_BEND_RMS` = 0 = 平面の姿勢）も同じ画像で保存する。
 
-  PYTHONPATH=<main の src>:benchmarks python benchmarks/eval_bend_pose.py gen  --label main --seeds 777 --out DIR [--sizes 48] [--tilts 0]
-  PYTHONPATH=<実装の src>:benchmarks python benchmarks/eval_bend_pose.py gen  --label new  --seeds 777 --out DIR
-  PYTHONPATH=...                      python benchmarks/eval_bend_pose.py time --label main|new --seeds 777 --out DIR --pass-id 0
-  python benchmarks/eval_bend_pose.py agg --seeds 777 778 --out DIR [--skip-time]
+  PYTHONPATH=<main の src>:benchmarks python benchmarks/eval_bend_pose.py gen  --label main --seeds 246801 --out DIR [--sizes 48] [--tilts 0] [--set std|extra]
+  PYTHONPATH=<実装の src>:benchmarks python benchmarks/eval_bend_pose.py gen  --label new  --seeds 246801 --out DIR
+  PYTHONPATH=...                      python benchmarks/eval_bend_pose.py time --label main|new --seeds 246801 --out DIR --pass-id 0 [--extra]
+  python benchmarks/eval_bend_pose.py agg --seeds 246801 5510011 --out DIR [--extra] [--skip-time]
 
 time は 1 スレッドで、ほかに CPU を使う処理がない状態で単独で回す（main と new を交互に、3 回ずつ以上）。agg の終了コード: 0 = 全基準が通った、
 1 = 基準が外れた（表は出す）、2 = データの欠け・空・指定外の乱数の混入・同じ場面でない。
 乱数は --seeds で受け取る。調整用（TUNING_SEEDS）以外は --final が要る。
+agg の基準 A1〜A9 は表の「基準」列の名前で見分ける（A1〜A9 の対応は judge の中のコメント）。
 """
 import argparse
 import glob
@@ -31,15 +34,21 @@ import numpy as np  # noqa: E402
 import saddletag as st  # noqa: E402
 
 cv2.setNumThreads(1)
-TUNING_SEEDS = (777, 778, 246801)
-FINAL_SEEDS = (204983, 371029)     # 最終確認用。agg の --final では両方がそろっているときだけ判定する
+TUNING_SEEDS = (777, 778, 246801, 5510011, 5510023, 5510037)
+FINAL_SEEDS = (6620017, 6620039)     # 最終確認用。agg の --final では両方がそろっているときだけ判定する
 SIZES, TILTS, N_PER = (48, 96), (0, 45), 25
 SPECS = ("none", "none+P:blur1", "cyl-0.4@45", "cyl+0.4@0", "cyl-0.8@45", "cyl+0.2@0", "wave0.02/0.5@0", "wave0.02/1@0",
          "lift0.05@0", "wave0.02/0.5@45", "cyl-0.8@0")
+EXTRA_SPECS = ("wave0.01/1@0", "wave0.02/1@45", "wave0.02/1@90", "wave0.03/1@0", "wave0.02/1.5@0", "wave0.02/2@0", "wave0.02/0.75@0",
+               "wave0.04/2@0", "cyl+0.1@0", "cyl-0.1@0", "cyl-0.2@45", "cyl+0.2@45", "cyl+0.3@0", "lift0.02@0")
+WAVES6 = ("wave0.01/1@0", "wave0.02/1@45", "wave0.02/1@90", "wave0.02/1.5@0", "wave0.03/1@0", "wave0.04/2@0")      # A3
+CYL5 = ("cyl-0.4@45", "cyl+0.4@0", "cyl-0.8@45", "cyl+0.2@0", "cyl-0.8@0")                                         # A4
+WEAK3 = ("cyl+0.2@0", "cyl+0.1@0", "cyl-0.1@0")                                                                  # A6
 FLIP = 20.0                       # 逆向き = 回転の誤差がこれを超える（度）
 CHI2_95_3 = 7.815                 # 自由度 3 の 95%
 # 基準（設計の表のとおり。測る前に固定）
-CRIT = dict(C1_rate=0.10, C1_vs_main=0.5, C2=0, C3=0.02, C4=0.15, C8_ms=3.0, C9_ms=0.05, C9b_ms=3.0, C11_deg=0.6, C15_px=0.5)
+CRIT = dict(C1_rate=0.10, C1_vs_main=0.5, C2=0, C3=0.02, C4=0.15, C8_ms=0.3, C9_ms=0.05, C11_deg=0.6, C15_px=0.5,
+            A1_worse=2, A2_used=0.10, A3_worse=0.01, A4_keep=0.95, A6_keep=0.95)
 
 
 class DataError(Exception):
@@ -71,13 +80,17 @@ def check_final(seeds, final):
         raise DataError(f"--final needs both {FINAL_SEEDS}, got {sorted(set(seeds))}")
 
 
+def sfx(extra):
+    return "_x" if extra else ""
+
+
 def gen_srcs(out, label, seeds):
     """gen の pkl が記録した `saddletag` の場所の集合（1 つでなければ混ざっている）。"""
     got = set()
     for seed in seeds:
         for size in SIZES:
             for tilt in TILTS:
-                got.add(pickle.load(open(Path(out) / f"gen_{label}_{seed}_{size}_{tilt}.pkl", "rb"))["meta"].get("src"))
+                got.add(pickle.load(open(Path(out) / f"gen_{label}_{seed}_{size}_{tilt}.pkl", "rb"))["meta"].get("src"))      # the standard set
     if len(got) != 1 or None in got:
         raise DataError(f"the gen files of {label} are not from one source tree: {sorted(map(str, got))}")
     return got.pop()
@@ -89,8 +102,12 @@ def cond_of(pc, cid):
     if cid in pc.COND:
         return pc.COND[cid]
     a, b = cid.split("@")
-    amp, per = a[4:].split("/")
-    return pc._cond("wave", (float(amp), float(per)), int(b))
+    if a.startswith("wave"):
+        amp, per = a[4:].split("/")
+        return pc._cond("wave", (float(amp), float(per)), int(b))
+    if a.startswith("cyl"):
+        return pc._cond("cyl", float(a[3:]), int(b))
+    return pc._cond("lift", float(a[4:]), int(b))
 
 
 def sig(d):
@@ -113,20 +130,20 @@ def gen(args):
         for size in args.sizes:
             for tilt in args.tilts:
                 t0, rows, dets = time.time(), [], []
-                for spec in SPECS:
+                for spec in (EXTRA_SPECS if args.set == "extra" else SPECS):
                     cid, _, pert = spec.partition("+P:")
                     cond = cond_of(pc, cid)
-                    for i in range(N_PER):
+                    for i in range(args.per):
                         sc, ids, phi0, sign = pc.scene_of(seed, size, tilt, i)
                         g = pc.geometry(sc, cond, phi0, sign, 10)
                         if cond and g["graz"] > 85:
                             continue
                         tid = ids["SaddleTag"]
-                        cv2.setRNGSeed(seed * 1000 + i)
+                        cv2.setRNGSeed((seed * 1000 + i) % 2147483647)
                         im = pc.render_curved(ed.modules_of("SaddleTag", tid), sc, g["prof"], g["phi"], g["light"])
                         if pert:
                             im = cv2.GaussianBlur(im, (0, 0), float(pert[4:]))
-                        cv2.setRNGSeed(seed * 1000 + i)
+                        cv2.setRNGSeed((seed * 1000 + i) % 2147483647)
                         gray = ec.to_u8(im + pc.noise_for(sc["bg"].shape, size, tilt, i, 0))
                         allds = st.detect(gray)
                         hit = [d for d in allds if d.id == tid and np.linalg.norm(d.corners.mean(0) - g["center"]) < .3 * size]
@@ -139,8 +156,7 @@ def gen(args):
                                  bent=bool(getattr(d, "_plane", None) is not None and not np.allclose(d.corners, d._plane)),
                                  Hc=cv2.perspectiveTransform(np.array([[[st.M / 2.0, st.M / 2.0]]]), d.H).reshape(2))
                         bent = []
-                        if args.label == "new":
-                            d._poses_ev(K, None, S, bent)
+                        d._poses_ev(K, None, S, bent)
                         r["used"] = bool(bent)
                         r["pose"] = tuple(np.ravel(v).copy() for v in d.pose(K, None, S))
                         r["poses"] = [tuple(np.ravel(v).copy() for v in p[:2]) + (float(p[2]),) for p in d.poses(K, None, S)]
@@ -151,13 +167,23 @@ def gen(args):
                         r["trk"] = None
                         if t2:
                             r["trk"] = (tuple(np.ravel(v).copy() for v in trk.pose(t2[0])), tuple(np.ravel(v).copy() for v in t2[0].pose(K, None, S)))
+                        if args.label == "new":     # the plane's value of the same tag: the cylinder is never tried (`_BEND_RMS` = 0, what 0.8.0 returned before #231)
+                            old, st._BEND_RMS = st._BEND_RMS, 0.0
+                            try:
+                                pl = dict(pose=tuple(np.ravel(v).copy() for v in d.pose(K, None, S)),
+                                          poses=[tuple(np.ravel(v).copy() for v in p[:2]) + (float(p[2]),) for p in d.poses(K, None, S)])
+                                cov, amb = d.pose_cov(K, None, S)
+                                pl["cov"], pl["amb"] = np.array(cov), bool(amb)
+                            finally:
+                                st._BEND_RMS = old
+                            r["plane"] = pl
                         rows.append(r)
                         dets.append((key(r), d, K))
-                name = f"{args.label}_{seed}_{size}_{tilt}"
+                name = f"{args.label}_{seed}_{size}_{tilt}{sfx(args.set == 'extra')}"
                 meta = dict(label=args.label, seed=seed, size=size, tilt=tilt, src=st.__file__)
                 pickle.dump(dict(meta=meta, rows=rows), open(Path(args.out) / f"gen_{name}.pkl", "wb"))
                 if args.label == "new":
-                    pickle.dump(dict(meta=meta, dets=dets), open(Path(args.out) / f"dets_{seed}_{size}_{tilt}.pkl", "wb"))
+                    pickle.dump(dict(meta=meta, dets=dets), open(Path(args.out) / f"dets_{seed}_{size}_{tilt}{sfx(args.set == 'extra')}.pkl", "wb"))
                 print(name, len(rows), f"{time.time() - t0:.1f}s", flush=True)
 
 
@@ -169,7 +195,9 @@ def time_pass(args):
     S = pc.SIZE
     out = {}
     for seed in args.seeds:
-        for fn in sorted(glob.glob(str(Path(args.out) / f"dets_{seed}_*.pkl"))):
+        for fn in sorted(str(Path(args.out) / f"dets_{seed}_{size}_{tilt}{sfx(x)}.pkl") for size in SIZES for tilt in TILTS for x in ((False, True) if args.extra else (False,))):
+            if not Path(fn).exists():
+                raise DataError(f"missing {fn}")
             for k, d, K in _Loader(open(fn, "rb")).load()["dets"]:
                 d.pose(K, None, S)
                 best = 1e9
@@ -194,28 +222,31 @@ class _Loader(pickle.Unpickler):
 
 
 # ------------------------------------------------------------------ agg
-def load_gen(out, label, seeds):
-    rows = []
+def load_gen(out, label, seeds, extra=False):
+    """The rows of the gen files of `label` (the standard set, and the extra set when `extra`)."""
+    rows, want = [], set()
     for seed in seeds:
         for size in SIZES:
             for tilt in TILTS:
-                fn = Path(out) / f"gen_{label}_{seed}_{size}_{tilt}.pkl"
-                if not fn.exists():
-                    raise DataError(f"missing {fn}")
-                z = pickle.load(open(fn, "rb"))
-                m = z["meta"]
-                if (m["label"], m["seed"], m["size"], m["tilt"]) != (label, seed, size, tilt):
-                    raise DataError(f"{fn} is for {m}")
-                if not z["rows"]:
-                    raise DataError(f"{fn} has no rows")
-                for r in z["rows"]:
-                    if (r["seed"], r["size"], r["tilt"]) != (seed, size, tilt):
-                        raise DataError(f"{fn}: a row of another seed / size / tilt {key(r)}")
-                rows += z["rows"]
-    extra = {Path(f).name for f in glob.glob(str(Path(out) / f"gen_{label}_*.pkl"))} - \
-        {f"gen_{label}_{s}_{z}_{t}.pkl" for s in seeds for z in SIZES for t in TILTS}
-    if extra:
-        raise DataError(f"files of other seeds in {out}: {sorted(extra)}")
+                for x in ((False, True) if extra else (False,)):
+                    fn = Path(out) / f"gen_{label}_{seed}_{size}_{tilt}{sfx(x)}.pkl"
+                    want.add(fn.name)
+                    if not fn.exists():
+                        raise DataError(f"missing {fn}")
+                    z = pickle.load(open(fn, "rb"))
+                    m = z["meta"]
+                    if (m["label"], m["seed"], m["size"], m["tilt"]) != (label, seed, size, tilt):
+                        raise DataError(f"{fn} is for {m}")
+                    if not z["rows"]:
+                        raise DataError(f"{fn} has no rows")
+                    for r in z["rows"]:
+                        if (r["seed"], r["size"], r["tilt"]) != (seed, size, tilt):
+                            raise DataError(f"{fn}: a row of another seed / size / tilt {key(r)}")
+                    rows += z["rows"]
+    others = {Path(f).name for f in glob.glob(str(Path(out) / f"gen_{label}_*.pkl"))} - want
+    others = {f for f in others if extra or not f.endswith("_x.pkl")}      # an extra file is ignored when `extra` is off
+    if others:
+        raise DataError(f"files of other seeds in {out}: {sorted(others)}")
     return rows
 
 
@@ -260,64 +291,90 @@ def med(v):
     return float(np.median(v)) if len(v) else float("nan")
 
 
-def judge(M, N, T, seeds, P=None):
-    """M, N: main / new の行（同じ順）。T: {'main': {key: ms}, 'new': ...} か None。戻り: (結果の表の行, 詳細の行)。"""
+def judge(M, N, T, seeds, P=None, extra=False):
+    """M, N: main (0.8.0) / new の行（同じ順）。T: {'main': {key: ms}, 'new': ...} か None。戻り: (結果の表の行, 詳細の行)。
+    平面の姿勢 B は new の gen が同じ画像で保存した値（円筒の合わせを止めたもの）。悪化・改善・逆向きの基準は平面との差で、
+    main (0.8.0) は使う・使わない・完全一致・時間の比べ先。表の A1〜A9 は設計の受け入れ基準:
+      A1 A2 = wave0.02/1@0、A3 = 追加の波 6 条件 (--extra)、A4 = 円筒 5 条件、A5 = C11・C4・C2、A6 = 弱い円筒 (cyl±0.1 は --extra)、
+      A7 = C5・C5b・C5c・C5d・C10、A8 = C14、A9 = C8・C9。C1・C3・C6・C7・C12・C13・C15 は #231 からの引き続きの確認。"""
     res, info = [], []
     n = len(N)
+    B = [{**r, **r["plane"]} for r in N]
     em = np.array([err(r) for r in M])
+    ep = np.array([err(r) for r in B])
     en = np.array([err(r) for r in N])
     spec = np.array([r["spec"] for r in N])
     size = np.array([r["size"] for r in N])
     used = np.array([r["used"] for r in N])
     bent = np.array([r["bent"] for r in N])
     flat = np.array([s.startswith("none") for s in spec])
-    d = en - em
+    d = en - ep                                  # 平面との差 (正 = 悪化)
+    dm = em - ep                                 # 0.8.0 の平面との差
+    std = np.array([r not in EXTRA_SPECS for r in spec])
+    used_m = np.array([r["used"] for r in M])
 
     def add(name, cond, main, new, ok):
         res.append((name, cond, main, new, bool(ok)))
 
     c1 = (spec == "cyl-0.8@45") & (size == 48)
-    fm, fn = int((em[c1] > FLIP).sum()), int((en[c1] > FLIP).sum())
-    add("C1", f"cyl-0.8@45 48px の逆向き (20 度超) {c1.sum()} 枚中 {CRIT['C1_rate']:.2f} 以下かつ main の半分以下", fm, fn,
+    fm, fn = int((ep[c1] > FLIP).sum()), int((en[c1] > FLIP).sum())
+    add("C1", f"cyl-0.8@45 48px の逆向き (20 度超) {c1.sum()} 枚中 {CRIT['C1_rate']:.2f} 以下かつ平面 (左) の半分以下", fm, fn,
         c1.sum() and fn <= CRIT["C1_rate"] * c1.sum() and fn <= CRIT["C1_vs_main"] * fm)
-    add("C2", "2 度超の悪化の枚数", "-", int((d > 2).sum()), (d > 2).sum() == CRIT["C2"])
-    add("C3", f"0.5 度超の悪化 / 全 {n} 枚 {CRIT['C3']:.0%} 以下", "-", f"{int((d > .5).sum())} ({(d > .5).mean():.2%})", (d > .5).mean() <= CRIT["C3"])
-    add("C4", f"0.5 度超の改善 / 全 {n} 枚 {CRIT['C4']:.0%} 以上", "-", f"{int((d < -.5).sum())} ({(d < -.5).mean():.2%})", (d < -.5).mean() >= CRIT["C4"])
+    ns = int(std.sum())
+    add("C2 (A5)", f"標準 11 条件 {ns} 枚の 2 度超の悪化 (平面比) の枚数", f"{int((dm[std] > 2).sum())}", int((d[std] > 2).sum()), (d[std] > 2).sum() == CRIT["C2"])
+    add("C3", f"0.5 度超の悪化 / 標準 {ns} 枚 {CRIT['C3']:.0%} 以下", f"{int((dm[std] > .5).sum())}", f"{int((d[std] > .5).sum())} ({(d[std] > .5).mean():.2%})", (d[std] > .5).mean() <= CRIT["C3"])
+    add("C4 (A5)", f"0.5 度超の改善 / 標準 {ns} 枚 {CRIT['C4']:.0%} 以上", f"{int((dm[std] < -.5).sum())}", f"{int((d[std] < -.5).sum())} ({(d[std] < -.5).mean():.2%})", (d[std] < -.5).mean() >= CRIT["C4"])
+    # A1・A2: wave0.02/1@0
+    w1 = spec == "wave0.02/1@0"
+    add("A1", f"wave0.02/1@0 {int(w1.sum())} 枚: 0.5 度超の悪化 {CRIT['A1_worse']} 枚以下、1 度超 0 枚 (平面比)", f"{int((dm[w1] > .5).sum())} / {int((dm[w1] > 1).sum())}",
+        f"{int((d[w1] > .5).sum())} / {int((d[w1] > 1).sum())}", (d[w1] > .5).sum() <= CRIT["A1_worse"] and (d[w1] > 1).sum() == 0)
+    add("A2", f"wave0.02/1@0: 使用は検出できた {int(w1.sum())} 枚の {CRIT['A2_used']:.0%} 以下", int(used_m[w1].sum()), int(used[w1].sum()), used[w1].sum() <= CRIT["A2_used"] * w1.sum())
+    if extra:
+        w6 = np.isin(spec, WAVES6)
+        add("A3", f"追加の波 6 条件 {int(w6.sum())} 枚: 0.5 度超の悪化 (平面比) {CRIT['A3_worse']:.0%} 以下、2 度超は 0.8.0 以下", f"{int((dm[w6] > .5).sum())} / {int((dm[w6] > 2).sum())}",
+            f"{int((d[w6] > .5).sum())} / {int((d[w6] > 2).sum())}", (d[w6] > .5).sum() <= CRIT["A3_worse"] * w6.sum() and (d[w6] > 2).sum() <= (dm[w6] > 2).sum())
+    c5s = np.isin(spec, CYL5)
+    add("A4", f"円筒 5 条件 {int(c5s.sum())} 枚: 使用・0.5 度超の改善は 0.8.0 の {CRIT['A4_keep']:.0%} 以上、逆向きは 0.8.0 以下、0.5 度超の悪化 0 (使用 / 改善 / 逆向き / 悪化)",
+        f"{int(used_m[c5s].sum())} / {int((dm[c5s] < -.5).sum())} / {int((em[c5s] > FLIP).sum())} / {int((dm[c5s] > .5).sum())}",
+        f"{int(used[c5s].sum())} / {int((d[c5s] < -.5).sum())} / {int((en[c5s] > FLIP).sum())} / {int((d[c5s] > .5).sum())}",
+        used[c5s].sum() >= CRIT["A4_keep"] * used_m[c5s].sum() and (d[c5s] < -.5).sum() >= CRIT["A4_keep"] * (dm[c5s] < -.5).sum()
+        and (en[c5s] > FLIP).sum() <= (em[c5s] > FLIP).sum() and (d[c5s] > .5).sum() == 0)
+    w3 = np.isin(spec, WEAK3)
+    add("A6", f"弱い円筒 {int(w3.sum())} 枚 ({', '.join(x for x in WEAK3 if (spec == x).any())}): 使用は 0.8.0 の {CRIT['A6_keep']:.0%} 以上", int(used_m[w3].sum()), int(used[w3].sum()), used[w3].sum() >= CRIT["A6_keep"] * used_m[w3].sum())
     fl_same = [same_row(a, b) for a, b in zip(M, N)]
     c5 = flat & ~np.array(fl_same)
-    add("C5", "平ら・平ら+ぼけ: 使用 0、pose・poses・pose_cov が main と完全一致 (不一致の枚数)", "-", f"使用 {int(used[flat].sum())}、不一致 {int(c5.sum())} / {int(flat.sum())}",
+    add("C5 (A7)", "平ら・平ら+ぼけ: 使用 0、pose・poses・pose_cov が main と完全一致 (不一致の枚数)", "-", f"使用 {int(used[flat].sum())}、不一致 {int(c5.sum())} / {int(flat.sum())}",
         used[flat].sum() == 0 and c5.sum() == 0)
     unc = ~bent
     c5b = unc & ~np.array(fl_same)
-    add("C5b", "曲がりを確認できなかった全タグ: pose・poses・pose_cov が main と完全一致 (不一致の枚数)", "-", f"{int(c5b.sum())} / {int(unc.sum())}", c5b.sum() == 0)
+    add("C5b (A7)", "曲がりを確認できなかった全タグ: pose・poses・pose_cov が main と完全一致 (不一致の枚数)", "-", f"{int(c5b.sum())} / {int(unc.sum())}", c5b.sum() == 0)
     c5c = [i for i in range(n) if used[i] and not (
         {tuple(np.round(np.r_[p[0], p[1], p[2]], 12)) for p in M[i]["poses"]} == {tuple(np.round(np.r_[p[0], p[1], p[2]], 12)) for p in N[i]["poses"]}
 )]
-    add("C5c", "使用したタグ: poses() の 2 解の値は main と同じ (順だけ違ってよい) (不一致の枚数)", "-", f"{len(c5c)} / {int(used.sum())}", not c5c)
+    add("C5c (A7)", "使用したタグ: poses() の 2 解の値は main と同じ (順だけ違ってよい) (不一致の枚数)", "-", f"{len(c5c)} / {int(used.sum())}", not c5c)
+    c5d_bad = [i for i in range(n) if not same_row(M[i] if used[i] else B[i], N[i])]
+    add("C5d (A7)", "使ったタグは 0.8.0 と、使わなかったタグは平面の値と pose・poses・pose_cov が完全一致 (不一致の枚数)", "-", f"{len(c5d_bad)} / {n}", not c5d_bad)
     for nm, names in (("C6", ("wave0.02/0.5@0", "wave0.02/0.5@45", "wave0.02/1@0")), ("C7", ("cyl-0.8@0", "cyl-0.4@45", "cyl+0.4@0", "cyl+0.2@0", "lift0.05@0"))):
-        a = [int((em[spec == s] > FLIP).sum()) for s in names]
+        a = [int(((ep if nm == "C6" else em)[spec == s] > FLIP).sum()) for s in names]
         b = [int((en[spec == s] > FLIP).sum()) for s in names]
-        add(nm, "逆向きは main 以下: " + " / ".join(names), "/".join(map(str, a)), "/".join(map(str, b)), all(y <= x for x, y in zip(a, b)))
+        add(nm, ("逆向きは平面以下: " if nm == "C6" else "逆向きは 0.8.0 以下: ") + " / ".join(names), "/".join(map(str, a)), "/".join(map(str, b)), all(y <= x for x, y in zip(a, b)))
     # 時間
     kk = [key(r) for r in N]
     if T is None:
-        for nm in ("C8", "C9", "C9b"):
+        for nm in ("C8 (A9)", "C9 (A9)"):
             add(nm, "pose() の追加時間 (--skip-time で測っていない)", "-", "未測定", False)
     else:
         if set(kk) != set(T["main"]) or set(kk) != set(T["new"]):
             raise DataError("the time passes are not for the images of gen")
         dt = np.array([T["new"][k] - T["main"][k] for k in kk])
         tm = np.array([T["main"][k] for k in kk])
-        att = np.array([r["n_meas"] >= 12 for r in N])
-        add("C8", f"使用したタグの pose() の追加時間 (中央値) {CRIT['C8_ms']} ms 以下, {int(used.sum())} 枚", f"{med(tm[used]):.2f} ms", f"+{med(dt[used]):.3f} ms", med(dt[used]) <= CRIT["C8_ms"])
-        add("C9", f"確認できていないタグの pose() の差 {CRIT['C9_ms']} ms 以下, {int(unc.sum())} 枚", f"{med(tm[unc]):.2f} ms", f"{med(dt[unc]):+.3f} ms", abs(med(dt[unc])) <= CRIT["C9_ms"])
-        nb = bent & ~used
-        add("C9b", f"確認できたが使わなかったタグの追加時間 {CRIT['C9b_ms']} ms 以下, {int(nb.sum())} 枚 (うち 12 点以上 {int((nb & att).sum())} 枚: +{med(dt[nb & att]):.3f} ms)",
-            f"{med(tm[nb]):.2f} ms", f"+{med(dt[nb]):.3f} ms", med(dt[nb]) <= CRIT["C9b_ms"])
-    add("C10", "検出の結果 (指紋) と検出の集合が main と完全に一致 (不一致の枚数)", "-", f"{sum(a['sig'] != b['sig'] or a['sig_all'] != b['sig_all'] for a, b in zip(M, N))} / {n}",
+        add("C8 (A9)", f"曲がりを確認できたタグの pose() の追加時間 (中央値) {CRIT['C8_ms']} ms 以下, {int(bent.sum())} 枚 (うち使用 {int(used.sum())} 枚: +{med(dt[used]):.3f} ms)",
+            f"{med(tm[bent]):.2f} ms", f"+{med(dt[bent]):.3f} ms", med(dt[bent]) <= CRIT["C8_ms"])
+        add("C9 (A9)", f"確認できていないタグの pose() の差 {CRIT['C9_ms']} ms 以下, {int(unc.sum())} 枚", f"{med(tm[unc]):.2f} ms", f"{med(dt[unc]):+.3f} ms", abs(med(dt[unc])) <= CRIT["C9_ms"])
+    add("C10 (A7)", "検出の結果 (指紋) と検出の集合が main と完全に一致 (不一致の枚数)", "-", f"{sum(a['sig'] != b['sig'] or a['sig_all'] != b['sig_all'] for a, b in zip(M, N))} / {n}",
         all(a["sig"] == b["sig"] and a["sig_all"] == b["sig_all"] for a, b in zip(M, N)))
-    add("C11", f"cyl-0.8@45 48px の回転の中央値 {CRIT['C11_deg']} 度以下", f"{med(em[c1]):.2f}", f"{med(en[c1]):.2f}", med(en[c1]) <= CRIT["C11_deg"])
-    e0m = np.array([err(r, "poses") for r in M])
+    add("C11 (A5)", f"cyl-0.8@45 48px の回転の中央値 {CRIT['C11_deg']} 度以下", f"{med(em[c1]):.2f}", f"{med(en[c1]):.2f}", med(en[c1]) <= CRIT["C11_deg"])
+    e0m = np.array([err(r, "poses") for r in B])
     e0n = np.array([err(r, "poses") for r in N])
     near_bad = [i for i in range(n) if used[i] and np.trace(rot(N[i]["poses"][0][0]).T @ rot(N[i]["pose"][0])) < np.trace(rot(N[i]["poses"][1][0]).T @ rot(N[i]["pose"][0]))]
     add("C12", "poses()[0] の逆向きの合計は main 以下、使用したタグで pose() に近い方が先頭 (先頭でない枚数)", int((e0m > FLIP).sum()),
@@ -329,12 +386,12 @@ def judge(M, N, T, seeds, P=None):
             e = cv2.Rodrigues(r["Rt"] @ rot(r["pose"][0]).T)[0].ravel()
             k += float(e @ np.linalg.solve(r["cov"][:3, :3], e)) < CHI2_95_3
         return k / max(len(rows), 1)
-    um, un = [r for r, u in zip(M, used) if u], [r for r, u in zip(N, used) if u]
+    um, un = [r for r, u in zip(B, used) if u], [r for r, u in zip(N, used) if u]
     cm, cn = cover(um), cover(un)
     add("C13", f"使用したタグ {len(un)} 枚: 真の回転が pose_cov (回転の 3x3、95%) に入る割合、main 以上", f"{cm:.3f}", f"{cn:.3f}", cn >= cm)
     tr = [r for r in N if r["trk"] is not None]
     bad = [r for r in tr if not (same(r["trk"][0][0], r["trk"][1][0]) and same(r["trk"][0][1], r["trk"][1][1]))]
-    add("C14", f"新しい Tracker の最初のフレーム: Tracker.pose と d.pose() が完全一致 (不一致 / 検出できた {len(tr)} / {n})", "-", f"{len(bad)}", not bad and len(tr) > 0.95 * n)
+    add("C14 (A8)", f"新しい Tracker の最初のフレーム: Tracker.pose と d.pose() が完全一致 (不一致 / 検出できた {len(tr)} / {n})", "-", f"{len(bad)}", not bad and len(tr) > 0.95 * n)
     # C15
     def proj(r):
         t = np.asarray(r["pose"][1], float).ravel()
@@ -348,14 +405,14 @@ def judge(M, N, T, seeds, P=None):
     a, b = [], []
     for s in cyl:
         ix = [i for i in range(n) if spec[i] == s]
-        a.append(med(perr([M[i] for i in ix], "tt")))
+        a.append(med(perr([B[i] for i in ix], "tt")))
         b.append(med(perr([N[i] for i in ix], "tt")))
     add("C15b", "位置の誤差 (中央値、% 距離、真の平面の位置 tt、全枚) どの円筒でも main 以下: " + " / ".join(cyl), " / ".join(f"{x:.3f}" for x in a), " / ".join(f"{x:.3f}" for x in b),
         all(y <= x + 1e-12 for x, y in zip(a, b)))
-    a2 = [med(perr([M[i] for i in range(n) if spec[i] == s], "tc")) for s in cyl]
+    a2 = [med(perr([B[i] for i in range(n) if spec[i] == s], "tc")) for s in cyl]
     b2 = [med(perr([N[i] for i in range(n) if spec[i] == s], "tc")) for s in cyl]
     info.append("C15 参考: 真の位置を「紙の上のタグ中心 (tc)」にしたときの中央値 (%): main " + " / ".join(f"{x:.3f}" for x in a2) + " 実装後 " + " / ".join(f"{x:.3f}" for x in b2))
-    ua = [med(perr([r for r, u in zip(M, used) if u and r["spec"] == s], "tt")) for s in cyl]
+    ua = [med(perr([r for r, u in zip(B, used) if u and r["spec"] == s], "tt")) for s in cyl]
     ub = [med(perr([r for r, u in zip(N, used) if u and r["spec"] == s], "tt")) for s in cyl]
     info.append("C15 参考: 使用したタグだけ、tt (%): main " + " / ".join(f"{x:.3f}" for x in ua) + " 実装後 " + " / ".join(f"{x:.3f}" for x in ub))
     # 参考の内訳
@@ -383,7 +440,7 @@ def agg(args):
     try:
         check_seeds(args.seeds, args.final)
         check_final(args.seeds, args.final)
-        M, N = load_gen(args.out, "main", args.seeds), load_gen(args.out, "new", args.seeds)
+        M, N = load_gen(args.out, "main", args.seeds, args.extra), load_gen(args.out, "new", args.seeds, args.extra)
         if [key(r) for r in M] != [key(r) for r in N]:
             raise DataError("main and new do not have the same images")
         T = load_time(args.out, args.seeds, args.skip_time)
@@ -392,7 +449,7 @@ def agg(args):
             P = load_gen(args.pre, "main", args.seeds)
             if [key(r) for r in P] != [key(r) for r in M]:
                 raise DataError("--pre does not have the same images")
-        res, info = judge(M, N, T, args.seeds, P)
+        res, info = judge(M, N, T, args.seeds, P, args.extra)
     except DataError as e:
         print("DATA ERROR:", e, file=sys.stderr)
         return 2
@@ -414,12 +471,16 @@ def main(argv=None):
         if nm != "agg":
             p.add_argument("--label", choices=("main", "new"), required=True)
         if nm == "gen":
+            p.add_argument("--set", choices=("std", "extra"), default="std", help="標準 11 条件か、追加の 14 条件")
+            p.add_argument("--per", type=int, default=N_PER, help="1 条件あたりの枚数 (試験用に減らせる)")
             p.add_argument("--sizes", type=int, nargs="+", default=list(SIZES), choices=SIZES)
             p.add_argument("--tilts", type=int, nargs="+", default=list(TILTS), choices=TILTS)
         if nm == "time":
             p.add_argument("--pass-id", type=int, required=True)
+            p.add_argument("--extra", action="store_true", help="追加条件の画像も測る")
         if nm == "agg":
             p.add_argument("--skip-time", action="store_true")
+            p.add_argument("--extra", action="store_true", help="追加条件 (--set extra の gen) も読み、A3・A6 の追加分も判定する")
             p.add_argument("--pre", help="PR-B より前の main の gen の置き場所 (PR-B で動いたタグを別に数える)")
     a = ap.parse_args(argv)
     try:

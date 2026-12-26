@@ -80,7 +80,7 @@ def test_known_cylinder_is_recovered():
         assert np.degrees(np.arccos(np.clip((np.trace(cv2.Rodrigues(r)[0].T @ Rexp) - 1) / 2, -1, 1))) < 0.05
         assert np.linalg.norm(np.ravel(t) - T0) / np.linalg.norm(T0) < 1e-3       # the tag centre on the surface
         sols = d.poses(Km, None, size)
-        rms, Rf, T, kk = _bend.fit(mod, pts, Km, size, sols, st._curved_fit, st.M)
+        rms, Rf, T, kk, _ = _bend.fit(mod, pts, Km, size, sols, st._curved_fit, st.M)
         assert abs(abs(kk[int(rms[1] < rms[0])]) - abs(k)) < 1e-3 and rms.min() < 1e-6
 
 
@@ -428,9 +428,10 @@ def test_the_script_exits_with_2_on_missing_empty_or_wrong_data(tmp_path):
 
 def test_final_needs_both_final_seeds_and_the_time_passes_come_from_the_trees_gen_used(tmp_path):
     ev = _ev()
-    assert ev.main(["agg", "--seeds", "204983", "--out", str(tmp_path), "--skip-time", "--final"]) == 2     # one of the two
-    assert ev.main(["agg", "--seeds", "204983", "777", "--out", str(tmp_path), "--skip-time", "--final"]) == 2
-    assert ev.main(["agg", "--seeds", "204983", "371029", "--out", str(tmp_path), "--skip-time", "--final"]) == 2   # both, but no data
+    f0, f1 = map(str, ev.FINAL_SEEDS)
+    assert ev.main(["agg", "--seeds", f0, "--out", str(tmp_path), "--skip-time", "--final"]) == 2     # one of the two
+    assert ev.main(["agg", "--seeds", f0, "777", "--out", str(tmp_path), "--skip-time", "--final"]) == 2
+    assert ev.main(["agg", "--seeds", f0, f1, "--out", str(tmp_path), "--skip-time", "--final"]) == 2   # both, but no data (nothing is run)
     for lab, src in (("main", "/m/src"), ("new", "/n/src")):
         for size in ev.SIZES:
             for tilt in ev.TILTS:
@@ -453,11 +454,27 @@ def test_the_jump_script_takes_tuning_seeds_only_and_summarizes(tmp_path, capsys
         spec.loader.exec_module(jm)
     finally:
         sys.path.remove(str(_B))
-    assert jm.main(["gen", "--seeds", "204983", "--out", str(tmp_path)]) == 2
+    assert jm.main(["gen", "--label", "new", "--seeds", "204983", "--out", str(tmp_path)]) == 2
     assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) == 2                    # no data
-    assert jm.main(["gen", "--seeds", "777", "--scenes", "1", "--frames", "3", "--out", str(tmp_path)]) == 0
-    assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) == 0
-    assert "全体" in capsys.readouterr().out
+    for lab in ("main", "new"):                                                               # one tree stands for both labels here
+        assert jm.main(["gen", "--label", lab, "--seeds", "777", "--scenes", "1", "--frames", "3", "--cfg", "4", "5", "--out", str(tmp_path)]) == 0
+    assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) in (0, 1)
+    out = capsys.readouterr().out
+    assert "全体" in out and "| A10 |" in out and "| A11 |" in out
+
+
+def test_the_still_script_gens_both_sets_and_judges_a1_to_a9(tmp_path, capsys):
+    ev = _ev()
+    for lab in ("main", "new"):                                    # one tree stands for both labels: only the shape of the output is looked at
+        for st_set in ("std", "extra"):
+            assert ev.main(["gen", "--label", lab, "--seeds", "777", "--per", "2", "--set", st_set, "--out", str(tmp_path)]) == 0
+    capsys.readouterr()
+    assert ev.main(["agg", "--seeds", "777", "--out", str(tmp_path), "--skip-time", "--extra"]) in (0, 1)
+    out = capsys.readouterr().out
+    for a in ("A1", "A2", "A3", "A4", "A6", "C2 (A5)", "C4 (A5)", "C11 (A5)", "C5 (A7)", "C5d (A7)", "C10 (A7)", "C14 (A8)", "C8 (A9)", "C9 (A9)"):
+        assert f"| {a} |" in out, a
+    assert ev.main(["agg", "--seeds", "777", "--out", str(tmp_path), "--skip-time"]) in (0, 1)       # the standard set alone
+    assert "| A3 |" not in capsys.readouterr().out
 
 
 # ---- a waving sheet is not a cylinder ---------------------------------------------------------------------------------
@@ -527,3 +544,211 @@ def test_a_blurred_flat_tag_squeezed_to_a_rhombus_does_not_use_the_surface_pose(
                 Km = np.array([[800.0, 0, 640], [0, 800.0, 360], [0, 0, 1]])
                 assert not _used(d, Km)
                 assert np.array_equal(d.pose(Km, None, SIZE)[0], d.poses(Km, None, SIZE)[0][0])
+
+
+# ---- a sheet whose curvature changes along the bend is not a cylinder (#245) --------------------------------------------
+
+_GX, _GW = np.polynomial.legendre.leggauss(64)
+
+
+def _varying(x, phi, k, k1, k2, size):
+    """Points (B, N, 3) of the sheet whose angle along the bend is k s + k1 s^2 / 2 + k2 s^3 / 3 (lengths kept), by a fine quadrature."""
+    ex, ey = np.cos(phi)[:, None], np.sin(phi)[:, None]
+    s = x[..., 0] * ex + x[..., 1] * ey
+    v = -x[..., 0] * ey + x[..., 1] * ex
+    t = s[..., None] * (_GX + 1) / 2
+    th = k * t + k1 * t ** 2 / 2 + k2 * t ** 3 / 3
+    X = (np.cos(th) * _GW).sum(-1) * s / 2
+    Z = (np.sin(th) * _GW).sum(-1) * s / 2
+    return np.stack([X * ex - v * ey, X * ey + v * ex, Z], -1) * size
+
+
+def _project(P, R, T, Km):
+    q = P @ R.T + T
+    return np.c_[Km[0, 0] * q[:, 0] / q[:, 2] + Km[0, 2], Km[1, 1] * q[:, 1] / q[:, 2] + Km[1, 2]]
+
+
+def _wavy_scene(k, k1, k2, phi=0.6, size=0.1, noise=0.0, seed=0, tid=16):
+    mod = st._SADDLES[tid]
+    R0 = cv2.Rodrigues(np.array([0.5, -0.35, 0.1]))[0]
+    T0 = np.array([0.3, 0.15, size * 9.0])
+    Km = np.array([[900.0, 0, 640], [0, 900.0, 360], [0, 0, 1]])
+    P = _varying(((mod - 5) / 10)[None], np.array([phi]), k, k1, k2, size)[0]
+    pts = _project(P, R0, T0, Km) + np.random.default_rng(seed).normal(0, noise, (len(mod), 2))
+    return tid, mod, pts, Km
+
+
+def test_the_two_shape_columns_match_central_differences_of_a_sheet_with_changing_curvature():
+    rng = np.random.default_rng(245)
+    B, size = 3, 0.1
+    m = st._SADDLES[16]
+    x = np.broadcast_to((m - 5) / 10, (B,) + m.shape)
+    R = _bend.rodrigues(rng.normal(0, .4, (B, 3)))
+    T = np.c_[rng.normal(0, .01, (B, 2)), rng.uniform(.6, 1, B)]
+    phi, k = rng.uniform(-3, 3, B), np.array([0.8, -1.3, 0.5])
+    Km = np.array([[900.0, 0, 640], [0, 900.0, 360], [0, 0, 1]])
+    p = np.stack([np.stack([_project(_varying(x[b:b + 1], phi[b:b + 1], k[b], 0, 0, size)[0], R[b], T[b], Km)[:, c]
+                            for c in (0, 1)]) for b in range(B)]) + rng.normal(0, 1.0, (B, 2, len(m)))
+    for b in range(B):
+        r, J = _bend.shape_jac(R[b:b + 1], T[b:b + 1], phi[b:b + 1], k[b:b + 1], m, p[b].T, Km, size)
+        r8, J8 = _bend.resjac(R[b:b + 1], T[b:b + 1], phi[b:b + 1], k[b:b + 1], x[b:b + 1], p[b][None], Km, size)
+        assert J.shape == (1, 2 * len(m), 10) and np.array_equal(J[..., :8], J8) and np.array_equal(r, r8)
+        e = 1e-5
+        for col, kw in ((8, "k1"), (9, "k2")):
+            def f(s):
+                a = dict(k1=0.0, k2=0.0)
+                a[kw] = s
+                P = _varying(x[b:b + 1], phi[b:b + 1], k[b], a["k1"], a["k2"], size)[0]
+                u = _project(P, R[b], T[b], Km)
+                return np.stack([u[:, 0] - p[b][0], u[:, 1] - p[b][1]], -1).reshape(-1)
+            num = (f(e) - f(-e)) / (2 * e)
+            assert np.allclose(num, J[0, :, col], rtol=1e-3, atol=1e-3 * np.abs(J[0, :, col]).max()), (b, col)
+
+
+def test_q_is_one_for_a_cylinder_and_large_for_a_sheet_whose_curvature_changes():
+    size = 0.1
+    qc, qw = [], []
+    for seed in range(8):
+        for k1, k2, out in ((0.0, 0.0, qc), (0.0, 8.0, qw)):
+            tid, mod, pts, Km = _wavy_scene(0.6, k1, k2, noise=0.05, seed=seed)
+            d = _det(tid, mod, pts)
+            sols = d.poses(Km, None, size)
+            rms, Rf, T, kk, q = _bend.fit(mod, pts, Km, size, sols, st._curved_fit, st.M)
+            out.append(q)
+    assert np.median(qc) < 1.05 and np.mean(np.array(qc) < 1.10) >= 0.85
+    assert min(qw) > 1.10
+    tid, mod, pts, Km = _wavy_scene(0.6, 0.0, 0.0)
+    d = _det(tid, mod, pts)
+    assert _bend.fit(mod, pts, Km, size, d.poses(Km, None, size), st._curved_fit, st.M)[4] < 1.0001      # no residual: q = 1
+
+
+def test_a_sheet_whose_curvature_changes_gets_the_plane_pose_and_only_the_shape_test_does_it(monkeypatch):
+    for k2 in (6.0, 8.0, 10.0, 14.0):
+        tid, mod, pts, Km = _wavy_scene(0.5, 0.0, k2, noise=0.0, seed=0)
+        d = _det(tid, mod, pts)
+        monkeypatch.setattr(st, "_BEND_SHAPE", 1e9)
+        if _used(d, Km):
+            break
+    else:
+        raise AssertionError("no scene passes the rms and ratio tests without the shape test")
+    cyl = d.pose(Km, None, 0.1)
+    monkeypatch.setattr(st, "_BEND_SHAPE", 1.10)
+    assert not _used(d, Km)
+    pose, poses, cov = d.pose(Km, None, 0.1), d.poses(Km, None, 0.1), d.pose_cov(Km, None, 0.1)
+    assert not np.array_equal(pose[0], cyl[0])
+    monkeypatch.setattr(st, "_BEND_RMS", 0.0)                          # the plane's value: the cylinder is never tried
+    plane = d.pose(Km, None, 0.1), d.poses(Km, None, 0.1), d.pose_cov(Km, None, 0.1)
+    assert all(np.array_equal(a, b) for a, b in zip(pose, plane[0]))
+    assert all(np.array_equal(a[0], b[0]) and np.array_equal(a[1], b[1]) and a[2] == b[2] for a, b in zip(poses, plane[1]))
+    assert np.array_equal(cov[0], plane[2][0]) and cov[1] == plane[2][1]
+
+
+# ---- Tracker: the median of the last frames of an ID decides ---------------------------------------------------------
+
+@pytest.fixture
+def scripted_q(monkeypatch):
+    """The cylinder tag of `_scene` with the `q` of every fit set by `cur["q"]`, and a Tracker that has seen no frame."""
+    cur = dict(q=1.0, n=0)
+    real = _bend.fit
+
+    def fit(*a, **k):
+        cur["n"] += 1
+        return real(*a, **k)[:4] + (cur["q"],)
+    monkeypatch.setattr(_bend, "fit", fit)
+    tid, mod, pts, Km, R0, T0 = _scene(0.6, 1.2, 0.1)
+    d = _det(tid, mod, pts)
+    trk = st.Tracker(K=Km, dist=None, size=0.1)
+    return cur, d, Km, trk
+
+
+def _step(trk, cur, d, q):
+    cur["q"] = q
+    trk.tracks = [d]
+    trk._update_poses([d])
+    return trk.pose(d)
+
+
+def test_tracker_first_frame_of_an_id_is_d_pose_even_when_q_is_high(scripted_q):
+    cur, d, Km, trk = scripted_q
+    for q in (1.0, 1.5):
+        trk = st.Tracker(K=Km, dist=None, size=0.1)
+        cur["q"] = q
+        r, t = _step(trk, cur, d, q)
+        r0, t0 = d.pose(Km, None, 0.1)
+        assert np.array_equal(r, r0) and np.array_equal(t, t0)
+        assert (q == 1.0) == _used(d, Km)
+
+
+def test_tracker_ignores_one_outlier_frame_but_follows_a_lasting_change(scripted_q):
+    cur, d, Km, trk = scripted_q
+    cyl = _step(trk, cur, d, 1.0)
+    assert _used(d, Km)
+    got = [np.array_equal(_step(trk, cur, d, q)[0], cyl[0]) for q in (1.0, 1.5, 1.0, 1.0)]
+    assert got == [True, True, True, True]                      # the frame with q = 1.5 alone does not switch it off
+    got = [np.array_equal(_step(trk, cur, d, q)[0], cyl[0]) for q in (1.5, 1.5, 1.5)]
+    assert got == [True, False, False]                          # the median of the last 5: 1.0 1.0 1.5 1.5 1.5 -> 1.5
+    assert trk._shape[d.id] == [1.0, 1.0, 1.5, 1.5, 1.5]        # only the last `_BEND_SHAPE_N`
+    back = [np.array_equal(_step(trk, cur, d, q)[0], cyl[0]) for q in (1.0, 1.0, 1.0)]
+    assert back == [False, False, True]
+
+
+def test_tracker_forgets_an_id_that_is_gone_and_the_same_id_twice(scripted_q):
+    cur, d, Km, trk = scripted_q
+    for q in (1.0, 1.0, 1.0):
+        _step(trk, cur, d, q)
+    assert len(trk._shape[d.id]) == 3
+    trk.tracks = []
+    trk._update_poses([])
+    assert trk._shape == {}
+    cyl = _step(trk, cur, d, 1.0)
+    assert not np.array_equal(_step(trk, cur, d, 1.5)[0], cyl[0])         # the old values are gone: the median of 1.0, 1.5 is 1.25
+    assert trk._shape[d.id] == [1.0, 1.5]
+    e = copy.copy(d)
+    cur["q"] = 1.5
+    trk.tracks = [d, e]
+    trk._update_poses([d, e])
+    assert d.id not in trk._shape and d.id not in trk._mem               # no memory for an ID that is there twice
+    plane = trk.pose(d)
+    assert np.array_equal(plane[0], trk.pose(e)[0]) and not np.array_equal(plane[0], cyl[0])
+    cur["q"] = 1.0
+    trk.tracks = [d]
+    trk._update_poses([d])
+    assert trk._shape[d.id] == [1.0]                                     # begun again
+
+
+def test_tracker_does_not_remember_a_frame_where_no_bend_was_seen(scripted_q):
+    cur, d, Km, trk = scripted_q
+    _step(trk, cur, d, 1.0)
+    plane = d._plane
+    d._plane = None                                                     # no bend seen in this frame: the fit does not run
+    n = cur["n"]
+    _step(trk, cur, d, 1.5)
+    assert cur["n"] == n and trk._shape[d.id] == [1.0]
+    d._plane = plane
+    _step(trk, cur, d, 1.0)
+    assert trk._shape[d.id] == [1.0, 1.0]
+
+
+def test_asking_the_tracker_twice_does_not_move_its_memory(scripted_q):
+    cur, d, Km, trk = scripted_q
+    for q in (1.0, 1.0, 1.5):
+        _step(trk, cur, d, q)
+    n, mem = cur["n"], copy.deepcopy(trk._shape)
+    a, b = trk.pose(d), trk.pose(d)
+    c1, c2 = trk.pose_cov(d), trk.pose_cov(d)
+    assert np.array_equal(a[0], b[0]) and np.array_equal(a[1], b[1]) and np.array_equal(c1[0], c2[0])
+    assert cur["n"] == n and trk._shape == mem                          # no fit, no new value
+    assert not np.array_equal(a[0], _step(trk, cur, d, 1.5)[0])          # one more frame does move it (1.0 1.0 1.5 1.5)
+
+
+def test_tracker_with_shape_memory_copies_and_pickles(scripted_q):
+    cur, d, Km, trk = scripted_q
+    for q in (1.0, 1.5):
+        _step(trk, cur, d, q)
+    for other in (copy.deepcopy(trk), pickle.loads(pickle.dumps(trk))):
+        assert other._shape == trk._shape and other._shape is not trk._shape
+    old = pickle.loads(pickle.dumps(trk))
+    del old._shape                                                      # a Tracker pickled before #245
+    old.tracks = [d]
+    old._update_poses([d])
+    assert old._shape[d.id] == [1.5]

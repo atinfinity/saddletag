@@ -1,14 +1,17 @@
-"""静止カメラの動画で、`Tracker.pose()` の値が「円筒の姿勢を使う・使わない」の切り替わりで跳ぶ大きさを測る (#231)。
+"""静止カメラの動画で、`Tracker.pose()` の値が「円筒の姿勢を使う・使わない」の切り替わりで跳ぶ大きさを測る (#231、#245)。
 
-場面は eval_bend_pose.py と同じ (eval_paper_curve.py の場面)。8 条件 x 乱数ごとに 6 場面 x 30 フレーム。同じ静止画にフレームごと別のノイズ
-(σ = 2) を足し、実装後の Tracker と、円筒の合わせを止めた Tracker (`_BEND_RMS` = 0、main と同じ値) を同じ画像で回す。
+場面は eval_bend_pose.py と同じ (eval_paper_curve.py の場面)。8 条件 x 乱数ごとに 12 場面 x 30 フレーム。同じ静止画にフレームごと別のノイズ
+(σ = 2) を足し、その tree の Tracker と、円筒の合わせを止めた Tracker (`_BEND_RMS` = 0、平面の姿勢) を同じ画像で回す。
+「使った」は Tracker が返した値が、`poses()` のどちらとも違う（= 円筒の姿勢）ことで数える。
 隣り合う 2 フレームの姿勢の差 (回転の度、位置の % 距離) を、切り替わり (使う・使わないが変わる)・使い続けている間・使っていない間で分ける。
-合否は付けない（値を出すだけ）。調整用の乱数 (TUNING_SEEDS) だけを受け付ける。
+sum は 0.8.0 (--label main) と実装後 (--label new) の両方を読み、A10・A11 を判定する（1° 超の跳びの対の数）。
+調整用の乱数 (TUNING_SEEDS) だけを受け付ける。
 
-  PYTHONPATH=<実装の src>:benchmarks python benchmarks/eval_bend_jump.py gen --seeds 777 --out DIR
-  PYTHONPATH=<実装の src>:benchmarks python benchmarks/eval_bend_jump.py sum --seeds 777 778 --out DIR
+  PYTHONPATH=<0.8.0 の src>:benchmarks python benchmarks/eval_bend_jump.py gen --label main --seeds 246801 --out DIR [--cfg 0 1 2]
+  PYTHONPATH=<実装の src>:benchmarks python benchmarks/eval_bend_jump.py gen --label new --seeds 246801 --out DIR
+  python benchmarks/eval_bend_jump.py sum --seeds 246801 5510011 --out DIR
 
-1 つの乱数の gen は数分。
+gen は条件 (--cfg、0〜7) ごとに分けて回せる。1 つの乱数・1 つの条件で 1 分ほど。sum の終了コード: 0 = A10・A11 が通った、1 = 外れた（表は出す）、2 = データの欠け。
 """
 import argparse
 import collections
@@ -27,9 +30,14 @@ import saddletag as st  # noqa: E402
 from eval_bend_pose import TUNING_SEEDS, DataError, ang, cond_of  # noqa: E402
 
 cv2.setNumThreads(1)
-SCENES, FRAMES = 6, 30
+SCENES, FRAMES = 12, 30
 CFG = (("cyl+0.2@0", 48, 0), ("cyl+0.2@0", 96, 0), ("cyl-0.4@45", 48, 0), ("cyl+0.4@0", 48, 45), ("wave0.02/1@0", 48, 0),
        ("wave0.02/1@0", 96, 0), ("none", 48, 0), ("cyl-0.8@45", 48, 0))
+
+
+A10_CFG = (4, 5)                  # wave0.02/1@0 (48, 96 px)
+A11_CFG = (0, 1, 2, 3, 7)         # the five cylinder settings
+A10_RATIO, A11_RATIO = 0.30, 1.10
 
 
 def _rot(r):
@@ -42,7 +50,8 @@ def gen(args):
     S = pc.SIZE
     for seed in args.seeds:
         out = []
-        for spec, size, tilt in CFG:
+        for j in args.cfg:
+            spec, size, tilt = CFG[j]
             cond = cond_of(pc, spec)
             for i in range(args.scenes):
                 sc, ids, phi0, sign = pc.scene_of(seed, size, tilt, i)
@@ -51,7 +60,7 @@ def gen(args):
                     continue
                 tid = ids["SaddleTag"]
                 K, Rt = np.array(sc["K"], float), np.array(g["truth"][0], float)
-                cv2.setRNGSeed(seed * 1000 + i)
+                cv2.setRNGSeed((seed * 1000 + i) % 2147483647)
                 im = pc.render_curved(ed.modules_of("SaddleTag", tid), sc, g["prof"], g["phi"], g["light"]).astype(np.float32)
                 new, plane = st.Tracker(K=K, size=S), st.Tracker(K=K, size=S)
                 seq = []
@@ -60,7 +69,7 @@ def gen(args):
                     return [d for d in trk.update(gray) if d.id == tid and np.linalg.norm(d.corners.mean(0) - g["center"]) < .3 * size]
                 for f in range(args.frames):
                     nz = np.empty(im.shape, np.float32)
-                    cv2.setRNGSeed(seed * 100003 + i * 101 + f + 1)
+                    cv2.setRNGSeed((seed * 100003 + i * 101 + f + 1) % 2147483647)
                     cv2.randn(nz, 0, 2.0)
                     gray = np.clip(np.rint(im + nz), 0, 255).astype(np.uint8)
                     da = mine(new, gray)
@@ -74,14 +83,16 @@ def gen(args):
                     if not da:
                         seq.append(None)
                         continue
-                    d, bent = da[0], []
-                    d._poses_ev(K, None, S, bent)
+                    d = da[0]
                     pa = new.pose(d)
-                    seq.append(dict(used=bool(bent), ra=_rot(pa[0]), ta=np.ravel(pa[1]),
+                    used = not any(np.array_equal(np.ravel(pa[0]), np.ravel(q[0])) for q in d.poses(K, None, S))     # what the Tracker really returned
+                    seq.append(dict(used=used, ra=_rot(pa[0]), ta=np.ravel(pa[1]),
                                     rb=None if pb is None else _rot(pb[0]), tb=None if pb is None else np.ravel(pb[1])))
                 out.append(dict(spec=spec, size=size, tilt=tilt, i=i, Rt=Rt, seq=seq))
-        pickle.dump(dict(seed=seed, scenes=args.scenes, frames=args.frames, rows=out), open(Path(args.out) / f"jump_{seed}.pkl", "wb"))
-        print(seed, len(out), flush=True)
+        tag = "" if tuple(args.cfg) == tuple(range(len(CFG))) else "_c" + "".join(map(str, args.cfg))
+        pickle.dump(dict(seed=seed, label=args.label, src=st.__file__, scenes=args.scenes, frames=args.frames, rows=out),
+                    open(Path(args.out) / f"jump_{args.label}_{seed}{tag}.pkl", "wb"))
+        print(args.label, seed, tag, len(out), flush=True)
 
 
 def _q(v):
@@ -92,15 +103,53 @@ def _q(v):
         len(v), *np.percentile(v[:, 0], [50, 90]), v[:, 0].max(), *np.percentile(v[:, 1], [50, 90]), v[:, 1].max())
 
 
-def summarize(seeds, out):
+def load(out, label, seeds):
+    """The scenes of the gen files of `label`: one file per seed, or one per seed and `--cfg` group."""
     S = []
     for s in seeds:
-        fn = Path(out) / f"jump_{s}.pkl"
-        if not fn.exists():
-            raise DataError(f"missing {fn}")
-        S += pickle.load(open(fn, "rb"))["rows"]
+        fs = sorted(Path(out).glob(f"jump_{label}_{s}.pkl")) + sorted(Path(out).glob(f"jump_{label}_{s}_c*.pkl"))
+        if not fs:
+            raise DataError(f"missing jump_{label}_{s}*.pkl in {out}")
+        for fn in fs:
+            S += pickle.load(open(fn, "rb"))["rows"]
     if not S:
         raise DataError("no scenes")
+    return S
+
+
+def over1(S, cfgs):
+    """(pairs, pairs whose rotation differs by more than 1 degree, switches, median jump at a switch) of the settings `cfgs`, from the Tracker's values."""
+    keys = {CFG[j] for j in cfgs}
+    n = o = sw = 0
+    J = []
+    for sc in S:
+        if (sc["spec"], sc["size"], sc["tilt"]) not in keys:
+            continue
+        for a, b in zip(sc["seq"], sc["seq"][1:]):
+            if a is None or b is None:
+                continue
+            j = ang(a["ra"], b["ra"])
+            n += 1
+            o += j > 1.0
+            if a["used"] != b["used"]:
+                sw += 1
+                J.append(j)
+    return n, int(o), sw, (float(np.median(J)) if J else float("nan"))
+
+
+def judge(Sm, Sn):
+    """A10, A11: the pairs of frames whose rotation jumps by more than 1 degree, 0.8.0 (`Sm`) against the implementation (`Sn`)."""
+    res = []
+    for nm, cfgs, ratio, text in (("A10", A10_CFG, A10_RATIO, "wave0.02/1 (2 設定): 1 度超の跳びの対が 0.8.0 の %d%% 以下"),
+                                  ("A11", A11_CFG, A11_RATIO, "円筒 (5 設定): 1 度超の跳びの対が 0.8.0 の %d%% 以下")):
+        m, n = over1(Sm, cfgs), over1(Sn, cfgs)
+        res.append((nm, text % round(100 * ratio), f"{m[1]} / {m[0]} 対、切り替わり {m[2]} (跳びの中央値 {m[3]:.2f} 度)",
+                    f"{n[1]} / {n[0]} 対、切り替わり {n[2]} (跳びの中央値 {n[3]:.2f} 度)", m[0] > 0 and n[1] <= ratio * m[1]))
+    return res
+
+
+def summarize(seeds, out, label="new"):
+    S = load(out, label, seeds)
     J, B, stat = collections.defaultdict(list), collections.defaultdict(list), collections.defaultdict(lambda: [0, 0, 0, 0, 0])
     errn, errm = [], []
     for sc in S:
@@ -126,19 +175,19 @@ def summarize(seeds, out):
                 B[k].append((ang(a["rb"], b["rb"]), 100 * np.linalg.norm(a["tb"] - b["tb"]) / np.linalg.norm(b["tb"])))
                 B["ALL"].append(B[k][-1])
         st_[4] += 0 < sum(us) < len(us)
-    lines = [f"乱数 {list(seeds)}、場面 {len(S)}。隣り合う 2 フレームの姿勢の差。switch = 使う・使わないが変わる、both = 両方使う、none = 両方使わない"]
+    lines = [f"[{label}] 乱数 {list(seeds)}、場面 {len(S)}。隣り合う 2 フレームの姿勢の差。switch = 使う・使わないが変わる、both = 両方使う、none = 両方使わない"]
     for k in stat:
         s = stat[k]
         lines.append(f"{k} 場面 {s[0]} フレーム {s[1]} 使用 {s[2]} 切り替わり {s[3]} 使う・使わないの両方がある場面 {s[4]}")
         lines += [f"    {c:>6} {_q(J[k, c])}" for c in ("switch", "both", "none")]
-        lines.append(f"    円筒なし (main と同じ) {_q(B[k])}")
+        lines.append(f"    円筒なし (平面) {_q(B[k])}")
     tot = [sum(stat[k][j] for k in stat) for j in range(5)]
     pairs = sum(len(J["ALL", c]) for c in ("switch", "both", "none"))
     lines.append(f"全体: 場面 {tot[0]}、隣り合う対 {pairs} のうち切り替わり {tot[3]}、使う・使わないの両方がある場面 {tot[4]}")
     lines += [f"    {c:>6} {_q(J['ALL', c])}" for c in ("switch", "both", "none")]
-    lines.append(f"    円筒なし (main と同じ) {_q(B['ALL'])}")
+    lines.append(f"    円筒なし (平面) {_q(B['ALL'])}")
     en, em = np.array(errn), np.array(errm)
-    lines.append("回転の誤差 (真の姿勢との差、度) 中央/90%%: 実装後 %.2f/%.2f、main %.2f/%.2f" % (np.median(en), np.percentile(en, 90), np.median(em), np.percentile(em, 90)))
+    lines.append("回転の誤差 (真の姿勢との差、度) 中央/90%%: %s %.2f/%.2f、平面 %.2f/%.2f" % (label, np.median(en), np.percentile(en, 90), np.median(em), np.percentile(em, 90)))
     return lines
 
 
@@ -150,6 +199,8 @@ def main(argv=None):
         p.add_argument("--seeds", type=int, nargs="+", required=True)
         p.add_argument("--out", required=True)
         if nm == "gen":
+            p.add_argument("--label", choices=("main", "new"), required=True)
+            p.add_argument("--cfg", type=int, nargs="+", default=list(range(len(CFG))), choices=range(len(CFG)), help="条件の番号 (0〜7、CFG の順)")
             p.add_argument("--scenes", type=int, default=SCENES)
             p.add_argument("--frames", type=int, default=FRAMES)
     a = ap.parse_args(argv)
@@ -159,7 +210,14 @@ def main(argv=None):
         if a.cmd == "gen":
             gen(a)
         else:
-            print("\n".join(summarize(a.seeds, a.out)))
+            lines = []
+            for lab in ("main", "new"):
+                lines += summarize(a.seeds, a.out, lab) + [""]
+            res = judge(load(a.out, "main", a.seeds), load(a.out, "new", a.seeds))
+            lines.append("| 基準 | 条件 | 0.8.0 | 実装後 | 合否 |\n|---|---|---|---|---|")
+            lines += [f"| {nm} | {cond} | {m} | {n} | {'合格' if ok else '不合格'} |" for nm, cond, m, n, ok in res]
+            print("\n".join(lines))
+            return 0 if all(r[4] for r in res) else 1
     except DataError as e:
         print("ERROR:", e, file=sys.stderr)
         return 2

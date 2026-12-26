@@ -124,6 +124,48 @@ def solve(m, p, K, R0, T0, phi0, k0, size, iters=ITERS, lam0=1e-3):
     return R, T, phi, k, np.sqrt(cost / len(m))
 
 
+_GL_T, _GL_W = ((g := np.polynomial.legendre.leggauss(6))[0] + 1) / 2, g[1] / 2
+
+
+def shape_jac(R, T, phi, k, m, p, K, size):
+    """The residuals (B, 2N) of B fitted cylinders and their derivatives (B, 2N, 10): the 8 columns of `resjac` and two
+    more, for a surface whose curvature changes along the bend, k + k1 s + k2 s^2, with its length along `s` kept (the angle
+    of the surface is k s + k1 s^2 / 2 + k2 s^3 / 3; its integral is taken with a 6-point Gauss rule). At `k1` = `k2` = 0."""
+    B = len(phi)
+    x = np.broadcast_to((m - 5) / 10, (B,) + m.shape)
+    r, J = resjac(R, T, phi, k, x, np.broadcast_to(p.T[None], (B, 2, len(p))), K, size)
+    ex, ey = np.cos(phi)[:, None], np.sin(phi)[:, None]
+    s = x[..., 0] * ex + x[..., 1] * ey
+    u = s[..., None] * _GL_T                                         # (B, N, 6) points of the integral from 0 to s
+    ku = k[:, None, None] * u
+    sn, cs = np.sin(ku) * _GL_W, np.cos(ku) * _GL_W
+    q = surf_d(x, phi, k, size, False) @ R.transpose(0, 2, 1) + T[:, None, :]
+    iz = 1.0 / q[..., 2]
+    fx, fy = K[0, 0], K[1, 1]
+    cols = []
+    for n in (2, 3):                                                  # theta gets k1 s^2 / 2 and k2 s^3 / 3
+        dth = u ** n / n
+        dX, dZ = -(sn * dth).sum(-1) * s, (cs * dth).sum(-1) * s
+        dq = (np.stack([dX * ex, dX * ey, dZ], -1) * size) @ R.transpose(0, 2, 1)
+        cols.append(np.stack([fx * iz * (dq[..., 0] - q[..., 0] * iz * dq[..., 2]),
+                              fy * iz * (dq[..., 1] - q[..., 1] * iz * dq[..., 2])], -1).reshape(B, -1))
+    return r, np.concatenate([J, np.stack(cols, -1)], -1)
+
+
+def shape(R, T, phi, k, m, p, K, size):
+    """How much better a sheet whose curvature changes along the bend (`shape_jac`) would fit than the cylinder: the RMS of
+    the cylinder fit over the RMS that one linear step with the two more unknowns `k1`, `k2` predicts (>= 1; near 1 for a
+    cylinder, where the two only fit noise). `R`, `T`, `phi`, `k`: B fitted cylinders; the result is (B,)."""
+    r, J = shape_jac(R, T, phi, k, m, p, K, size)
+    J = J / np.maximum(np.linalg.norm(J, axis=1, keepdims=True), 1e-300)
+    g = J.transpose(0, 2, 1) @ r[..., None]
+    A = J.transpose(0, 2, 1) @ J + 1e-12 * np.eye(10)
+    c = (r ** 2).sum(1)
+    red = (g * np.linalg.solve(A, g)).sum((1, 2))
+    f = 1e-10 * r.shape[1]                                           # a floor of 1e-5 px RMS: a fit with no residual has q = 1
+    return np.sqrt((c + f) / np.maximum(c - red + f, 1e-300))
+
+
 def kabsch_batch(P, Q):
     """`P` (N, 3), `Q` (B, N, 3): the rotations (B, 3, 3) with Q ~ R P + t."""
     pc = P.mean(0)
@@ -167,4 +209,6 @@ def fit(m, pix, K, size, sols, qfit, M, pq=None):
     P0 = np.c_[(_G - 5) * size / 10, np.zeros(len(_G))]
     Q = surf_d(np.broadcast_to((_G - 5) / 10, (2,) + _G.shape), phi[idx], k[idx], size, False)
     Rf = R[idx] @ kabsch_batch(P0, Q)
-    return rms[np.arange(2), bi], Rf, T[idx], k[idx]
+    b = int(rms[np.arange(2), bi][1] < rms[np.arange(2), bi][0])      # the solution `Detection._bend_pose` goes on with
+    j = idx[b:b + 1]
+    return rms[np.arange(2), bi], Rf, T[idx], k[idx], float(shape(R[j], T[j], phi[j], k[j], m, pix, K, size)[0])
