@@ -201,7 +201,7 @@ def _narrow(pts):
     return float(min(cv2.minAreaRect(np.asarray(pts, np.float32).reshape(-1, 1, 2))[1]))
 
 
-def relook(gray, dets, lens, work_size=None, **kw):
+def relook(gray, dets, lens, work_size=None, late=None, **kw):
     """Second look through `lens` (see the module docstring). `dets` are the normal detections of `gray`;
     `kw` are passed on to `detect` for the crops. A crop keeps only a detection whose centre lies within half the
     candidate's diagonal of the candidate's centre, and only one with `hamming <= MAX_HAMMING`. Returns the merged list: a crop detection replaces a normal one
@@ -210,7 +210,13 @@ def relook(gray, dets, lens, work_size=None, **kw):
 
     In a detection from a crop, `saddles` and `corners` are mapped back to the original pixels; `H` is the
     least-squares homography from `obj_modules` to the mapped saddles (an approximation: under a distorting lens
-    no homography is exact); `blur`, `score`, `iso` and `fit` refer to the crop."""
+    no homography is exact); `blur`, `score`, `iso` and `fit` refer to the crop.
+
+    `late` (#214): the list of the second readings of a bent sheet that `detect` made of `gray` (a list, changed in
+    place). They only add to the plane readings: what is looked at and what is replaced follows `dets` alone, as without
+    `curved`; a second reading that a crop makes goes to `late`, never into the returned list. Each of `late` that the
+    looks at `dets` and the blobs did not cover is looked at as a candidate of its own, after them; one that no crop
+    reads again stays as it is."""
     import saddletag as st
     if work_size is None:
         work_size = st.auto_work_size(*gray.shape[:2])
@@ -225,13 +231,26 @@ def relook(gray, dets, lens, work_size=None, **kw):
         if any(np.linalg.norm(c - c2) < 0.25 * max(dg, d2) for c2, d2 in cands + blobs):
             continue                                    # same place as a detection or a larger blob
         blobs.append((c, dg))
-    new = []
-    for c, dg in cands + blobs:
+    seen = cands + blobs
+    extra = []
+    for d in late or ():
+        c, dg = _center(d), _diag(d)
+        if _narrow(d.corners) >= thin and not any(np.linalg.norm(c - c2) < 0.25 * max(dg, d2) for c2, d2 in seen + extra):
+            extra.append((c, dg))
+    new, again = [], []
+    for n, (c, dg) in enumerate(cands + blobs + extra):
         v = view(lens, c, dg)
         if v is None:
             continue
         crop = render_view(gray, lens, v)
-        for d in st.detect(crop, work_size=max(crop.shape), tilted=False, **kw):
+        # the second readings of the crop come apart from the plane readings before the corners are measured
+        got = st.detect(crop, work_size=max(crop.shape), tilted=False, _top=False, **kw)
+        second = []
+        plain = st._aside(got, second)
+        if (st.CURVED if kw.get("curved") is None else kw["curved"]) and kw.get("refine", True):
+            st._curved_corners(crop, plain)
+        # candidates of `extra` take the plane readings of their crop as second readings: they add to `dets` only
+        for d, sink in [(d, new if n < len(cands) + len(blobs) else again) for d in plain] + [(d, again) for d in second]:
             if d.hamming > MAX_HAMMING:
                 continue
             sad = to_image(lens, v, d.saddles)
@@ -244,6 +263,10 @@ def relook(gray, dets, lens, work_size=None, **kw):
             if Hm is None:
                 continue
             d.saddles, d.corners, d.H = sad, cor, Hm
+            plane = getattr(d, "_plane", None)
+            if plane is not None:
+                p2 = to_image(lens, v, plane)          # the corners of the plane, kept apart from the measured edge (#214)
+                d._plane = p2 if np.isfinite(p2).all() else cor
             meas = getattr(d, "_meas", None)
             rem = getattr(d, "_remeas", None)
             m = to_image(lens, v, meas[1]) if meas is not None else None
@@ -256,9 +279,12 @@ def relook(gray, dets, lens, work_size=None, **kw):
                 d._meas = (meas[0], m) if m_ok else None
             if rem is not None:
                 d._remeas = (rem[0], r) if r_ok else None
-            if any(o.id == d.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o) for o in new):
+            if any(o.id == d.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o) for o in sink):
                 continue
-            new.append(d)
+            sink.append(d)
     keep = [o for o in dets if not any(d.id == o.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o)
                                        for d in new)]
+    if late is not None:
+        late[:] = again + [o for o in late if not any(d.id == o.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o)
+                                                      for d in again)]
     return new + keep

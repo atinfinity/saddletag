@@ -39,6 +39,7 @@ def _make(seed, size, tilt, cid, i, sigma=0.05):
     d.corners = cv2.perspectiveTransform(st._SRC_SQ.reshape(-1, 1, 2).astype(np.float64), Hm).reshape(4, 2)
     d.hamming, d.blur, d.score, d.iso, d.fit, d._weak = 0, None, None, None, None, False
     d._meas = (mod.copy(), pts)
+    d._plane = None
     return d, sc["K"], geo["truth"][0]
 
 
@@ -135,8 +136,8 @@ def test_outside_the_gate_the_value_is_the_plane_solution():
 
 
 def test_nothing_new_is_public():
-    assert st.Detection.__slots__[:-2] == ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak")
-    assert st.Detection.__slots__[-2:] == ("_meas", "_remeas")      # `_remeas` came with #217
+    assert st.Detection.__slots__[:-3] == ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak")
+    assert st.Detection.__slots__[-3:] == ("_meas", "_remeas", "_plane")      # they came with #217 and #214
     d, Km, _ = _make(777, 48, 0, "cyl-0.4@0", 0)
     assert not [n for n in dir(d) if "meas" in n and not n.startswith("_")]
     assert "meas" not in repr(d)
