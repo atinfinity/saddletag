@@ -499,6 +499,15 @@ def test_the_jump_script_needs_final_for_the_final_seeds_and_both_of_them(tmp_pa
     assert jm.main(["sum", "--seeds", f0, f1, "--final", "--out", str(tmp_path)]) == 2         # both, but no data (nothing is run)
 
 
+def test_jump_sum_final_needs_the_full_number_of_scenes_and_frames(tmp_path):
+    jm = _jm()
+    n = len(jm.CFG)
+    for kw, code in ((dict(), 0), (dict(scenes=jm.SCENES - 1), 2), (dict(frames=jm.FRAMES - 1), 2), (dict(cfgs=range(n - 1)), 2), (dict(cfgs=[j for j in range(n) if j != 6]), 2)):
+        for s in jm.FINAL_SEEDS:
+            _jump_files(jm, tmp_path, seed=s, **{**dict(scenes=jm.SCENES, frames=jm.FRAMES), **kw})
+        assert jm.main(["sum", "--seeds", *map(str, jm.FINAL_SEEDS), "--final", "--out", str(tmp_path)]) == code, kw
+
+
 def test_jump_sum_judges_a_clean_pair_and_rejects_every_broken_one(tmp_path, capsys):
     jm = _jm()
     _jump_files(jm, tmp_path)

@@ -144,8 +144,9 @@ def skey(r):
     return (r["spec"], r["size"], r["tilt"], r["i"], r["seed"])
 
 
-def check_pair(Sm, Sn, seeds, srcm, srcn):
-    """sum: main and new must be the same scenes with the same frames, have every setting of A10 and A11 for each seed, and come from different trees."""
+def check_pair(Sm, Sn, seeds, srcm, srcn, final=False):
+    """sum: main and new must be the same scenes with the same frames, have every setting of A10 and A11 for each seed, and come from different trees.
+    `final`: every setting of `CFG` has all `SCENES` scenes of `FRAMES` frames for each seed."""
     km, kn = {skey(r): len(r["seq"]) for r in Sm}, {skey(r): len(r["seq"]) for r in Sn}
     if set(km) != set(kn):
         raise DataError(f"main and new do not have the same scenes (only main {len(set(km) - set(kn))}, only new {len(set(kn) - set(km))})")
@@ -156,6 +157,10 @@ def check_pair(Sm, Sn, seeds, srcm, srcn):
         for j in A10_CFG + A11_CFG:
             if CFG[j] + (s,) not in have:
                 raise DataError(f"no scenes of setting {j} {CFG[j]} for seed {s}: A10 and A11 need all of {A10_CFG + A11_CFG}")
+    if final:
+        want = {CFG[j] + (i, s) for s in seeds for j in range(len(CFG)) for i in range(SCENES)}
+        if set(km) != want or set(km.values()) != {FRAMES}:
+            raise DataError(f"--final needs {SCENES} scenes of {FRAMES} frames for every setting and seed")
     if len(srcm) != 1 or len(srcn) != 1 or srcm == srcn:
         raise DataError(f"main and new must each come from one tree and the trees must differ (main {sorted(map(str, srcm))}, new {sorted(map(str, srcn))})")
 
@@ -258,7 +263,7 @@ def main(argv=None):
         else:
             srcm, srcn = set(), set()
             Sm, Sn = load(a.out, "main", a.seeds, srcm), load(a.out, "new", a.seeds, srcn)
-            check_pair(Sm, Sn, a.seeds, srcm, srcn)
+            check_pair(Sm, Sn, a.seeds, srcm, srcn, a.final)
             res = judge(Sm, Sn)
             lines = []
             for lab in ("main", "new"):
