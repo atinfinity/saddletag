@@ -23,7 +23,7 @@ def test_doc_figures(tmp_path):
     for name, (path, shape, _) in stats.items():
         img = cv2.imread(str(path))
         assert img is not None and img.shape == shape, name
-        assert path.stat().st_size < (330_000 if name in ("backlight", "far_tags") else 200_000), name      # backlight has 3 rows, far_tags a 24 px overview and 6 crops
+        assert path.stat().st_size < (330_000 if name in ("backlight", "far_tags", "low_contrast") else 200_000), name      # 3 rows, a whole frame and 6 crops, brightened noise
     s = {k: v[2] for k, v in stats.items()}
     assert s["algo_marker_structure"]["saddles"] == 28                   # ID 0
     assert s["decode"]["id"] == s["decode"]["true"] and s["decode"]["erased"] >= 1

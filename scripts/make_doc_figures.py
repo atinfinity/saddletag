@@ -1639,9 +1639,9 @@ def _rot_err(d, R):
 
 
 def _psf_inset(psf, side=56):
-    """Draw function for _gtile: the blur kernel (white = more weight) in the lower left corner of the tile."""
+    """Draw function for _gtile: the blur kernel (darker = more weight, square root scale) in the lower left corner of the tile."""
     def draw(p, mp):
-        k = cv2.resize((psf / psf.max() * 255).astype(np.uint8), (side, side), interpolation=cv2.INTER_NEAREST)
+        k = cv2.resize((np.sqrt(psf / psf.max()) * 255).astype(np.uint8), (side, side), interpolation=cv2.INTER_NEAREST)
         k = cv2.cvtColor(255 - k // 32 * 32, cv2.COLOR_GRAY2BGR)
         h = p.shape[0]
         p[h - side - 8:h - 8, 8:8 + side] = k
@@ -1680,11 +1680,11 @@ def _shake_tiles(kind, L, k, n, runs, names=None, rot=False):
 
 
 def fig_line_blur(n=N):
-    """benchmarks/bench_shake.py, kind "line": 12 px, and 24 px with the automatic re-look off (strong_blur=False) and on
+    """benchmarks/bench_shake.py, kind "line": 12 px, and 24 px with the four automatic re-looks off and on
     (the default). The two 24 px tiles are the same image. The kernel is drawn in the lower left corner."""
     tiles, stats = [], {}
     for kind, L, runs in (("line", 12, (("default", {}),)),
-                          ("line", 24, (("strong_blur=False", {"strong_blur": False}), ("default", {})))):
+                          ("line", 24, (("re-looks off", dict(strong_blur=False, backlight=False, far_tags=False, occluded=False)), ("default", {})))):
         t, s = _shake_tiles(kind, L, 10, n, runs)
         tiles += t
         stats.update(s)
@@ -1804,10 +1804,10 @@ def _robust_images(k, n, light, noise=2.0):
 
 
 def fig_low_contrast(n=N):
-    """Brightness x1.0 and x0.06 (benchmarks/eval_survey.py robust()), the same scenes, default detect(). The x0.06 image is shown twice:
-    as it is, and with its gray values multiplied by 16 for display only (the detector reads the dark one)."""
+    """Brightness x1.0, x0.06 and x0.025 (benchmarks/eval_survey.py robust()), the same scenes, default detect(). The x0.06 image is shown
+    twice: as it is, and brightened for display only, like the x0.025 one (the detector reads the dark image)."""
     tiles, stats = [], {}
-    for light in (1.0, 0.06):
+    for light in (1.0, 0.06, 0.025):
         cnt = wr = 0
         first = None
         for j, (img, tid, Hc) in enumerate(_robust_images(40, n, light)):
@@ -1818,9 +1818,10 @@ def fig_low_contrast(n=N):
                 first = (img, Hc, d, w)
         img, Hc, d, w = first
         stats[f"x{light}"] = (cnt, n, d is not None, int(img.max()))
-        views = ((1.0, "as it is"),) if light == 1.0 else ((1.0, "as it is (very dark)"), (16.0, "same, brightened x16 for display"))
+        views = {1.0: ((1.0, "as it is"),), 0.06: ((1.0, "as it is (very dark)"), (16.0, "same, brightened x16 for display")),
+                 0.025: ((40.0, "brightened x40 for display"),)}[light]
         for b, note in views:
-            tiles.append(_gtile(img, corners_of(Hc), f"brightness x{light}", d, w, cnt, n, wr, bright=b, note=note, quant=2 if b == 1.0 and light < 1 else 2 * QUANT))
+            tiles.append(_gtile(img, corners_of(Hc), f"brightness x{light}", d, w, cnt, n, wr, bright=b, note=note, quant=2 if b == 1.0 and light < 1 else (6 if b > 1 else 2) * QUANT))
     return hcat(tiles, gap=6), stats
 
 
@@ -1896,9 +1897,9 @@ def fig_pose_small(n=N):
         if e > 5 and "fail" not in cases:
             cases["fail"] = (img, gt, R, t, mine[0], i, mod, e)
     rows = []
-    for key, name in (("first", "first image"), ("fail", "first with error > 5 deg")):
+    for key, name in (("first", "first image"), ("fail", "first error > 5 deg")):
         img, gt, R, t, d, i, mod, e = cases[key]
-        rows.append(_pose_row(img, gt, es.FK, es.FD, es.FSIZE, cv2.Rodrigues(R)[0], t, d, f"{name} (#{i}, {mod:.1f} px/module)",
+        rows.append(_pose_row(img, gt, es.FK, es.FD, es.FSIZE, cv2.Rodrigues(R)[0], t, d, f"{name} (#{i}, {mod:.1f} px/mod)",
                               f"error > 5 deg: {bad}/{tot} detected"))
     return vcat(rows, gap=6), {"detected": tot, "bad": bad, "first": cases["first"][5], "fail": cases["fail"][5]}
 
