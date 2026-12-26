@@ -317,8 +317,9 @@ def cmd_table(a):
               + " |" * len(seeds) + f" {'合格' if ok else '不合格'} |")
     else:
         print("| C11 | 未測定（--speed がない） |" + " |" * len(seeds))
-    full = tuple(seeds) == tuple(sorted(FINAL_SEEDS))
-    print("C1〜C9 の合否:", "全部合格" if allpass else "不合格あり", "(最終の乱数)" if full else "(最終の乱数ではない)")
+    full = tuple(seeds) == tuple(sorted(FINAL_SEEDS)) and all(
+        {r["i"] for r in rows if r["seed"] == sd and r["what"] == w} == set(range(n)) for sd in seeds for w, n in SCENES.items())
+    print("C1〜C9 の合否:", "全部合格" if allpass else "不合格あり", "(最終の乱数、全部の場面)" if full else "(最終の乱数の全部の場面ではない)")
     print("報告だけの数字:")
     for sd in seeds:
         print(f"-- seed {sd}")
