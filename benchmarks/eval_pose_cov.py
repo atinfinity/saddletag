@@ -233,7 +233,7 @@ def judge_single(rows):
 
 def judge_other(rows, what):
     """C7 and C9 are judged as the criteria are worded: every detection with a `d2` (C7), every detection of a scene with
-    2 or more tags used (C9), `ambiguous` or not. The numbers without the ambiguous ones are reported next to them."""
+    2 or more tags detected (C9), `ambiguous` or not. The numbers without the ambiguous ones are reported next to them."""
     D = [r for r in rows if r.get("d2") is not None]
     if not D:
         return None, {}
@@ -243,7 +243,7 @@ def judge_other(rows, what):
         return dict(values=dict(cover=cov_all(D), n=len(D), cover_unflagged=cov_all(U), amb=float(np.mean([r["amb"] for r in D]))),
                     passed=cov_all(D) >= CRIT["C7"]["cover"]), {}
     if what == "layout":
-        D2 = [r for r in D if r.get("used", 0) >= 2]
+        D2 = [r for r in D if r["ndet"] >= 2]
         U2 = [r for r in D2 if not r["amb"]]
         if not D2:
             return None, {}
@@ -319,7 +319,7 @@ def cmd_table(a):
         print("| C11 | 未測定（--speed がない） |" + " |" * len(seeds))
     full = tuple(seeds) == tuple(sorted(FINAL_SEEDS)) and all(
         {r["i"] for r in rows if r["seed"] == sd and r["what"] == w} == set(range(n)) for sd in seeds for w, n in SCENES.items())
-    print("C1〜C9 の合否:", "全部合格" if allpass else "不合格あり", "(最終の乱数、全部の場面)" if full else "(最終の乱数の全部の場面ではない)")
+    print("C1〜C7・C9 と C11（測った場合）の合否:", "全部合格" if allpass else "不合格あり", "(最終の乱数、全部の場面)" if full else "(最終の乱数の全部の場面ではない)")
     print("報告だけの数字:")
     for sd in seeds:
         print(f"-- seed {sd}")

@@ -16,7 +16,7 @@ def _load():
 
 
 def test_doc_figures(tmp_path):
-    """All 22 figures are drawn (failure, defocus, uneven and backlight figures with 2 images per condition) and stay small."""
+    """All 23 figures are drawn (failure, defocus, uneven and backlight figures with 2 images per condition) and stay small."""
     mod = _load()
     stats = mod.main(tmp_path, n=2)
     assert sorted(stats) == sorted(mod.FIGURES) and len(stats) == 23

@@ -44,7 +44,7 @@ def test_judge_single_passes_and_fails():
 
 
 def test_judge_other_layout_range():
-    rows = [dict(seed=1, i=i, what="layout", d2=3.0 if i % 10 else 30.0, z=[0.5] * 6, amb=False, used=2, px=30.0) for i in range(500)]
+    rows = [dict(seed=1, i=i, what="layout", d2=3.0 if i % 10 else 30.0, z=[0.5] * 6, amb=False, ndet=2, used=2, px=30.0) for i in range(500)]
     j, _ = ev.judge_other(rows, "layout")
     assert j["passed"] and abs(j["values"]["cover"] - 0.9) < 1e-9
     j2, _ = ev.judge_other([dict(r, d2=3.0) for r in rows], "layout")          # 1.0 is above 0.995
@@ -65,8 +65,8 @@ def test_judge_other_counts_the_ambiguous_ones_too():
     assert abs(j["values"]["cover"] - 0.9) < 1e-9 and abs(j["values"]["cover_unflagged"] - 1.0) < 1e-9 and j["passed"]
     occ2 = [_row(i, what="occ", d2=3.0) for i in range(80)] + [_row(100 + i, what="occ", d2=30.0, amb=True) for i in range(20)]
     assert not ev.judge_other(occ2, "occ")[0]["passed"]                 # 0.80 of all, though 1.0 without the ambiguous ones
-    lay = [_row(i, what="layout", d2=3.0, used=2) for i in range(95)] + [_row(200 + i, what="layout", d2=30.0, used=3, amb=True) for i in range(5)]
-    lay += [_row(300 + i, what="layout", d2=30.0, used=1) for i in range(50)]                   # one tag: not counted
+    lay = [_row(i, what="layout", d2=3.0, ndet=2, used=2) for i in range(95)] + [_row(200 + i, what="layout", d2=30.0, ndet=3, used=1, amb=True) for i in range(5)]
+    lay += [_row(300 + i, what="layout", d2=30.0, ndet=1, used=1) for i in range(50)]           # one tag detected: not counted (two detected and one used: counted)
     j, _ = ev.judge_other(lay, "layout")
     assert j["values"]["n"] == 100 and abs(j["values"]["cover"] - 0.95) < 1e-9 and j["passed"]
 

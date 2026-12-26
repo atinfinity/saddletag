@@ -9,7 +9,7 @@ same way (all shifted, all shrunk toward the middle), because the pose absorbs t
 an independent error (`si`, per coordinate), a shift common to all points (`sc`, x and y) and a stretch common to all
 points (`ss`, about the centre). For saddle points that were measured one by one the residual says how large these are.
 For points made from the dense fit (`H`) the residual is much smaller than the true error, so the size comes from the blur
-and from the size of a module in px (constants below, fitted on synthetic images, seeds 777 and 778).
+and from the size of a module in px (constants below, fitted on synthetic images, seeds 777, 778 and 246801).
 """
 import cv2
 import numpy as np
@@ -21,7 +21,7 @@ MEAS_FLOOR, MEAS_SHIFT, MEAS_STRETCH = 0.01, 0.005, 0.005
 # points from the dense fit: `coef * s**a / m**b` with `s` the blur (modules, 0.3 at least) and `m` the module in px
 IND_COEF, IND_S, IND_M = 0.20, 1.0, 1.0
 SHIFT_COEF, SHIFT_S, SHIFT_M = 0.05, 1.0, 1.25
-STRETCH_COEF, STRETCH_S, STRETCH_M = 0.28, 1.7, 1.1
+STRETCH_COEF, STRETCH_S, STRETCH_M = 0.34, 1.7, 1.1
 WEAK_IND, WEAK_COMMON = 6.5, 2.5     # times the independent / the common errors above for a dense fit whose frame check failed (a hidden side)
 BLUR_MIN, BLUR_NONE = 0.3, 0.6      # lowest blur used; blur taken when the detection has none
 AMB_T = 3.5                          # ambiguous when the other solution is within this many sigma (per coordinate) in residual ... (#229: 2.5 * sqrt(2), the value for the old sigma)

@@ -1463,7 +1463,7 @@ def fig_rate_chart():
 
 
 def fig_pose_cov():
-    """Estimated spread of the pose (`pose_cov`) against the real error, 400 synthetic scenes (seed 246801, not used for the numbers)."""
+    """Estimated spread of the pose (`pose_cov`) against the real error, 400 synthetic scenes (seed 246801, one of the seeds the constants were fitted on)."""
     import eval_pose_cov as ev
     rows = []
     for i in range(400):
