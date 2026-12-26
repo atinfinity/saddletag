@@ -40,6 +40,7 @@ import saddletag as st  # noqa: E402
 cv2.setNumThreads(1)
 TUNE_SEEDS = (777, 778, 246801)          # 調整用
 FINAL_SEEDS = (826451, 139867)           # 最終確認用（--final のときだけ）
+N_FINAL, N_FLAT_FINAL = 40, 100          # 最終確認の最低の枚数
 N_DEFAULT, N_FLAT_DEFAULT = 40, 40       # 1 条件の組あたりの枚数（最終確認は平らな組 100）
 HIT_R = 0.3                              # 検出の中心が正解の中心から一辺のこの倍以内
 WAVES = ("wave0.02/0.5@0", "wave0.02/0.5@45", "wave0.01/0.5@0")
@@ -162,6 +163,12 @@ def _check_seeds(seeds, final):
         sys.exit(f"乱数 {bad or seeds} は使えない（{'最終確認用' if final else '調整用'}は {allowed}）")
 
 
+def _check_n(n, n_flat, final):
+    """最終確認は、決めた枚数（1 組 40 枚以上、平らな組は 100 枚以上）でなければ始めない・判定しない。"""
+    if final and (n < N_FINAL or n_flat < N_FLAT_FINAL):
+        sys.exit(f"--final は --n {N_FINAL} 以上、--n-flat {N_FLAT_FINAL} 以上が要る（今は {n}、{n_flat}）")
+
+
 def rows_path(out, label, seed, part):
     return Path(out) / f"rows_{label}_{seed}.{part[0]}of{part[1]}.jsonl"
 
@@ -186,6 +193,7 @@ def apply_set(items):
 
 def cmd_gen(a):
     _check_seeds(a.seeds, a.final)
+    _check_n(a.n, a.n_flat, a.final)
     apply_set(a.set)
     part = parse_part(a.part)
     Path(a.out).mkdir(parents=True, exist_ok=True)
@@ -444,6 +452,7 @@ def detail(R0, R1, seeds):
 
 def cmd_table(a):
     _check_seeds(a.seeds, a.final)
+    _check_n(a.n, a.n_flat, a.final)
     try:
         R0 = load_rows(a.dir, "main", a.seeds, a.n, a.n_flat)
         R1 = load_rows(a.dir, "new", a.seeds, a.n, a.n_flat)

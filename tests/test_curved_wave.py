@@ -69,7 +69,7 @@ def test_short_wave_corners_are_closer_than_the_plane_ones(seed, shape, spy):
 
 # ---- flat tags: the corners are the plane ones
 FLAT = [(777, _g("flat", "", 96, 0), 0), (777, _g("flat", "", 48, 45), 3),
-        (777, _g("flat", "blur2", 96, 0), 1), (777, _g("flat", "blur1", 48, 0), 2),
+        (777, _g("flat", "blur2", 96, 0), 1), (777, _g("flat", "blur1", 48, 0), 2), (777, _g("flat", "mot9", 96, 45), 34),
         (777, _g("flat", "noise10", 48, 0), 4), (778, _g("flat", "noise10", 48, 0), 10), (778, _g("flat", "noise10", 96, 45), 7)]
 
 
