@@ -9,6 +9,7 @@
 | ファイル | 役割 |
 |---|---|
 | `src/saddletag/__init__.py` | マーカー生成、辞書、検出器、合わせ込み、追跡。公開 API のほとんどがここにある |
+| `src/saddletag/_curved.py` | 曲がった紙（#214）の幾何: 枠を曲面として読み直す `read_sheet` と、四隅を縁から測る `corners`。`numpy` と `cv2` だけを使い、復号（ID と門）は `__init__.py` にある |
 | `src/saddletag/lens.py` | `detect(..., lens=)` 用のレンズモデル（`Brown`、`Fisheye`）と、仮想ピンホールカメラでの読み直し（`relook`） |
 | `src/saddletag/render.py` | 合成画像レンダラ（`from saddletag import render`）。テスト、図、ベンチマークが使う |
 | `src/saddletag/gen.py` | マーカーのファイルの生成（`saddletag gen`）: ID の指定の解釈、印刷用シートの配置と PDF の書き出し、確認用の画像化。検出は使わない |
@@ -114,7 +115,9 @@ flowchart TD
 | 合わせ込み | `score`、`blur`、`iso`、`fit`（合わせ込みの結果を使わなかったときは `None`）、（使ったとき）`saddles`、`H` |
 | サドル点の読み（曲がった紙の選び直し用、#190） | 非公開の `_meas`（測ったままのサドル点とそのモジュール座標。dense 合わせで `saddles` を作り直しても残す。`_shift` と `lens.relook` が座標を動かす。モジュールが 3 px 未満などでは `None`） |
 | 合わせ込みの後の測り直し（同、#217） | 非公開の `_remeas`（dense 合わせの結果を使ったとき、決まった `H` の位置でもう 1 度測ったサドル点とそのモジュール座標。`_meas` がないタグか、`_meas` が最後の `H` から 0.15 モジュール以上離れたタグで、ぼけが強くなく（それぞれ 0.5、0.35 モジュール未満）、点が 12 個以上測れたときだけ。ほかは `None`。`_shift` と `lens.relook` が座標を動かす） |
-| 最後 | `corners`（`H` で黒枠の外側の四隅を写す） |
+| 最後 | `corners`（`H` で黒枠の外側の四隅を写す）。紙の曲がりを測れたとき（#214、`_curved.corners`）は、縁から測った四隅にし、`H` で写した四隅を非公開の `_plane` に残す（それ以外は `None`。重複の除去と `Tracker` の予測は `_plane` があればそれを使う） |
+
+曲がった紙として読み直した検出（`_curved.read_sheet`、#214）は、この表と違い、`saddles` と `_meas` は曲面の合わせから、`H` はそれへの最小二乗から埋まります。`blur`、`iso`、`fit` は `None` です。
 
 ## 主要な定数
 
@@ -128,6 +131,8 @@ flowchart TD
 | `MIN_DIST`, `MAX_CORR` | 5, 2 | `__init__.py` | 辞書の最小距離、訂正するビット数（import 時に固定。変えない） |
 | `ERASED_BELOW` | 0.1 | `__init__.py` | 読めないブロックとみなす差分の比 |
 | `MIN_SCORE` | (0.77, 0.83) | `__init__.py` | 模様全体の相関の下限（訂正 0 ビット、訂正あり） |
+| `CURVED`, `CURVED_CROPS` | True, 2 | `__init__.py` | 曲がった紙の読み直しと四隅の測定の既定（#214）、小さい塊の見直しの切り出しのうち、曲がった紙として読む数 |
+| `_curved.MAX`, `_curved.MIN_SCORE` | 6, 0.90 | `_curved.py` | 1 回の `detect` で曲面として読み直す枠の上限、その読みに要る模様との相関 |
 | `ADAPT_C`, `MIN_CONTRAST` | 7, 12 | `__init__.py` | 適応しきい値のオフセット、白黒の差の下限 |
 | `CONTRAST_REF`, `DIM_BELOW`, `ADAPT_C_MIN`, `MIN_CONTRAST_MIN` | 32, 25, 2.0, 4.0 | `__init__.py` | 暗い画像でしきい値を縮める規則 |
 | `MIN_MODULE_PX` | 1.5 | `__init__.py` | 探す最小のモジュール（作業画像の px） |
