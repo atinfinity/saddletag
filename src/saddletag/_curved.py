@@ -309,10 +309,57 @@ def read_sheet(gray, outline, idx, H, budget=None):
     return _modules(_rectify(gray, H, X, 3)), X
 
 
-def corners(gray, H, mod, pts):
+WAVE_BEND = 0.02             # corners of a waving sheet: rms (modules) of the measured saddles from a plane, at least
+WAVE_EDGE = 0.02             # ... rms (modules) of the edge offsets from the plane, at least
+WAVE_RMS = 0.03              # ... largest rms (modules) of the quadratic along the last 3 modules of a side's end
+WAVE_MAX = 0.6               # ... largest edge offset (modules)
+WAVE_MID = 0.02              # ... rms (modules) of the edge offsets in the middle of the sides, at least (blur rounds only the corners)
+WAVE_BLUR = 0.2              # ... largest blur (share of a module)
+WAVE_SIG = 4.0               # ... a corner is moved only when it is moved by this many times the scatter that the measurement gives it
+_ENDS = np.stack([(_T < 3).nonzero()[0], (_T > M - 3).nonzero()[0]])
+_LA = np.vander((_T[_ENDS[0]]), 3)                       # quadratic in the distance from the corner
+_LP = np.linalg.pinv(_LA)
+_LG = float(np.sqrt(2) * np.linalg.norm(_LP[2]))         # scatter of the quadratic's value at the corner (two edges), per unit of the scatter of one offset
+
+
+def _wave(H, o, ok, bend, ev, blur):
+    """Corners of a sheet that waves (no low-order displacement fits it): where the two edge curves that meet at a corner,
+    each continued over its last 3 modules only, cross. The rest of the sheet has no part in it. A corner that this
+    moves by less than `WAVE_SIG` times the scatter the measurement gives it stays on the plane (a flat tag in noise
+    moves by that scatter only); with all four staying, the result is None."""
+    if bend < WAVE_BEND or ev < WAVE_EDGE or not ok.all() or np.abs(o).max() > WAVE_MAX:
+        return None
+    c = _hom(H, _C)
+    if blur > WAVE_BLUR * np.linalg.norm(np.roll(c, -1, 0) - c, axis=1).min() / M:
+        return None
+    o = o.reshape(4, _nt)
+    # blur rounds the corners of a flat tag, but leaves the middle of its sides straight and on the plane
+    if np.sqrt(np.mean(o[:, 4:-4] ** 2)) < WAVE_MID:
+        return None
+    # (side, end, places from the corner on): the far end is read backwards, so that both run from their corner
+    y = np.stack([o[:, _ENDS[0]], o[:, _ENDS[1][::-1]]], 1)
+    p = y @ _LP.T
+    r = np.sqrt(((p @ _LA.T - y) ** 2).sum(-1) / (len(_LA) - 3))
+    if r.max() > WAVE_RMS:
+        return None
+    lim = WAVE_SIG * _LG * float(np.sqrt(np.mean(r ** 2)))
+    out = np.zeros((4, 2))
+    for k, ((hs, he), (vs, ve), (sx, sy)) in enumerate((((0, 0), (3, 0), (-1, -1)), ((0, 1), (1, 0), (1, -1)), ((2, 1), (1, 1), (1, 1)), ((2, 0), (3, 1), (-1, 1)))):
+        dx = dy = 0.                 # outward displacement of the corner
+        for _ in range(4):
+            dy, dx = np.polyval(p[hs, he], -dx), np.polyval(p[vs, ve], -dy)
+        if np.hypot(dx, dy) >= lim:
+            out[k] = sx * dx, sy * dy
+    if not out.any():
+        return None
+    return _hom(H, _C + out)
+
+
+def corners(gray, H, mod, pts, blur=0.):
     """Corners (4 x 2, image px) of a found tag measured on its edge, or None to keep the plane ones. `H`: the tag's
-    homography; `mod`, `pts`: the module-space points of the measured saddles and where they were measured. Only a
-    sheet that is seen to be bent (the saddles or the edge leave the plane) and fitted well is changed."""
+    homography; `mod`, `pts`: the module-space points of the measured saddles and where they were measured; `blur`: the
+    tag's blur (image px). Only a sheet that is seen to be bent (the saddles or the edge leave the plane) and fitted
+    well is changed; one that no low-order displacement fits gets `_wave` if it waves."""
     mod, pts = np.asarray(mod, float), np.asarray(pts, float)
     if len(mod) < 12:
         return None
@@ -322,14 +369,20 @@ def corners(gray, H, mod, pts):
     # What no quartic (nor cubic) displacement can explain of the saddles is a lower bound of the saddle rms of the fits
     # below: a blurred tag, whose saddles scatter, is given up here, with the result that the whole measurement would give
     Q = np.linalg.qr(_mono(mod, 4))[0]
-    if ((su - Q @ (Q.T @ su)) ** 2).sum(1).mean() > (1.001 * SADDLE_RMS) ** 2:
-        return None
+    rough = ((su - Q @ (Q.T @ su)) ** 2).sum(1).mean() > (1.001 * SADDLE_RMS) ** 2
+    bend = float(np.sqrt((su ** 2).sum(1).mean()))
     o, ok = _strip_offsets(gray, H, None, 3)
     if ok.sum() < 76:
         return None
     ev = float(np.sqrt(np.mean(o ** 2)))
     if ev < MIN_EDGE:
         return None
+    c = None if rough else _smooth(gray, H, mod, su, o, ok, ev)
+    return _wave(H, o, ok, bend, ev, blur) if c is None else c
+
+
+def _smooth(gray, H, mod, su, o, ok, ev):
+    """The corners of a sheet that a cubic or quartic displacement fits (the edge `o`, `ok` measured on the plane; `ev`: its rms), or None."""
     # What no quartic displacement can explain of the first edge measurement is a lower bound of the residual of the first
     # fits below. The test at the end (`ev < 4 * er`) is on an edge measured again, so GIVE_UP leaves room for the change:
     # a blurred tag, whose edge scatters, is given up here, before the fits are done

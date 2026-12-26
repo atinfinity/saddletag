@@ -638,7 +638,7 @@ def _curved_corners(gray, dets):
         d._plane = d.corners
         meas = getattr(d, "_meas", None)
         if meas is not None:
-            c = _curved.corners(gray, d.H, *meas)
+            c = _curved.corners(gray, d.H, *meas, max(map(abs, d.blur[:2])) if d.blur else 0.)
             if c is not None:
                 d.corners = c
 
