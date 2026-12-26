@@ -5,6 +5,9 @@ from pathlib import Path
 import cv2
 
 RESULTS = Path(__file__).resolve().parents[1] / "benchmarks" / "results"
+# These three import benchmarks/bench.py, which needs the bench group (not installed in CI): they are drawn only where it is installed.
+NEEDS_BENCH = {"occlusion", "pose_small", "fake_grid"}
+HAS_BENCH = importlib.util.find_spec("pupil_apriltags") is not None
 
 
 def _load():
@@ -16,10 +19,12 @@ def _load():
 
 
 def test_doc_figures(tmp_path):
-    """All 35 figures are drawn (failure, defocus, uneven, backlight and the limitations figures with 2 images per condition) and stay small."""
+    """All 35 figures (32 without the bench group) are drawn (failure, defocus, uneven, backlight and the limitations figures with 2 images per condition) and stay small."""
     mod = _load()
-    stats = mod.main(tmp_path, n=2)
-    assert sorted(stats) == sorted(mod.FIGURES) and len(stats) == 35
+    assert len(mod.FIGURES) == 35
+    names = [k for k in mod.FIGURES if HAS_BENCH or k not in NEEDS_BENCH]
+    stats = mod.main(tmp_path, only=names, n=2)
+    assert sorted(stats) == sorted(names) and len(stats) >= 32
     for name, (path, shape, _) in stats.items():
         img = cv2.imread(str(path))
         assert img is not None and img.shape == shape, name
