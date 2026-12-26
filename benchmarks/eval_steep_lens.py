@@ -35,14 +35,14 @@ import bench as B  # noqa: E402
 import bench_distortion as bd  # noqa: E402
 import synth_distort as sd  # noqa: E402
 
-LOCK = "/Users/dandelion/saddletag/.dev-flow/SPEED_LOCK"
+LOCK = os.environ.get("SPEED_LOCK", "")                 # この名前のファイルがある間は、gen / fp / digest は待つ(時間の測定とぶつけないため)
 SQ = np.float64([[0, 0], [10, 0], [10, 10], [0, 10]])
 MODES = ("lens", "lens_true", "lens_steep")
 BACK = 89.0                                            # 最大の見込み角がこれ以上のタグは裏向き(読めない)
 BANDS = ((0, 60), (60, 70), (70, 75), (75, 80), (80, 85), (85, BACK))
 MIN_VISIBLE = 40                                       # L1・L2: 1 つの乱数・条件で、裏向きを除いて最低これだけの枚数
 MIN_LOW = 150                                          # L3: 見込み角 75° 未満の帯の最低枚数(乱数 1 つあたり、全条件の合計)
-L5_MEDIAN, L5_P95 = 20.0, 28.0                         # L5: steep − lens だけの増加(ms)の中央値と 95% 点の上限(種類ごと。固定)
+L5_MEDIAN, L5_P95 = 16.0, 24.0                         # L5: steep − lens だけの増加(ms。画像ごとに繰り返しの最小値どうしの差)の中央値と 95% 点の上限(種類ごと)
 KINDS = ("edge60", "edge120", "center", "bg")
 CELLS = [(m, "edge", s) for m in ("fisheye180", "fisheye150") for s in (60, 120)] + \
         [(m, "mid", s) for m in ("fisheye180", "fisheye150") for s in (60, 120)]
@@ -303,7 +303,8 @@ def agg(a):
             ok &= good
             out.append(f"{label} fisheye180 端 {side}px seed {s}: n={len(rows)} lens {a0:.2f} lens+True {at:.2f} lens+steep {a1:.2f} (+{a1 - a0:.2f}) {'ok' if good else 'NG'}")
         res[label] = bool(ok)
-    # L3: 見込み角 75° 未満の帯(全条件の合計)。lens だけとも lens+True とも比べ、検出が減らず、読めたタグの結果が一致
+    # L3: 見込み角 75° 未満の帯(全条件の合計)。lens だけと lens+True のどちらと比べても検出が減らず、読めたタグの結果が lens+True と一致
+    # ("steep" は True の見直しを含むので、lens だけとの違いは True の見直しの違い。その枚数は出すだけ)
     low = [r for j in cells.values() for r in j["rows"] if r["vmax"] < 75]
     _need(len(low) >= MIN_LOW * len(seeds), f"L3: 75° 未満の帯が {len(low)} 枚 < {MIN_LOW * len(seeds)}")
     l3 = {}
@@ -312,7 +313,7 @@ def agg(a):
         changed = sum(r[base]["ok"] and r["lens_steep"]["ok"] and r[base]["hit"] != r["lens_steep"]["hit"] for r in low)
         l3[base] = (lost, changed)
     gain = sum(r["lens_steep"]["ok"] and not r["lens_true"]["ok"] for r in low)
-    res["L3"] = all(v == (0, 0) for v in l3.values())
+    res["L3"] = l3["lens"][0] == 0 and l3["lens_true"] == (0, 0)
     out.append(f"L3 見込み角 <75°: n={len(low)} lens {_rate(low, 'lens'):.3f} lens+True {_rate(low, 'lens_true'):.3f} lens+steep {_rate(low, 'lens_steep'):.3f} "
                f"lens だけと比べて 失った {l3['lens'][0]} 変わった {l3['lens'][1]}; lens+True と比べて 失った {l3['lens_true'][0]} 変わった {l3['lens_true'][1]}; "
                f"増えた {gain} {'ok' if res['L3'] else 'NG'}")
@@ -349,7 +350,7 @@ def agg(a):
         out.append(f"誤検出 {kind}: {n} 枚 lens {sum(j['lens'] for j in js)} lens+True {sum(j['true'] for j in js)} "
                    f"lens+steep {sum(j['steep'] for j in js)} 余分(lens+steep が足した) {e}")
         res["fp_" + kind] = e == 0 if kind in ("bg", "word3", "grid") else True
-    # L5: 時間。種類ごとに、steep − lens だけ の増加(ms)の中央値 <= L5_MEDIAN かつ 95% 点 <= L5_P95
+    # L5: 時間。画像ごとに繰り返しの最小値を取り(ほかの負荷の影響を除く)、種類ごとに、steep − lens だけ の増加(ms)の中央値 <= L5_MEDIAN かつ 95% 点 <= L5_P95
     inc = {}
     for f in a.time:
         _need(os.path.exists(f), f"時間の行がない: {f}")
@@ -360,7 +361,12 @@ def agg(a):
         x = {(k, r): v for k, r, v in T["lens"]}
         y = {(k, r): v for k, r, v in T["lens_steep"]}
         _need(set(x) == set(y) and len(x) > 0, f"時間の組がそろわない: {f}")
-        inc.setdefault(j["kind"], []).append((np.array([y[i] - x[i] for i in x]), [np.median([v[2] for v in T[m]]) for m in MODES]))
+        lo = {m: {} for m in MODES}
+        for m in MODES:
+            for k, _, v in T[m]:
+                lo[m][k] = min(v, lo[m].get(k, v))
+        inc.setdefault(j["kind"], []).append((np.array([lo["lens_steep"][k] - lo["lens"][k] for k in lo["lens"]]),
+                                              [np.median(list(lo[m].values())) for m in MODES]))
     _need(set(inc) == set(KINDS), f"L5 の種類がそろわない: {sorted(inc)}")
     res["L5"] = True
     for kind in KINDS:
@@ -369,7 +375,7 @@ def agg(a):
         m50, m95 = float(np.median(df)), float(np.percentile(df, 95))
         good = m50 <= L5_MEDIAN and m95 <= L5_P95
         res["L5"] &= good
-        out.append(f"L5 {kind}: 画像 {len(df)} 回 中央値 lens {med[0]:.1f} true {med[1]:.1f} steep {med[2]:.1f} ms | steep-lens 増加 中央値 {m50:.2f} 95% {m95:.2f} "
+        out.append(f"L5 {kind}: 画像 {len(df)} 枚 中央値 lens {med[0]:.1f} true {med[1]:.1f} steep {med[2]:.1f} ms | steep-lens 増加 中央値 {m50:.2f} 95% {m95:.2f} "
                    f"(基準 {L5_MEDIAN:g} / {L5_P95:g}) {'ok' if good else 'NG'}")
     res["L5"] = bool(res["L5"])
     # L6: 比べる作業ツリーとの画像ごとの完全一致(lens+True も含む 5 通りすべて)
