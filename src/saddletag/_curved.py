@@ -322,6 +322,14 @@ _LP = np.linalg.pinv(_LA)
 _LG = float(np.sqrt(2) * np.linalg.norm(_LP[2]))         # scatter of the quadratic's value at the corner (two edges), per unit of the scatter of one offset
 
 
+def _blurred(H, blur):
+    """The tag is too blurred for `_wave`: against its width across (area / longest side), not its shortest side, since a tag
+    seen as a thin rhombus has long sides and sharp corners, which blur rounds."""
+    x, y = c = _hom(H, _C).T
+    area = .5 * abs(x @ np.roll(y, -1) - y @ np.roll(x, -1))
+    return blur * np.linalg.norm(np.roll(c, -1, 1) - c, axis=0).max() > WAVE_BLUR * area / M
+
+
 def _wave(H, o, ok, bend, ev, blur):
     """Corners of a sheet that waves (no low-order displacement fits it): where the two edge curves that meet at a corner,
     each continued over its last 3 modules only, cross. The rest of the sheet has no part in it. A corner that this
@@ -329,8 +337,7 @@ def _wave(H, o, ok, bend, ev, blur):
     moves by that scatter only); with all four staying, the result is None."""
     if bend < WAVE_BEND or ev < WAVE_EDGE or not ok.all() or np.abs(o).max() > WAVE_MAX:
         return None
-    c = _hom(H, _C)
-    if blur > WAVE_BLUR * np.linalg.norm(np.roll(c, -1, 0) - c, axis=1).min() / M:
+    if _blurred(H, blur):
         return None
     o = o.reshape(4, _nt)
     # blur rounds the corners of a flat tag, but leaves the middle of its sides straight and on the plane
@@ -372,6 +379,8 @@ def corners(gray, H, mod, pts, blur=0., wave=None):
     Q = np.linalg.qr(_mono(mod, 4))[0]
     rough = ((su - Q @ (Q.T @ su)) ** 2).sum(1).mean() > (1.001 * SADDLE_RMS) ** 2
     bend = float(np.sqrt((su ** 2).sum(1).mean()))
+    if rough and (bend < WAVE_BEND or _blurred(H, blur)):       # `_wave` would refuse it too: the edge need not be measured
+        return None
     o, ok = _strip_offsets(gray, H, None, 3)
     if ok.sum() < 76:
         return None
