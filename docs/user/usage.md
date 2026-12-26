@@ -92,7 +92,7 @@ for d in st.detect(gray):
 ## 検出 detect
 
 ```python
-st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=None, lens=None, tilted=None, strong_blur=None, backlight=None, far_tags=None)
+st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=None, lens=None, tilted=None, strong_blur=None, backlight=None, far_tags=None, curved=None)
 ```
 
 `gray` は 8 ビットのグレースケール画像（2 次元の `uint8` 配列）です。戻り値は `Detection` のリストです。
@@ -107,6 +107,7 @@ st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=None, len
 | `strong_blur` | `None`（= 自動） | 強い直線ブレ（24 px 前後）のタグも探す。`None` も `True` も、検出が 1 つもなかったフレームだけ見直す。`False` は見直さない（[自動の見直し](#自動の見直し)、[strong_blur](#strong_blur)） |
 | `backlight` | `None`（= 自動） | 窓や照明を背にして暗く写った紙のタグも探す。見直すのは、画面の 2% 以上が飽和した画像だけ。`None` は、そのうち検出が 1 つもなかったフレームだけ、`True` は検出があっても見直す（約 2.5 倍遅くなる）。`False` は見直さない（[自動の見直し](#自動の見直し)、[backlight](#backlight)） |
 | `far_tags` | `None`（= 自動） | 遠くの小さいタグも探す。`None` は、検出が 1 つもなかったフレームだけ、元の解像度で小さい四角形を探す。`True` は、近くの大きいタグが読めたフレームでも探す（タグ 1 枚のフレームの時間が約 1.6 倍になる）。`False` は探さない（[自動の見直し](#自動の見直し)、[far_tags](#far_tags)） |
+| `curved` | `None`（= `st.CURVED`、既定 `True`） | 曲がった紙のタグを読み直し、四隅を縁から測る。`False` は両方とも止める。`refine=False` では働かない（[curved](#curved)） |
 | `lens` | `None` | 補正していない魚眼・広角画像を読むためのレンズモデル（上級。[lens=](#上級-魚眼広角レンズを補正せずに使う-lens) を参照） |
 
 ### work_size の自動
@@ -197,12 +198,29 @@ st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=None, len
 - 動画の `Tracker` は、全画面の検出で既定でこれを使います（[Tracker](#動画-tracker)）。
 - `work_size` を大きくしても小さいタグは拾いやすくなりますが、画像全体を細かく見るので遅くなります（1920×1080 で `work_size=1920` は既定の約 3.2 倍）。
 
+### curved
+
+既定（`curved=None`）で、平らでない紙に貼ったタグに 2 つのことをします（#214）。
+
+1. 枠は見つかったのに、平面として復号できなかった候補を、紙の曲がりを合わせてから読み直します。採るのは、辞書の語と完全に一致し、模様との相関が 0.90 以上の読みだけです。平面として読めたタグの近くには足しません。
+2. 見つかったタグの紙が曲がっていると測れたとき、`corners` を黒枠の縁から測った位置にします。`H`、`saddles`、`pose()` は変わりません。このとき `corners` は `H` の写像と一致しません。`H` の四隅が要るときは、次のように出せます。
+
+```python
+q = np.float32([[0, 0], [st.M, 0], [st.M, st.M], [0, st.M]]).reshape(-1, 1, 2)
+h_corners = cv2.perspectiveTransform(q, d.H).reshape(-1, 2)
+```
+
+- 止めるには `detect(gray, curved=False)`、`st.Tracker(curved=False)`、またはモジュール全体で `st.CURVED = False` とします。#214 より前と同じ結果になります。
+- `refine=False` では、どちらも働きません。`lens=` を渡したときも、どちらも働きます。
+- 平らな紙では、ふつう四隅は変わりません。例外は、辺が画素の行にそろった小さいタグで、最大 0.36 px 動きます（ほとんどは真の位置に近づきます）。
+- 効果、残る弱点、時間は [既知の弱点](limitations.md#曲がった紙の四隅と検出率) にあります。合成画像だけの確認で、実機では未検証です。
+
 ## 戻り値 Detection
 
 | フィールド | 内容 |
 |---|---|
 | `id` | ID（0〜31） |
-| `corners` | 黒枠の外側の四隅の画素座標（4×2）。タグ自身の向きで左上、右上、右下、左下の順 |
+| `corners` | 黒枠の外側の四隅の画素座標（4×2）。タグ自身の向きで左上、右上、右下、左下の順。紙の曲がりを測れたときは縁から測った位置で、`H` の写像とは一致しない（[curved](#curved)） |
 | `saddles` | 精緻化したサドル点の画素座標（n×2） |
 | `obj_modules` | `saddles` に対応するモジュール座標（n×2、x 右、y 下、原点は黒枠の外側の左上）。精緻化で外れ値として除いた点は含まない |
 | `H` | モジュール座標 → 画素座標のホモグラフィ（3×3） |
@@ -219,6 +237,7 @@ st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=None, len
 - 画素座標は、整数が画素の中心です。
 - 灰色の物で隠れて差分値がほぼ 0 になったブロックは「読めない」ブロック（消失）として数え、読めない数 e と読めるのに違う数 t が 2t + e < 5 のときだけ採用します（読めない 3〜4 個を辞書で補うと、`Detection.hamming` は 3〜4 になる）。
 - 強くブレたタグを型紙との相関で読み直した検出は、`hamming` が 0 になります（辞書の語との差ではなく、型紙との相関で ID を決めたため）。この検出は精度が低めです（[既知の弱点](limitations.md)）。
+- 曲がった紙として読み直した検出（[curved](#curved)）では、`saddles` は曲面の合わせから求めた位置、`H` はそれへの最小二乗のホモグラフィ、`score` は模様との相関、`blur`・`iso`・`fit` は `None`、`hamming` は 0 です。
 - `lens=...` の切り出しで読み直した検出では、`saddles` と `corners` は元の画素へ戻した座標、`H` は `obj_modules` から戻したサドル点への最小二乗のホモグラフィ（歪むレンズでは近似）、`blur`、`score`、`iso`、`fit` は切り出しでの値です。
 
 ### 姿勢 pose と poses
@@ -238,7 +257,7 @@ sols = d.poses(K, dist, size)               # [(rvec, tvec, rms_px), (rvec, tvec
 ## 動画 Tracker
 
 ```python
-st.Tracker(work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=None, K=None, dist=None, size=None, strong_blur=None, backlight=None, predicted=None, far_tags=None)
+st.Tracker(work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=None, K=None, dist=None, size=None, strong_blur=None, backlight=None, predicted=None, far_tags=None, curved=None)
 ```
 
 `trk.update(gray)` が、そのフレームの `Detection` のリストを返します。一度見つけたタグは、前フレームの位置から等速で予測した位置のまわりだけを探すので、1 フレームの費用が画像の解像度によらなくなります。全画面の検出は、追跡中のタグを見失ったとき、何も追跡していないとき、`redetect_every` フレームごと（新しいタグを拾うため）に走ります。`trk.full_frames` は全画面の検出を走らせた回数です。
@@ -254,6 +273,7 @@ st.Tracker(work_size=None, margin=0.6, redetect_every=30, small_tags=None, occlu
 | `backlight` | `None` | 全画面の検出にそのまま渡す（`None` は[自動の見直し](#自動の見直し)、`False` は止める。切り出しの検出には使わない） |
 | `predicted` | `None` | 切り出しで見つからないとき、最後に、予測した四隅の位置をそのまま読む（`None` と `True` は同じ）。`False` で止める |
 | `far_tags` | `None` | 全画面の検出に `detect(far_tags=True)` を使う（`None` と `True` は同じ。切り出しの検出には使わない）。`False` で止める |
+| `curved` | `None` | `detect(curved=...)` にそのまま渡す（全画面と切り出しの両方）。切り出しでは、平面としての読みが 1 つもなかったときだけ、曲がった紙としての読み直しを使う。`False` で止める |
 | `K`, `dist`, `size` | `None` | 渡すと `trk.pose(d)` が使える |
 
 - `st.Tracker(redetect_every=0)` は周期的な全画面検出を止める。新しいタグを探すことはしない（見失ったタグを探す全画面検出のときに、たまたま写っている新しいタグは拾うが、保証はない）。追跡中に見失ったタグは、間隔を 1, 2, 4, … 32 フレームと空けながら全画面で探し直す（戻らない間も、32 フレームに 1 回は全画面検出が走る）。
