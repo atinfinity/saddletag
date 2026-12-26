@@ -953,11 +953,15 @@ def fig_layout_a4(seed=1):
     for i, (x, y) in pos.items():
         q = c + np.array([x, y]) * k
         put(left, f"{i}: ({x:g}, {y:g})", q + [0, 48 if y < 0 else -40], 0.42, center=True)
-    x0, ya, yb = 40, c[1] - 118.5 * k, c[1] + 118.5 * k
+    x0, ya, yb = 40, c[1] - 118.5 * k, c[1] + 118.5 * k           # distances between the tag centres
+    for y in (ya, yb):
+        cv2.line(left, (x0 - 8, round(y)), (round(c[0] - 75 * k), round(y)), ORANGE, 1, cv2.LINE_AA)
     arrow(left, (x0, c[1]), (x0, ya), DARK, 1, 7.0)
     arrow(left, (x0, c[1]), (x0, yb), DARK, 1, 7.0)
     cv2.rectangle(left, (8, int(c[1]) - 12), (72, int(c[1]) + 8), (245, 245, 245), -1)
     put(left, "237 mm", (x0, c[1] + 4), 0.45, center=True)
+    cv2.line(left, (round(c[0] - 75 * k), round(ya)), (round(c[0] + 75 * k), round(ya)), ORANGE, 1, cv2.LINE_AA)
+    put(left, "150 mm", (c[0], ya - 8), 0.45, center=True)
 
     # right: a synthetic view of it, tag 0 under a gray patch
     Kc = np.array([[620.0, 0, 319.5], [0, 620.0, 251.5], [0, 0, 1]])
