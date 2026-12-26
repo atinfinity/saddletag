@@ -3,6 +3,7 @@
 Everything else (a flat tag, a tag whose bend was not seen, `poses()` values, `pose_cov`, `detect`) is as before. The tags
 here are made from points (`pc.project`, no rendering), with `_plane` set apart from `corners` where the sheet "was seen bent".
 """
+import copy
 import importlib.util
 import pathlib
 import pickle
@@ -491,6 +492,19 @@ def test_detect_marks_the_plane_of_a_waving_sheet_and_the_fit_is_not_used(monkey
                 marked += isinstance(d._plane, st._WavePlane)
                 d.pose(Km_of(geo), None, SIZE)
     assert marked >= 5
+
+
+def test_the_mark_of_a_waving_sheet_stays_when_a_lens_maps_the_crop_back():
+    d, Km, _ = _bent(777, 48, 0, "wave0.02/1@0", 0)
+    lens = st.lens.Brown(Km, [-0.1, 0.01, 0, 0])
+    v = st.lens.view(lens, d.corners.mean(0), 80.)
+    plain = np.asarray(d._plane)
+    for kind in (np.ndarray, st._WavePlane):
+        e = copy.copy(d)
+        e._plane = plain.view(kind)
+        assert st.lens._back(lens, v, e, st.lens.to_image(lens, v, d.saddles), st.lens.to_image(lens, v, d.corners))
+        assert type(e._plane) is kind
+        assert np.allclose(e._plane, st.lens.to_image(lens, v, plain))
 
 
 def Km_of(geo):
