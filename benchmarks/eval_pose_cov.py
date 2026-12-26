@@ -232,20 +232,28 @@ def judge_single(rows):
 
 
 def judge_other(rows, what):
+    """C7 and C9 are judged as the criteria are worded: every detection with a `d2` (C7), every detection of a scene with
+    2 or more tags used (C9), `ambiguous` or not. The numbers without the ambiguous ones are reported next to them."""
     D = [r for r in rows if r.get("d2") is not None]
+    if not D:
+        return None, {}
     U = [r for r in D if not r["amb"]]
+    cov_all = lambda S: float(np.mean([r["d2"] <= CHI95 for r in S])) if S else float("nan")
+    if what == "occ":
+        return dict(values=dict(cover=cov_all(D), n=len(D), cover_unflagged=cov_all(U), amb=float(np.mean([r["amb"] for r in D]))),
+                    passed=cov_all(D) >= CRIT["C7"]["cover"]), {}
+    if what == "layout":
+        D2 = [r for r in D if r.get("used", 0) >= 2]
+        U2 = [r for r in D2 if not r["amb"]]
+        if not D2:
+            return None, {}
+        c = CRIT["C9"]
+        s2 = _stats(D2)
+        return dict(values=dict(cover=cov_all(D2), n=len(D2), cover_unflagged=cov_all(U2), amb=float(np.mean([r["amb"] for r in D2])),
+                                comp_max=max(s2["comp"])), passed=c["lo"] <= cov_all(D2) <= c["hi"]), {}
     if not U:
         return None, {}
     s = _stats(U)
-    if what == "occ":
-        return dict(values=dict(cover=s["cover"], n=s["n"], n_all=len(D), cover_all=float(np.mean([r["d2"] <= CHI95 for r in D]))),
-                    passed=s["cover"] >= CRIT["C7"]["cover"]), {}
-    if what == "layout":
-        U2 = [r for r in U if r.get("used", 0) >= 2]
-        s2 = _stats(U2)
-        c = CRIT["C9"]
-        return dict(values=dict(cover=s2["cover"], n=s2["n"], n_all=len(D), amb=float(np.mean([r["amb"] for r in D])),
-                                comp_max=max(s2["comp"])), passed=c["lo"] <= s2["cover"] <= c["hi"]), {}
     return None, dict(cover=s["cover"], cover999=s["cover999"], comp=s["comp"], n=s["n"], n_all=len(D),
                       amb=float(np.mean([r["amb"] for r in D])))
 
@@ -296,9 +304,14 @@ def cmd_table(a):
     print("| C10 | 既存の試験と差分 |" + " |" * len(seeds))
     speed = json.load(open(a.speed)) if a.speed else None
     if speed:
-        ok = speed["extra_ms"] <= SPEED_EXTRA_MS and abs(speed.get("detect_ratio", 1.0) - 1) <= 0.02
+        keys = ("detect_ratio", "tracker_ratio")
+        if all(k in speed for k in keys):
+            ok = speed["extra_ms"] <= SPEED_EXTRA_MS and all(abs(speed[k] - 1) <= 0.02 for k in keys)
+            note = ""
+        else:
+            ok, note = False, "（detect と Tracker.update の main との比が未測定）"
         allpass &= ok
-        print(f"| C11 | extra_ms={speed['extra_ms']:.3g} (poses {speed['poses_ms']:.3g}, pose_cov {speed['pose_cov_ms']:.3g}) |"
+        print("| C11 | " + ", ".join(f"{k}={v:.4g}" for k, v in speed.items() if k != "calls") + note + " |"
               + " |" * len(seeds) + f" {'合格' if ok else '不合格'} |")
     else:
         print("| C11 | 未測定（--speed がない） |" + " |" * len(seeds))
@@ -318,9 +331,22 @@ def cmd_table(a):
 
 
 # ------------------------------------------------------------------ 時間 (C11)
+def _load_main(src):
+    """main の saddletag（`src` は saddletag/ を含む dir）を別名 stmain で読む。"""
+    import importlib.util
+    d = Path(src) / "saddletag"
+    sp = importlib.util.spec_from_file_location("stmain", d / "__init__.py", submodule_search_locations=[str(d)])
+    mod = importlib.util.module_from_spec(sp)
+    sys.modules["stmain"] = mod
+    sp.loader.exec_module(mod)
+    return mod
+
+
 def cmd_speed(a):
-    """d.poses() と d.pose_cov() の呼び出し時間（各検出を 7 回、全部の呼び出しの中央値）。pose_cov は poses を含む。
-    pose_cov を呼ばないときの detect と Tracker.update の時間は、main と並べて別に測る（この関数は測らない）。"""
+    """C11。d.poses() と d.pose_cov() の呼び出し時間（各検出を 7 回、全部の呼び出しの中央値。pose_cov は poses を含む）。
+    --main-src（main の saddletag/ を含む dir）があれば、detect と Tracker.update（K あり）を main と交互に測った比
+    （各画像の中央値の比の中央値）と、Layout.pose の時間（main 相当と今）も測る。なければ detect_ratio、tracker_ratio は
+    出さず、table は C11 を未測定（不合格）にする。1 スレッドで、ほかの計算がない Mac で単独に回すこと。"""
     rng = np.random.default_rng(a.seed)
     tp, tc = [], []
     for i in range(a.n):
@@ -341,6 +367,58 @@ def cmd_speed(a):
             tc.append((a2 - a1) * 1000)
     out = dict(calls=len(tp), poses_ms=float(np.median(tp)), pose_cov_ms=float(np.median(tc)),
                extra_ms=float(np.median(tc) - np.median(tp)))
+    if a.main_src:
+        sm = _load_main(a.main_src)
+        import stmain.layout as ml
+        rng = np.random.default_rng(777)
+        cv2.setRNGSeed(777)
+        c = time.perf_counter
+        imgs = []
+        for px in (30, 55, 130):
+            for bl in (0.6, 1.5):
+                tid, R0, t0 = _draw(rng, px, 20, bl, 2, 110.0)
+                imgs.append([L.render([(tid, I3, Z3, SIZE)], R0, t0, bl, 2, rng, 110.0) for _ in range(6)])
+        r = []
+        for cl in imgs:
+            for g in cl:
+                m_, n_ = [], []
+                for k in range(41):
+                    for f, lst in ((sm.detect, m_), (st.detect, n_))[::1 if k % 2 else -1]:
+                        t1 = c()
+                        f(g)
+                        lst.append(c() - t1)
+                r.append((np.median(m_), np.median(n_)))
+        r = np.array(r) * 1e3
+        out["detect_main_ms"], out["detect_ratio"] = float(np.median(r[:, 0])), float(np.median(r[:, 1] / r[:, 0]))
+        r = []
+        for cl in imgs:
+            m_, n_ = [], []
+            for k in range(41):
+                for mod, lst in ((sm, m_), (st, n_))[::1 if k % 2 else -1]:
+                    T = mod.Tracker(K=K, size=SIZE)
+                    T.update(cl[0])
+                    for g in cl[1:]:
+                        t1 = c()
+                        T.update(g)
+                        lst.append(c() - t1)
+            r.append((np.median(m_), np.median(n_)))
+        r = np.array(r) * 1e3
+        out["tracker_main_ms"], out["tracker_ratio"] = float(np.median(r[:, 0])), float(np.median(r[:, 1] / r[:, 0]))
+        r = []
+        for i in range(12):
+            img, lay, *_ = L.scene(777, i)
+            A = st.detect(img)
+            old = ml.Layout.__new__(ml.Layout)
+            old.__dict__.update(lay.__dict__)
+            m_, n_ = [], []
+            for k in range(21):
+                for mod, lst in ((old, m_), (lay, n_))[::1 if k % 2 else -1]:
+                    t1 = c()
+                    mod.pose(A, K)
+                    lst.append(c() - t1)
+            r.append((np.median(m_), np.median(n_)))
+        r = np.array(r) * 1e3
+        out["layout_pose_main_ms"], out["layout_pose_ms"] = float(np.median(r[:, 0])), float(np.median(r[:, 1]))
     print(out)
     if a.out:
         Path(a.out).write_text(json.dumps(out))
@@ -363,6 +441,7 @@ def main():
     s.add_argument("--seed", type=int, default=1)
     s.add_argument("--n", type=int, default=300)
     s.add_argument("--out", default="")
+    s.add_argument("--main-src", default="", help="main の saddletag/ を含む dir（detect、Tracker.update、Layout.pose の比較）")
     a = ap.parse_args()
     {"run": cmd_run, "table": cmd_table, "speed": cmd_speed}[a.cmd](a)
 

@@ -56,3 +56,36 @@ def test_scene_runs_and_is_the_same_when_split():
     b = ev.run_single(777, 3, "single")
     assert a == b
     assert ev.single_scene(777, 4, "occ")[4]["px"] >= 55
+
+
+def test_judge_other_counts_the_ambiguous_ones_too():
+    """C7 and C9 are judged on every detection (C9: of 2 tags or more), as the criteria are worded."""
+    occ = [_row(i, what="occ", d2=3.0) for i in range(90)] + [_row(100 + i, what="occ", d2=30.0, amb=True) for i in range(10)]
+    j, _ = ev.judge_other(occ, "occ")
+    assert abs(j["values"]["cover"] - 0.9) < 1e-9 and abs(j["values"]["cover_unflagged"] - 1.0) < 1e-9 and j["passed"]
+    occ2 = [_row(i, what="occ", d2=3.0) for i in range(80)] + [_row(100 + i, what="occ", d2=30.0, amb=True) for i in range(20)]
+    assert not ev.judge_other(occ2, "occ")[0]["passed"]                 # 0.80 of all, though 1.0 without the ambiguous ones
+    lay = [_row(i, what="layout", d2=3.0, used=2) for i in range(95)] + [_row(200 + i, what="layout", d2=30.0, used=3, amb=True) for i in range(5)]
+    lay += [_row(300 + i, what="layout", d2=30.0, used=1) for i in range(50)]                   # one tag: not counted
+    j, _ = ev.judge_other(lay, "layout")
+    assert j["values"]["n"] == 100 and abs(j["values"]["cover"] - 0.95) < 1e-9 and j["passed"]
+
+
+def test_speed_without_main_src_is_not_a_pass():
+    """C11 needs the ratios against main: a speed file without them is 'not measured' and does not pass."""
+    import json
+    import tempfile
+    rows = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+    spd = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+    json.dump(dict(calls=1, poses_ms=0.3, pose_cov_ms=0.35, extra_ms=0.05), spd)
+    spd.close()
+    rows.close()
+    import io
+    import contextlib
+    ns = type("A", (), dict(files=[rows.name], speed=spd.name, write=False))()
+    open(rows.name, "w").write(json.dumps(_row(0, what="occ")) + "\n")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ev.cmd_table(ns)
+    line = [x for x in buf.getvalue().splitlines() if x.startswith("| C11")][0]
+    assert "不合格" in line and "未測定" in line

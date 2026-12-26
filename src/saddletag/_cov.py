@@ -24,7 +24,7 @@ SHIFT_COEF, SHIFT_S, SHIFT_M = 0.05, 1.0, 1.25
 STRETCH_COEF, STRETCH_S, STRETCH_M = 0.28, 1.7, 1.1
 WEAK_IND, WEAK_COMMON = 4.5, 2.5     # times the independent / the common errors above for a dense fit whose frame check failed (a hidden side)
 BLUR_MIN, BLUR_NONE = 0.3, 0.6      # lowest blur used; blur taken when the detection has none
-AMB_T = 2.5                          # ambiguous when the other solution is within this many sigma in residual ...
+AMB_T = 3.5                          # ambiguous when the other solution is within this many sigma (per coordinate) in residual ... (#229: 2.5 * sqrt(2), the value for the old sigma)
 CHI2_95 = 12.59                      # ... and outside the 95% range (6 dof) of the covariance
 
 
@@ -34,12 +34,16 @@ def _rot(r):
 
 def _is_measured(d):
     m = getattr(d, "_meas", None)
-    return m is not None and len(m[0]) == len(d.saddles) and bool(np.abs(m[1] - d.saddles).max() <= 1e-6)
+    if m is None or len(m[0]) != len(d.saddles):
+        return False
+    if d.blur is None and getattr(d, "iso", None) is None and getattr(d, "_plane", None) is not None:
+        return False        # a curved-sheet read (no blur, no iso, has `_plane`): fitted sheet points, not measured one by one
+    return bool(np.abs(m[1] - d.saddles).max() <= 1e-6)
 
 
 def _sigmas(d, rms, n):
     """(independent, common shift, common stretch) of the image points of `d`, px. `rms`: reprojection RMS of the fit."""
-    sres = rms * np.sqrt(2 * n / max(2 * n - 6, 1))
+    sres = rms * np.sqrt(n / max(2 * n - 6, 1))     # `rms` is the RMS of the 2-D point error, so one coordinate is 1/sqrt(2) of it
     if _is_measured(d):
         return max(sres, MEAS_FLOOR), MEAS_SHIFT, MEAS_STRETCH
     s = BLUR_NONE if d.blur is None else max(float(np.hypot(d.blur[0], d.blur[1] / np.sqrt(12.0))), BLUR_MIN)
@@ -83,6 +87,8 @@ def _err6(r, t, R0, t0):
 
 def pose_cov(d, K, dist, size, sols, k=0):
     """(cov, ambiguous) of the solution `sols[k]` (of `[(rvec, tvec, rms), ...]`, as `Detection.poses()` returns)."""
+    if len(sols) == 0:
+        return np.full((6, 6), np.nan), False
     r, t, rms = sols[k]
     n = len(d.saddles)
     X = np.c_[(d.obj_modules - M / 2.0) * (size / M), np.zeros(len(d.obj_modules))]

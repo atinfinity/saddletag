@@ -609,3 +609,16 @@ def test_vertex_index_is_the_first_nearest_contour_point():
     assert len(np.unique(cnt, axis=0)) < len(cnt)
     for ap in (cnt[::7], cv2.approxPolyDP(cnt[:, None], 3, True)[:, 0]):
         assert st._vertex_index(cnt, ap) == [int(np.abs(cnt - v).sum(1).argmin()) for v in ap]
+
+
+def test_pose_cov_takes_the_prior_size_for_the_second_reading_only(reread, sheet):
+    """#229: points of a fitted sheet (second reading) are not 'measured one by one'; a plane reading on a bent sheet is."""
+    from saddletag import _cov
+    img, tid, geo, K = reread
+    d = _tag(st.detect(img), tid, geo, 96)
+    assert d._meas is not None and not _cov._is_measured(d)
+    assert np.isfinite(d.pose_cov(K, None, 0.05)[0]).all()
+    img, tid, geo, K = sheet
+    d = _tag(st.detect(img), tid, geo, 96)
+    assert d.blur is not None or d.iso is not None           # the plane reading: not taken for a second reading
+    assert _cov._is_measured(d) == (d._meas is not None and bool(np.abs(d._meas[1] - d.saddles).max() <= 1e-6))

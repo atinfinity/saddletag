@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 
 from . import M, _geom, CODES
-from ._cov import AMB_T as AMBIGUOUS_T, CHI2_95, _err6, _sigmas, layout_cov, to_layout_frame
+from ._cov import AMB_T as AMBIGUOUS_T, CHI2_95, _err6, _sigmas, layout_cov, pose_cov, to_layout_frame
 
 CAND_TAGS = 3          # candidates come from this many tags (the largest in the image)
 CAND_ROT_DEG = 3.0     # two candidates closer than this in rotation ...
@@ -209,13 +209,13 @@ class Layout:
     def _single(self, d, K, dist, rejected, extra=()):
         """The pose of one tag, moved to the layout frame (`Detection.pose()`, not refitted)."""
         Rb, tb, size = self._tags[d.id]
-        r, t = d.pose(K, dist, size)
+        (r, t), sols = d._pose_sols(K, dist, size)
         r, t = np.asarray(r, np.float64).reshape(3, 1), np.asarray(t, np.float64).reshape(3, 1)
         obj = np.c_[(d.obj_modules - M / 2.0) * (size / M), np.zeros(len(d.obj_modules))]
         p = cv2.projectPoints(obj, r, t, K, dist)[0].reshape(-1, 2)
         rms = float(np.sqrt(((p - d.saddles) ** 2).sum(1).mean()))
         Rc = cv2.Rodrigues(r)[0] @ Rb.T
-        cov, amb = d.pose_cov(K, dist, size)
+        cov, amb = pose_cov(d, K, dist, size, sols)
         return LayoutPose(cv2.Rodrigues(Rc)[0].reshape(3, 1), (t.ravel() - Rc @ tb).reshape(3, 1), (d.id,),
                           tuple(sorted(set(rejected) | set(extra))), rms, 1.0, to_layout_frame(cov, Rc, tb), amb)
 

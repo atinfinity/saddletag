@@ -300,9 +300,20 @@ class Detection:
         shift in the camera frame (the unit of `size`); not the components of `rvec`. `ambiguous` is True when the other
         plane solution (`poses()[1]`, the opposite tilt) is outside the 95% range of `cov` but its residual does not rule
         it out; `cov` is then only the spread around the returned solution. `K`, `dist`, `size` are as for `pose()`.
+        When `poses()` finds no solution (`pose()` returns NaN), `cov` is a 6x6 array of NaN and `ambiguous` is False.
         Estimated on synthetic images only (see the user guide)."""
         from ._cov import pose_cov
         return pose_cov(self, K, dist, size, self.poses(K, dist, size))
+
+    def _pose_sols(self, K, dist, size):
+        """`((rvec, tvec), poses())` with `pose()`'s own value for the first, one `poses()` call when it serves both
+        (`Layout` uses it, so that the surface fit is not run twice)."""
+        meas = getattr(self, "_meas", None)
+        rem = getattr(self, "_remeas", None)
+        if (meas is not None and len(meas[0]) >= _PICK_MIN_PTS) or (rem is not None and len(rem[0]) >= _PICK_MIN_PTS):
+            sols = self.poses(K, dist, size)
+            return (sols[0][0], sols[0][1]), sols
+        return self.pose(K, dist, size), self.poses(K, dist, size)
 
     def _poses_ev(self, K, dist, size):
         """`poses()` and whether the surface fit voted for the first solution of the result (`ev`). Private: `Tracker`

@@ -238,3 +238,128 @@ def test_sigmas_follow_blur_and_size():
     d._weak = True
     c = _cov._sigmas(d, 0.0, 30)
     assert all(y > x for x, y in zip(b, c))
+
+
+# ---------------------------------------------------------------- known noise: the size of cov (#229 review)
+def measured(pose_r, pose_t, sig, rng, tid=5):
+    """A hand-built measured Detection: the saddles are the projection plus noise of `sig` px per coordinate."""
+    d = fake(pose_r, pose_t, tid)
+    d.saddles = d.saddles + rng.normal(0, sig, d.saddles.shape)
+    d._meas = (d.obj_modules, d.saddles.copy())
+    return d
+
+
+def test_spread_of_a_measured_detection_with_known_noise_matches_cov():
+    r, t = np.array([0.4, -0.3, 0.2]), np.array([0.0, 0.0, 0.25])
+    rng = np.random.default_rng(246801)
+    for sig in (0.05, 0.2):
+        errs, covs = [], []
+        for _ in range(300):
+            d = measured(r, t, sig, rng)
+            c, _ = d.pose_cov(K, None, SIZE)
+            s = d.poses(K, None, SIZE)[0]
+            errs.append(_cov._err6(s[0], s[1], rodr(r), t))
+            covs.append(c)
+        ratio = np.sqrt(np.var(errs, 0) / np.diag(np.mean(covs, 0)))
+        assert (ratio > 0.85).all() and (ratio < 1.15).all(), (sig, ratio)
+
+
+def test_spread_of_a_layout_with_known_noise_matches_cov():
+    lay = st.Layout.grid([[0, 1], [2, 3]], 0.04, 0.25)
+    R0, t0 = rodr([0.3, -0.2, 0.1]), np.array([0.01, 0.0, 0.5])
+    rv0 = cv2.Rodrigues(R0)[0].ravel()
+    rng = np.random.default_rng(778)
+    errs, covs = [], []
+    for _ in range(300):
+        dets = []
+        for tid in lay.ids:
+            Rb, tb, size = lay._tags[tid]
+            d = fake(np.zeros(3), np.ones(3))
+            d.id, d.obj_modules = tid, st._SADDLES[tid].copy()
+            X = np.c_[(d.obj_modules - st.M / 2) * (size / st.M), np.zeros(len(d.obj_modules))] @ Rb.T + tb
+            p = cv2.projectPoints(X, rv0, t0, K, None)[0].reshape(-1, 2)
+            d.saddles = p + rng.normal(0, 0.2, p.shape)
+            d._meas = (d.obj_modules, d.saddles.copy())
+            d.H = cv2.getPerspectiveTransform(np.float32([[0, 0], [st.M, 0], [st.M, st.M], [0, st.M]]),
+                                              cv2.projectPoints(np.c_[(np.float32([[0, 0], [st.M, 0], [st.M, st.M], [0, st.M]])
+                                                                      - st.M / 2) * (size / st.M), np.zeros(4)] @ Rb.T + tb,
+                                                                rv0, t0, K, None)[0].reshape(-1, 2).astype(np.float32)).astype(np.float64)
+            dets.append(d)
+        p = lay.pose(dets, K)
+        errs.append(np.r_[cv2.Rodrigues(rodr(p.rvec) @ R0.T)[0].ravel(), p.tvec.ravel() - t0])
+        covs.append(p.cov)
+    ratio = np.sqrt(np.var(errs, 0) / np.diag(np.mean(covs, 0)))
+    assert (ratio > 0.85).all() and (ratio < 1.15).all(), ratio
+
+
+def test_sigma_of_a_coordinate_is_the_rms_over_root_two():
+    d = fake(np.array([0.4, -0.3, 0.2]), np.array([0.0, 0.0, 0.25]))
+    d._meas = (d.obj_modules, d.saddles.copy())
+    n = len(d.saddles)
+    si = _cov._sigmas(d, 0.3, n)[0]
+    assert si == pytest.approx(0.3 * np.sqrt(n / (2 * n - 6)))        # rms of the 2-D error: one coordinate is rms/sqrt(2)
+
+
+# ---------------------------------------------------------------- independent checks of the conventions
+def test_jacobian_is_of_a_rotation_from_the_left_independent_check():
+    r, t = np.array([0.4, -0.3, 0.2]), np.array([0.02, -0.01, 0.3])
+    pts = st._SADDLES[5].astype(float)
+    X = np.c_[(pts - st.M / 2) * (SIZE / st.M), np.zeros(len(pts))]
+    J = _cov._jac(X, r.reshape(3, 1), t.reshape(3, 1), K, None)[0]
+    R = rodr(r)
+    eps = 1e-6
+    for i in range(6):
+        e = np.zeros(6)
+        e[i] = eps
+        if i < 3:                                    # R' = exp(e)R by Rodrigues of the left factor, composed by hand
+            Rn, tn = rodr(e[:3]) @ R, t
+        else:
+            Rn, tn = R, t + e[3:]
+        pn = cv2.projectPoints(X, cv2.Rodrigues(Rn)[0], tn, K, None)[0].reshape(-1, 2)
+        p0 = cv2.projectPoints(X, r, t, K, None)[0].reshape(-1, 2)
+        assert np.allclose(((pn - p0) / eps).ravel(), J[:, i], rtol=1e-3, atol=1e-3 * np.abs(J).max())
+
+
+def test_to_layout_frame_independent_check():
+    Rt, tt = rodr([0.3, -0.5, 0.2]), np.array([0.03, -0.02, 0.4])        # the tag pose
+    Rb, tb = rodr([0.2, 0.4, -0.1]), np.array([0.05, 0.02, -0.01])       # the tag in the layout
+    to_layout = lambda R, t: (R @ Rb.T, t - R @ Rb.T @ tb)               # layout pose: x_cam = Rc x_layout + tl
+    Rc0, tl0 = to_layout(Rt, tt)
+    eps = 1e-4
+    A = np.zeros((6, 6))
+    for i in range(6):
+        e = np.zeros(6)
+        e[i] = eps
+        R1, t1 = (rodr(e[:3]) @ Rt, tt + e[3:])
+        Rc1, tl1 = to_layout(R1, t1)
+        A[:, i] = np.r_[cv2.Rodrigues(Rc1 @ Rc0.T)[0].ravel(), tl1 - tl0] / eps
+    C = np.diag([1e-6, 2e-6, 3e-6, 4e-6, 5e-6, 6e-6])
+    C[0, 4] = C[4, 0] = 1e-7
+    assert np.allclose(_cov.to_layout_frame(C, Rc0, tb), A @ C @ A.T, rtol=2e-3, atol=1e-10)
+
+
+# ---------------------------------------------------------------- the details of the review
+def test_curved_sheet_read_is_not_a_measured_detection():
+    d = fake(np.array([0.4, -0.3, 0.2]), np.array([0.0, 0.0, 0.25]))
+    d._meas = (d.obj_modules, d.saddles.copy())
+    assert _cov._is_measured(d)
+    d._plane = d.corners.copy()                       # what the curved-sheet read sets, and it has no blur
+    assert not _cov._is_measured(d)
+    d.iso = 0.85                                     # a measured tag (it has iso) with the sheet's plane corners stays measured
+    assert _cov._is_measured(d)
+
+
+def test_pose_cov_with_no_solution_is_nan():
+    d = fake(np.array([0.4, -0.3, 0.2]), np.array([0.0, 0.0, 0.25]))
+    c, amb = _cov.pose_cov(d, K, None, SIZE, [])
+    assert c.shape == (6, 6) and np.isnan(c).all() and amb is False
+
+
+def test_layout_of_one_tag_runs_poses_once(monkeypatch):
+    d, _, _ = detect_one(130, 25, seed=2)
+    lay = st.Layout({5: (None, (0, 0, 0), SIZE)})
+    calls = []
+    orig = st.Detection.poses
+    monkeypatch.setattr(st.Detection, "poses", lambda self, *a: calls.append(1) or orig(self, *a))
+    lay.pose([d], K)
+    assert len(calls) == 1
