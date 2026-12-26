@@ -294,6 +294,16 @@ class Detection:
         returned are the same two plane solutions, and `saddles`, `H`, `corners` are untouched."""
         return self._poses_ev(K, dist, size)[0]
 
+    def pose_cov(self, K, dist, size):
+        """`(cov, ambiguous)`: the error of `pose()`. `cov` is a 6x6 float64 covariance of `(dtheta, dt)` with the true pose
+        `R = exp([dtheta]x) R_hat`, `t = t_hat + dt`: a small rotation (rad) applied from the left, in camera axes, and a
+        shift in the camera frame (the unit of `size`); not the components of `rvec`. `ambiguous` is True when the other
+        plane solution (`poses()[1]`, the opposite tilt) is outside the 95% range of `cov` but its residual does not rule
+        it out; `cov` is then only the spread around the returned solution. `K`, `dist`, `size` are as for `pose()`.
+        Estimated on synthetic images only (see the user guide)."""
+        from ._cov import pose_cov
+        return pose_cov(self, K, dist, size, self.poses(K, dist, size))
+
     def _poses_ev(self, K, dist, size):
         """`poses()` and whether the surface fit voted for the first solution of the result (`ev`). Private: `Tracker`
         uses it so that one surface fit per tag and frame serves both the order and the vote (#193). When `ev` is true,
@@ -2887,6 +2897,7 @@ class Tracker:
         self.strong_blur = strong_blur
         self.K, self.dist, self.size = K, dist, size
         self._mem, self._pose = {}, {}        # id -> (prev solutions, vote history); id(detection) -> (rvec, tvec)
+        self._cov_src = {}                    # id(detection) -> what `pose_cov` needs (see `_update_poses`)
         self.work_size, self.margin, self.redetect_every = work_size, margin, redetect_every
         self.small_tags = small_tags          # used for full-frame detections only
         self.tracks, self.vel, self.n = [], {}, 0
@@ -2980,6 +2991,7 @@ class Tracker:
 
     def _update_poses(self, out, h=None, dt=1.0):
         self._pose = {}
+        self._cov_src = {}                    # id(detection) -> (detection the poses were solved from, solutions, chosen index)
         count = {}
         for d in out:
             count[d.id] = count.get(d.id, 0) + 1
@@ -2994,11 +3006,13 @@ class Tracker:
             if len(sols) < 2 or count[d.id] > 1:     # one solution, or the same ID twice in this frame: no memory
                 self._mem.pop(d.id, None)
                 self._pose[id(d)] = (sols[0][0], sols[0][1])
+                self._cov_src[id(d)] = (e, sols, 0)
                 continue
             prev, hist = self._mem.get(d.id, (None, []))
             k, prev, hist = _vote_step(prev, hist, [s[0] for s in sols], [s[2] for s in sols], ev)
             self._mem[d.id] = (prev, hist)
             self._pose[id(d)] = (sols[k][0], sols[k][1])
+            self._cov_src[id(d)] = (e, sols, k)
         for i in set(self._mem) - {d.id for d in out}:
             del self._mem[i]
         if r != 0.0:
@@ -3023,6 +3037,16 @@ class Tracker:
         if not any(d is p for p in self.tracks) or id(d) not in self._pose:
             raise ValueError("d is not a detection returned by the last update()")
         return self._pose[id(d)]
+
+    def pose_cov(self, d):
+        """`(cov, ambiguous)` of the pose `pose(d)` returns (after the vote and the `rolling_shutter` correction), as
+        `Detection.pose_cov` (a 6x6 covariance of a small rotation from the left and a shift, in camera axes). `ambiguous`
+        looks at this frame only: it can be True when the vote has settled the tilt. Computed when called. Raises ValueError
+        as `pose()` does."""
+        self.pose(d)
+        from ._cov import pose_cov
+        e, sols, k = self._cov_src[id(d)]
+        return pose_cov(e, self.K, self.dist, self.size, sols, k)
 
 
 # Make st.lens.Fisheye / st.lens.Brown work after `import saddletag as st`. Importing the submodule sets the
