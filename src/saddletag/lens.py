@@ -75,6 +75,7 @@ class Fisheye:
         self.c = self.K[:2, 2].copy()
 
     def project(self, P):
+        """Camera-frame points (N, 3) -> pixels (N, 2); NaN beyond MAX_THETA."""
         P = np.asarray(P, float).reshape(-1, 3)
         r = np.hypot(P[:, 0], P[:, 1])
         th = np.arctan2(r, P[:, 2])          # valid up to and beyond 90 degrees
@@ -84,6 +85,7 @@ class Fisheye:
         return uv
 
     def unproject(self, uv):
+        """Pixels (N, 2) -> normalised coordinates (x/z, y/z); NaN beyond MAX_THETA."""
         d = np.asarray(uv, float).reshape(-1, 2) - self.c
         rd = np.hypot(d[:, 0], d[:, 1])
         th = rd / self.f
@@ -95,6 +97,7 @@ class Fisheye:
         return xy
 
     def undistort(self, uv):
+        """Pixels -> pixels of the distortion-free camera K: pass them to cv2.solvePnP(..., K, None)."""
         xy = self.unproject(uv)
         return xy @ self.K[:2, :2].T + self.K[:2, 2]
 

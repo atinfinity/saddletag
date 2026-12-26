@@ -98,6 +98,9 @@ GAP_MM = 2.0             # default space between cells (the quiet zones already 
 
 
 def sheet_layout(ids, size_mm, quiet=1, paper="a4", landscape=False, margin=MARGIN_MM, gap=GAP_MM):
+    """Place the tags of `ids` on pages: returns a Sheet (mm). `size_mm`: outer edge of the black border;
+    `quiet`: quiet zone in modules (>= 1); `paper`: "a4" or "letter"; `margin`, `gap`: page margin and space
+    between cells in mm. Raises ValueError for no ids, an unknown paper, a bad number or a tag that does not fit."""
     if paper not in PAPERS:
         raise ValueError(f"unknown paper {paper!r} (a4 or letter)")
     if not ids:

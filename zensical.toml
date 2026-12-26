@@ -29,6 +29,7 @@ nav = [
   { "利用者向け" = [
     { "はじめに" = "user/getting-started.md" },
     { "使い方" = "user/usage.md" },
+    { "API リファレンス" = "user/api.md" },
     { "マーカーの作り方" = "user/markers.md" },
     { "評価" = "user/evaluation.md" },
     { "既知の弱点" = "user/limitations.md" },
