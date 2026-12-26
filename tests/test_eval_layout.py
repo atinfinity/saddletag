@@ -1,5 +1,7 @@
 """#228: the judging of benchmarks/eval_layout.py (the rules M1 to M9) and a few small scenes."""
+import argparse
 import importlib.util
+import json
 import pathlib
 
 import numpy as np
@@ -70,3 +72,26 @@ def test_scene_is_the_same_whole_or_in_parts_and_runs():
     for r in rows:
         if "layout" in r:
             assert np.isfinite(r["layout"]).all() and r["layout"][0] < 20
+
+
+def test_table_gives_the_overall_verdict_only_for_the_two_final_seeds(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(el, "SCENES", 100)
+    speed = tmp_path / "speed.json"
+    speed.write_text(json.dumps(dict(calls=10, median_ms=1.0, p95_ms=1.5)))
+
+    def verdict(seeds, first=0, **kw):
+        files = []
+        for sd in seeds:
+            rows = [_row(i, seed=sd, kind="tent" if i % 3 == 0 else "g22", px=16.0 if i % 2 else 30.0,
+                         **(dict(ndet=2, single=[[1.0, 1.0]] * 2) if i % 4 == 0 else {}), **kw)
+                    for i in range(first, first + 100)]
+            files.append(tmp_path / f"{sd}.jsonl")
+            files[-1].write_text("".join(json.dumps(r) + "\n" for r in rows))
+        el.cmd_table(argparse.Namespace(files=files, speed=str(speed), write=False))
+        return next(s for s in capsys.readouterr().out.splitlines() if s.startswith("全部の基準"))
+
+    a, b = el.FINAL_SEEDS
+    assert verdict([a, b]) == "全部の基準: 合格"
+    assert verdict([a, b], bad1_dropped=False) == "全部の基準: 不合格"
+    for seeds, first in (([a], 0), ([1, 2], 0), ([a, b, 1], 0), ([a, b], 1)):
+        assert "判定できない" in verdict(seeds, first)
