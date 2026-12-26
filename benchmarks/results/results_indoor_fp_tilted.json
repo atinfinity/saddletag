@@ -1,6 +1,6 @@
 {
  "env": {
-  "date": "2026-12-22",
+  "date": "2026-12-26",
   "python": "3.12.13",
   "platform": "macOS-26.6.2-arm64-arm-64bit",
   "machine": "arm64",
@@ -8,7 +8,7 @@
   "opencv": "5.1.0",
   "opencv_dist": "5.1.0.95",
   "pupil_apriltags": "1.0.4.post11",
-  "saddletag": "0.2.0"
+  "saddletag": "0.6.0"
  },
  "dataset": {
   "source": "Wikimedia Commons, CC0 1.0 (fetch_commons_cc0.py)",

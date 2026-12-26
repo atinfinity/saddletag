@@ -1114,17 +1114,19 @@ def fig_defocus(n=N):
 
 
 BACKLIGHT_SIZE, BACKLIGHT_TILT, BACKLIGHT_LAYOUT = 96, 45, 0       # 96 px (0.96 m), 45 deg, window behind the paper
-BACKLIGHT_LEVELS = (("control", "control (no window)"), ("EV-4", "EV-4"), ("EV-6", "EV-6"), ("EV-4 g4%", "EV-4, glare 4%"))
+BACKLIGHT_LEVELS = (("control", "no window"), ("EV-4", "EV-4"), ("EV-6", "EV-6"), ("EV-4 g4%", "EV-4, glare 4%"))
 
 
 def fig_backlight(n=N):
-    """benchmarks/eval_backlight.py: a paper tag with a bright window behind it, four levels, SaddleTag and ArUco, same scenes."""
+    """benchmarks/eval_backlight.py: a paper tag with a bright window behind it, four levels, same scenes: SaddleTag without the extra looks,
+    SaddleTag with the default detect() and ArUco."""
     import eval_backlight as eb
     ar = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_250)
     prm = cv2.aruco.DetectorParameters()
     prm.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX      # as ed.detectors(), without AprilTag (needs the bench group)
     ar_det = cv2.aruco.ArucoDetector(ar, prm)
-    S_, rows, stats = eb.SIZES[1], {m: [] for m in ("SaddleTag", eb.BACKLIGHT, "ArUco")}, {}
+    names = {"SaddleTag": "looks off", eb.DEFAULT: "default"}
+    S_, rows, stats = eb.SIZES[1], {m: [] for m in ("SaddleTag", eb.DEFAULT, "ArUco")}, {}
     assert S_ == BACKLIGHT_SIZE
     for name, label in BACKLIGHT_LEVELS:
         level = eb.LEVEL[name]
@@ -1134,16 +1136,17 @@ def fig_backlight(n=N):
             r = np.random.default_rng(np.random.SeedSequence([eb.SEEDS["scene"], BACKLIGHT_LAYOUT, BACKLIGHT_SIZE, BACKLIGHT_TILT, i]))
             sc = eb.scene(r, eb.W0, eb.H0, BACKLIGHT_SIZE, BACKLIGHT_TILT, eb.LAYOUTS[BACKLIGHT_LAYOUT])
             ids = {m: int(r.integers(0, eb.ed.n_ids(m))) for m in eb.ed.METHODS}
-            ids[eb.BACKLIGHT] = ids["SaddleTag"]
+            ids[eb.DEFAULT] = ids["SaddleTag"]
             rn = eb.level_noise_rng("noise", name, BACKLIGHT_LAYOUT, BACKLIGHT_SIZE, BACKLIGHT_TILT, i)
             for m in rows:
-                if m != eb.BACKLIGHT:                  # the backlight=True row reads the SaddleTag row's image
+                if m != eb.DEFAULT:                    # the default row reads the SaddleTag row's image
                     mods = st.module_matrix(ids[m]) if m == "SaddleTag" else \
                         (cv2.aruco.generateImageMarker(ar, ids[m], 8, borderBits=1) > 127).astype(np.uint8)
                     img = eb.make_image(sc, mods, level, rn)
                 found = saddles = None
-                if m in ("SaddleTag", eb.BACKLIGHT):
-                    ds = [(int(d.id), np.asarray(d.corners, float), d) for d in st.detect(img, strong_blur=False, backlight=m == eb.BACKLIGHT, far_tags=False, occluded=False)]
+                if m in ("SaddleTag", eb.DEFAULT):
+                    kw = {} if m == eb.DEFAULT else dict(strong_blur=False, backlight=False, far_tags=False, occluded=False)
+                    ds = [(int(d.id), np.asarray(d.corners, float), d) for d in st.detect(img, **kw)]
                 else:
                     cs, aids, _ = ar_det.detectMarkers(img)
                     ds = [(int(a), c.reshape(4, 2).astype(float), None) for c, a in zip(cs, [] if aids is None else aids.ravel())]
@@ -1157,7 +1160,7 @@ def fig_backlight(n=N):
                     first[m] = (img, sc["corners"], found, c["wrong"] and found is None, saddles)
         for m in rows:
             img, out, found, wrong, saddles = first[m]
-            rows[m].append(_eval_tile(img, out, found, wrong, f"{m}: {label}", cnt[m][0], n, cnt[m][1], saddles, span=4.0, quant=4))
+            rows[m].append(_eval_tile(img, out, found, wrong, f"{names.get(m, m)}: {label}", cnt[m][0], n, cnt[m][1], saddles, span=4.0, quant=4))
             stats[f"{m} {name}"] = (cnt[m][0], n, found is not None)
     return vcat([hcat(rows[m], gap=6) for m in rows], gap=6), stats
 

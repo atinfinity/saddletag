@@ -37,7 +37,7 @@ def test_doc_figures(tmp_path):
     for key in ("failures", "defocus", "uneven", "backlight"):
         for count, n, _ in s[key].values():
             assert 0 <= count <= n
-    assert len(s["defocus"]) == 8 and len(s["uneven"]) == 8 and len(s["backlight"]) == 12      # 4 conditions x (SaddleTag, SaddleTag backlight=True, ArUco)
+    assert len(s["defocus"]) == 8 and len(s["uneven"]) == 8 and len(s["backlight"]) == 12      # 4 conditions x (SaddleTag without the looks, SaddleTag by default, ArUco)
     assert s["pose_points"]["corners"] == 4 and 24 <= s["pose_points"]["saddles"] <= 36
     assert s["threshold_free"]["bits"] == [1, 1, 1]
 

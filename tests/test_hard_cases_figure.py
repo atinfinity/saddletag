@@ -17,20 +17,20 @@ def test_hard_cases_figure(tmp_path):
     mod = _load()
     out = tmp_path / "fig.png"
     _, stats = mod.main(out)
-    assert len(stats) == 10
+    assert len(stats) == 12
     for name, v in stats.items():
         assert v[2], f"{name}: first image not detected"
         if name == "2.5 m":
             assert v[0] >= 10 and v[3] >= 18
         elif name == "disk defocus r=1.0":           # 16/20 (0/20 before #145)
             assert v[0] >= 14
-        elif name == "edge 10%, occluded=True":      # 17/20, default detect() 1/20
+        elif name == "edge 10%, occluded=True":      # 17/20, occluded=False 1/20
             assert v[0] >= 15 and v[3] <= 5
-        elif name == "motion 24, strong_blur":       # 18/20, default detect() 13/20
+        elif name == "motion 24, strong_blur":       # 19/20, strong_blur=False 16/20
             assert v[0] >= 16 and v[3] < v[0]
         else:
             assert v[0] >= 18, f"{name}: {v[0]}/{v[1]}"
-    assert cv2.imread(str(out)).shape == (2 * mod.TILE, 5 * mod.TILE, 3)
+    assert cv2.imread(str(out)).shape == (3 * mod.TILE, 4 * mod.TILE, 3)
 
 
 def test_judge_rejects_shifted_corners():
