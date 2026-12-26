@@ -414,6 +414,7 @@ def _fit_quad(cnt, approx):
 
 SMALL_TAGS = "auto"    # default for detect(small_tags=...): "off", "auto" or "thorough"
 CURVED = True         # default for detect(curved=...) and Tracker(curved=...), #214
+CURVED_CROPS = 2       # of the crops one look makes for small blobs, only the first this many are read for a bent sheet (#214)
 SMALL_COMPACT = 0.45
 SMALL_MAX = 4          # "auto": at most this many regions get a second look per frame
 SMALL_BELOW = 3.5      # a blob counts as small when a tag of that size would have modules below this (work px)
@@ -1881,7 +1882,7 @@ def _second_pass(gray, small, found, fx, fy, f, limit, kc=None, grow=1.6, up=Non
             continue
         ws = max(x1 - x0, y1 - y0) * (min(2.0, 2.0 / f) if up is None else up)
         out += [_shift(d, x0, y0) for d in detect(gray[y0:y1, x0:x1], work_size=ws, small_tags="off", _k=kc,
-                                                         curved=curved and not any(np.hypot(cx - c[0], cy - c[1]) < r for c, r in seen),
+                                                         curved=curved and len(boxes) <= CURVED_CROPS and not any(np.hypot(cx - c[0], cy - c[1]) < r for c, r in seen),
                                                          _top=False)
                 if _second_look_ok(d, min2)]
         if len(boxes) >= limit:
