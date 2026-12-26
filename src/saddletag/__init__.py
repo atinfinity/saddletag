@@ -1275,8 +1275,9 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     (2) The corners of every detection are measured on the edge of the sheet when the sheet is seen to be bent (the
     measured saddles or the edge leave the plane): `corners` is then the measured edge position and no longer equals
     `cv2.perspectiveTransform` of the square by `H` (that is kept in `_plane`); `H`, `saddles`, `_meas` and `pose()` are
-    not changed by it. A flat sheet gives the same `corners` as before. False: neither (the output of before #214,
-    bit for bit). Nothing is done with refine=False (the saddles are not measured then). Cost: see docs/user/limitations.md.
+    not changed by it. The `corners` of a flat sheet stay as before, except for a small tag whose sides run along the
+    pixel rows: they can move by some tenths of a pixel, toward the true ones (0.36 px at most on synthetic images).
+    False: neither (the output of before #214, bit for bit). Nothing is done with refine=False (the saddles are not measured then). Cost: see docs/user/limitations.md.
 
     work_size: long side (px) of the work image. Default None: `auto_work_size(h, w)`.
     """
@@ -1477,7 +1478,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         out.append(d)
     # The second readings only add to what the plane reading finds: they are kept apart (`late`) and joined at the end,
     # so that everything the plane reading does goes on with the same input and in the same order as with curved=False.
-    late = _curved_read(gray, curve, out, fx, fy, min_contrast, binary, centred=not _top and _quads is None) if curve else []
+    late = _curved_read(gray, curve, out, fx, fy, min_contrast, binary, centred=_top is False and _quads is None) if curve else []
     if small:
         out += _aside(_second_pass(gray, small, out, fx, fy, f, SMALL_MAX if small_tags == "auto" else 10 ** 9, kc,
                                    min2=SMALL_MIN_SCORE2, curved=curved, read=late), late)
@@ -1538,7 +1539,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
                 late += late2
     out = _join_late(_dedupe(out), late)
     if _top and refine and curved and lens is None:
-        _curved_corners(gray, out)     # a call inside another one (crop, look) leaves it to the call that made it
+        _curved_corners(gray, out)     # (_top=False in a crop around one blob, None in a Tracker crop) a call inside another one (crop, look) leaves it to the call that made it
     return out
 
 
@@ -2722,17 +2723,23 @@ class Tracker:
             f = float(round(f))      # whole-number factor: cv2.resize keeps its fast integer area path (a big crop
                                      # with a fractional factor takes ~9 ms at 4K, ~0.5 ms with a whole number)
         crop, ws = gray[y0:y1, x0:x1], max(x1 - x0, y1 - y0) / f
-        ds = [d for d in detect(crop, work_size=ws, small_tags="off", tilted=False, curved=self.curved)
-              if d.id == prev.id]   # the crop is already scaled to the tag: no second look needed
+        # The second readings of a bent sheet (#214) wait in `late` until every plane reading has failed, so a flat tag
+        # with a part hidden is read as with curved=False.
+        late = []
+        ds = _aside([d for d in detect(crop, work_size=ws, small_tags="off", tilted=False, curved=self.curved, _top=None)
+                     if d.id == prev.id], late)   # the crop is already scaled to the tag: no second look needed
         if not ds and (self.occluded or self.strong_blur):
             ds = [d for d in detect(crop, work_size=ws, small_tags="off", occluded=self.occluded, tilted=False,
-                                    strong_blur=self.strong_blur, curved=self.curved) if d.id == prev.id]
+                                    strong_blur=self.strong_blur, curved=False) if d.id == prev.id]
         if not ds and self.predicted:
             # each corner moves on by its own last step: a turning tag moves its corners differently
             ds = _read_predicted(crop, _plane_corners(prev) + self._step.get(prev.id, 0.0) - (x0, y0), side, prev.id,
-                                 self.curved)
+                                 self.curved and not late)
+        ds = (ds or late)[:1]
         if not ds:
             return None
+        if self.curved:
+            _curved_corners(crop, ds)      # only the one that is returned; not again if it was measured
         return _shift(ds[0], x0, y0)
 
     def update(self, gray):

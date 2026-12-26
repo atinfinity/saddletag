@@ -518,3 +518,64 @@ def test_a_detection_with_a_plane_is_not_measured_again(monkeypatch, sheet):
     del d._plane
     st._curved_corners(img, [d])
     assert c.n == 1 and d._plane is not None
+
+
+# --- a flat tag with a part hidden (#215, #171) next to the second reading
+
+
+def _hidden(sid=4, seed=1, occ=(0.4, -0.1, 0.6, 0.25, 40)):
+    """A flat tag whose frame a dark object cuts into: only the look for a hidden frame (#215) reads it."""
+    from saddletag import render as rd
+    rng = np.random.default_rng(seed)
+    cv2.setRNGSeed(seed)
+    K = np.array([[920.0, 0, 639.5], [0, 920.0, 359.5], [0, 0, 1]])
+    R, t = rd.pose_from(0.75, rng.uniform(0, 40), rng.uniform(0, 360), rng.uniform(0, 360))
+    return rd.render(st.module_matrix(sid), 0.1, K, R, t, np.full((720, 1280), 120, np.uint8), rng, occ=occ)[0]
+
+
+@pytest.mark.parametrize("sid,seed", [(4, 1), (17, 6)])
+def test_a_hidden_flat_tag_is_read_as_without_curved(sid, seed):
+    img = _hidden(sid, seed)
+    assert st.detect(img, occluded=False, curved=False) == []
+    a, b = st.detect(img, curved=False), st.detect(img)
+    assert [d.id for d in a] == [d.id for d in b] == [sid]
+    _same(a[0], b[0])
+
+
+def test_a_second_reading_does_not_keep_the_look_for_a_hidden_tag_away(monkeypatch):
+    """`late` alone does not count as a find: the hidden tag is still looked for, and its plane reading wins."""
+    img = _hidden()
+    want = st.detect(img, curved=False)[0]
+    fake = _copy(want)
+    fake.H = want.H * 1.0
+    fake.score, fake._plane = 0.123, want.corners.copy()
+    calls = []
+
+    def read(gray, cands, out, *a, **k):
+        calls.append(len(out))
+        return [fake]
+    monkeypatch.setattr(st, "_curved_read", read)
+    got = st.detect(img)
+    assert calls and [d.id for d in got] == [want.id]
+    _same(got[0], want)
+
+
+@pytest.mark.parametrize("plane_from", ["occluded", "predicted", None])
+def test_tracker_crop_takes_a_second_reading_only_when_no_plane_reading_exists(monkeypatch, sheet, plane_from):
+    img, tid, geo, _ = sheet
+    prev = _tag(st.detect(img), tid, geo, 96)
+    tr = _tracker_with(prev)
+    late, plane = _copy(prev), _copy(prev)
+    late._plane, late.score = prev._plane.copy(), 0.11
+    plane._plane, plane.corners, plane.score = None, prev._plane.copy(), 0.22
+    seen = []
+
+    def det(gray, *a, occluded=None, curved=None, **k):
+        seen.append((occluded, curved))
+        return ([_copy(plane)] if plane_from == "occluded" else []) if occluded else [_copy(late)]
+    monkeypatch.setattr(st, "detect", det)
+    monkeypatch.setattr(st, "_read_predicted", lambda *a: [_copy(plane)] if plane_from == "predicted" else [])
+    d = tr._roi(img, prev)
+    assert d.score == (0.11 if plane_from is None else 0.22)
+    assert seen == [(None, True), (True, False)]      # the second crop detection makes no second reading of its own
+    assert d._plane is not None                        # looked at once for its corners
