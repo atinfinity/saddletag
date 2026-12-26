@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 import saddletag as st
-from saddletag import gen, lens
+from saddletag import gen, layout, lens
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "docs" / "user" / "api.md"
@@ -154,10 +154,14 @@ def _public_callables():
     def add_class(cls):
         found[_key(cls)] = cls
         for name, f in vars(cls).items():
-            if not name.startswith("_") and inspect.isfunction(f):
+            if name.startswith("_"):
+                continue
+            if isinstance(f, classmethod):
+                f = f.__func__
+            if inspect.isfunction(f):
                 found[_key(f)] = f
 
-    for mod in (st, lens, gen):
+    for mod in (st, lens, gen, layout):
         for name, o in vars(mod).items():
             if name.startswith("_") or getattr(o, "__module__", None) != mod.__name__:
                 continue
@@ -180,7 +184,7 @@ def test_every_public_name_is_listed():
         assert key not in documented, f"{key} is excluded but also documented"
     missing = []
     for key, obj in _public_callables().items():
-        if key in EXCLUDED or obj is st.Detection:      # listed by its fields, see the test of the fields
+        if key in EXCLUDED or obj in (st.Detection, st.LayoutPose):      # listed by their fields, see the tests of the fields
             continue
         if key not in documented:
             missing.append(key)
@@ -290,6 +294,23 @@ def test_detection_fields_are_listed():
     missing = [f for f in fields if f not in listed]
     assert not missing, f"Detection fields missing from docs/user/api.md: {missing}"
     assert sorted(listed) == sorted(fields), "the page lists fields that Detection does not have"
+
+
+def test_layout_pose_attributes_are_listed():
+    attrs = list(st.LayoutPose.__slots__)
+    assert attrs
+    listed = []
+    for header, rows, _, _ in _tables():
+        if header[0] == "属性" and "`rms`" in [r[0] for r in rows]:
+            listed += [r[0].strip("`") for r in rows]
+    assert sorted(listed) == sorted(attrs), f"LayoutPose has {attrs}, the page lists {listed}"
+
+
+def test_layout_public_names():
+    """The class has the one public attribute `ids` besides `grid` and `pose` (it is documented in the page)."""
+    public = sorted(n for n in dir(st.Layout) if not n.startswith("_"))
+    assert public == ["grid", "ids", "pose"]
+    assert "属性: `ids`" in PAGE.read_text(encoding="utf-8")
 
 
 # ------------------------------------------------------------------ (d) the examples run
