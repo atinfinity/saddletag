@@ -36,6 +36,7 @@ Only numpy + OpenCV are required. Print with a white quiet zone of at least 1 mo
 # release-please rewrites this line together with pyproject.toml and uv.lock (python strategy + release-please-config.json)
 __version__ = "0.6.0"  # x-release-please-version
 
+import copy
 import functools
 import importlib
 import itertools
@@ -2710,6 +2711,61 @@ def _read_predicted(crop, quad, side, tag_id, curved=False):
 
 _FAR_FINE_IDLE = 4          # Tracker: while nothing is tracked, the look at small quadrilaterals runs in one full-frame detection of this many (#201)
 
+_RS_MIN_DEN = 0.2            # Tracker(rolling_shutter): a point whose two sightings are this close in time (frame intervals) gets no correction
+
+
+def _hp(H, mod):
+    """`mod` (n, 2) module coordinates through the homography `H`: (n, 2) pixels."""
+    return cv2.perspectiveTransform(np.asarray(mod, np.float64).reshape(-1, 1, 2), H).reshape(-1, 2)
+
+
+def _rs_velocity(H0, hist, r, h, mod):
+    """Where each point of `mod` is going now, in px per frame interval, from the homographies of the last frames (rolling shutter,
+    #223). `hist` = [(H1, dt1)] or [(H1, dt1), (H2, dt2)], newest first: `dt1` is the gap from H1's frame to this one, `dt2`
+    the gap from H2's frame to H1's. `r` = readout time / frame interval, `h` = image height. Two sightings of one point are
+    `dt` plus the difference of their rows times `r / h` apart. With two gaps the velocity is extrapolated (second order) to now;
+    with one it is the mean velocity of the last gap. None when a sighting pair is too close in time (see `_RS_MIN_DEN`)."""
+    (H1, dt1) = hist[0]
+    x, y = _hp(H0, mod), _hp(H1, mod)
+    den = dt1 + r * (x[:, 1:] - y[:, 1:]) / h
+    if np.any(np.abs(den) < _RS_MIN_DEN):
+        return None
+    v = (x - y) / den
+    if len(hist) == 1:
+        return v
+    (H2, dt2) = hist[1]
+    z = _hp(H2, mod)
+    den2 = dt2 + r * (y[:, 1:] - z[:, 1:]) / h
+    if np.any(np.abs(den2) < _RS_MIN_DEN):
+        return v
+    u = (y - z) / den2
+    return v + (v - u) * dt1 / (dt1 + dt2)
+
+
+def _rs_corrected(d, hist, r, h):
+    """A shallow copy of `d` whose saddles (and `_meas`, `_remeas`) are moved to the time the row of the tag's centre was read;
+    `d` itself is not changed. `d` unchanged (returned as it is) when the velocity cannot be found."""
+    yc = _hp(d.H, [[M / 2.0, M / 2.0]])[0, 1]
+    e = copy.copy(d)
+
+    def fix(mod, p):
+        v = _rs_velocity(d.H, hist, r, h, mod)
+        if v is None or not np.all(np.isfinite(v)):
+            return None
+        return p - (r * (p[:, 1] - yc) / h)[:, None] * v
+
+    e.saddles = fix(d.obj_modules, d.saddles)
+    if e.saddles is None:
+        return d
+    for a in ("_meas", "_remeas"):
+        m = getattr(d, a, None)
+        if m is not None:
+            q = fix(m[0], m[1])
+            if q is None:
+                return d
+            setattr(e, a, (m[0], q))
+    return e
+
 
 class Tracker:
     """Video mode: once a tag is found, only a region around its last position is searched, so the
@@ -2758,11 +2814,33 @@ class Tracker:
     prefers (#65). The first frame of an ID (and any frame where the same ID is seen twice) gives
     the first IPPE solution, the same pose as `d.pose(K, dist, size)`; an ID that is missing from one `update()` loses its memory. `update()` returns the same detections
     with or without `K`. The vote is right more often than IPPE's first solution on synthetic
-    video, not always: it can replace a correct first solution with a wrong one."""
+    video, not always: it can replace a correct first solution with a wrong one.
+
+    `rolling_shutter` (default `None`: off; `0` is the same) corrects `pose()` for a camera that reads the image row by row
+    (#223): the time to read the whole image from its top row to its bottom row, divided by the frame interval (positive for a
+    camera that reads from the top, negative from the bottom; -1 to 1). The tag moves while it is read, which bends its image
+    and tilts the pose. With it, `pose(d)` moves each saddle back to the time the row of the tag's centre was read, with
+    the velocity that the homographies of the last two frames (one, for the second frame of an ID) give, and returns the pose of
+    that moment. It needs `K` and `size`, and the image height is that of the `gray` given to `update()` (for a cropped image,
+    pass the readout time of its rows only). The first frame of an ID, a frame after the ID was missing from one `update()`,
+    and a frame with the same ID twice are not corrected. `update()` returns the same detections and `Detection.pose()`
+    is the same: only `Tracker.pose()` changes. It assumes the
+    motion goes on: for a tag that has just stopped, the pose is right without the correction and wrong with it (by about a quarter
+    of the shift the uncorrected pose had while it moved); a sudden start keeps about a quarter of its shift, a turn back about a half. `update(gray, dt)`: `dt` is the number of
+    frame intervals since the previous `update()` (2.0 after one dropped frame); without it a dropped frame doubles the
+    velocity and the correction overshoots. It is not used for tracking."""
 
     def __init__(self, work_size=None, margin=0.6, redetect_every=30, small_tags=None, occluded=None,
-                 K=None, dist=None, size=None, strong_blur=None, backlight=None, predicted=None, far_tags=None, curved=None):
+                 K=None, dist=None, size=None, strong_blur=None, backlight=None, predicted=None, far_tags=None, curved=None, rolling_shutter=None):
         self.curved = CURVED if curved is None else bool(curved)    # #214; False: as before
+        if rolling_shutter is not None:
+            if (isinstance(rolling_shutter, (bool, np.bool_)) or not isinstance(rolling_shutter, (int, float, np.integer, np.floating))
+                    or not math.isfinite(rolling_shutter) or abs(rolling_shutter) > 1):
+                raise ValueError("rolling_shutter must be None or a real number from -1 to 1")
+            if rolling_shutter != 0 and (K is None or size is None):
+                raise ValueError("rolling_shutter needs K and size")
+        self.rolling_shutter = 0.0 if rolling_shutter is None else float(rolling_shutter)   # #223
+        self._rs = {}                         # id -> [(H, dt), ...] the last two frames, newest first, dt = gap to the frame before it
         self.far_tags = far_tags is None or bool(far_tags)     # small far tags next to a read tag (#195); False: never
         self.predicted = predicted is None or bool(predicted)  # last look at the predicted outline (#176); False: never
         self._step = {}                       # id -> how far each corner moved in the last frame
@@ -2811,7 +2889,9 @@ class Tracker:
             _curved_corners(crop, ds)      # only the one that is returned; not again if it was measured
         return _shift(ds[0], x0, y0)
 
-    def update(self, gray):
+    def update(self, gray, dt=1.0):
+        if isinstance(dt, (bool, np.bool_)) or not isinstance(dt, (int, float, np.integer, np.floating)) or not (math.isfinite(dt) and dt > 0):
+            raise ValueError("dt must be a finite number above 0")
         self.n += 1
         search = bool(not self.redetect_every and self._lost and self.n >= self._next)
         out, full = [], (not self.tracks) or bool(self.redetect_every and self.n % self.redetect_every == 0) or search
@@ -2853,16 +2933,22 @@ class Tracker:
         self._step = {d.id: _plane_corners(d) - _plane_corners(prev[d.id]) for d in out if d.id in prev}
         self.tracks = out
         if self.K is not None and self.size is not None:
-            self._update_poses(out)
+            self._update_poses(out, gray.shape[0], float(dt))
         return out
 
-    def _update_poses(self, out):
+    def _update_poses(self, out, h=None, dt=1.0):
         self._pose = {}
         count = {}
         for d in out:
             count[d.id] = count.get(d.id, 0) + 1
+        r = self.rolling_shutter
         for d in out:
-            sols, ev = d._poses_ev(self.K, self.dist, self.size)
+            e = d
+            if r != 0.0 and count[d.id] == 1 and d.id in self._rs:
+                old = self._rs[d.id]
+                rh = [(old[0][0], dt)] + ([(old[1][0], old[0][1])] if len(old) > 1 else [])   # gap now-prev, then prev-prev2
+                e = _rs_corrected(d, rh, r, h)
+            sols, ev = e._poses_ev(self.K, self.dist, self.size)
             if len(sols) < 2 or count[d.id] > 1:     # one solution, or the same ID twice in this frame: no memory
                 self._mem.pop(d.id, None)
                 self._pose[id(d)] = (sols[0][0], sols[0][1])
@@ -2873,6 +2959,12 @@ class Tracker:
             self._pose[id(d)] = (sols[k][0], sols[k][1])
         for i in set(self._mem) - {d.id for d in out}:
             del self._mem[i]
+        if r != 0.0:
+            new = {}
+            for d in out:
+                if count[d.id] == 1:
+                    new[d.id] = [(d.H, dt)] + self._rs.get(d.id, [])[:1]
+            self._rs = new
 
     def pose(self, d):
         """(rvec, tvec) of `d`, a detection returned by the last `update()`: the solution the vote over
@@ -2882,6 +2974,7 @@ class Tracker:
         not all: four or more frames of a plane that fits the other solution well can still outweigh it.
         The first frame of an ID (no memory) gives the first IPPE solution, the same
         pose as `d.pose(K, dist, size)`; so does an ID that appears twice in one frame, and its memory is dropped.
+        With `rolling_shutter` it is the pose at the time the row of the tag's centre was read, from the corrected saddles (see the class).
         Raises ValueError without `K` and `size`, or when `d` is not from the last `update()`."""
         if self.K is None or self.size is None:
             raise ValueError("Tracker.pose needs K and size")

@@ -21,7 +21,7 @@
 2. 生成（`module_matrix`、`draw`、`svg`、`saddle_points`、`object_points`）
 3. 検出（`Detection`、`_fit_quad`、`_shift`、`_contrast_scale`、`_blurdec_tables`、`_blurdec`、`_kernel_check`、`_rescue_quad`、`detect`、`_second_pass`）
 4. 精緻化と合わせ込み（`_subpix`、`set_gamma`、`_geom`、`_measure`、`_template`、`_line_blur`、`_Model`、`_ic_align`、`_dense`、`_homography`、`_fit`、`_saddle_fit`、`_refine`）
-5. 追跡（`_dedupe`、`_vote_step`、`Tracker`）
+5. 追跡（`_dedupe`、`_vote_step`、`_rs_velocity`、`_rs_corrected`、`Tracker`）
 
 最後に `importlib.import_module(".lens", __name__)` で `lens` を読み込み、`import saddletag as st` だけで `st.lens.Fisheye` が使えるようにしています（`detect` に `lens` という引数があるため、名前 `lens` を `__init__.py` の中では束縛しません）。`lens.py` は `detect` を呼ぶため、関数の中で `import saddletag as st` しています（循環 import を避ける）。
 
@@ -69,7 +69,7 @@
 |---|---|
 | 生成 | `draw`、`svg`、`module_matrix`、`saddle_points`、`object_points`、`build_dictionary`、`CODES` |
 | 検出 | `detect`、`Detection`（`pose`、`poses`） |
-| 追跡 | `Tracker`（`update`、`pose`、`full_frames`） |
+| 追跡 | `Tracker`（`update(gray, dt)`、`pose`、`full_frames`。`rolling_shutter` で `pose` を行ごとの読み出し時刻のずれについて補正する。`_rs_velocity`、`_rs_corrected`、#223） |
 | 設定 | `set_gamma` と、大文字の調整用の定数（下の表） |
 | レンズ | `lens.Fisheye`、`lens.Brown`（`project`、`unproject`、`undistort`）、`lens.check`、`lens.relook`、`lens.view`、`lens.to_image`、`lens.render_view` |
 | 合成 | `render.background`、`render.pose_from`、`render.render` |
