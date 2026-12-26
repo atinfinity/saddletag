@@ -359,7 +359,7 @@ def test_layout_of_one_tag_runs_poses_once(monkeypatch):
     d, _, _ = detect_one(130, 25, seed=2)
     lay = st.Layout({5: (None, (0, 0, 0), SIZE)})
     calls = []
-    orig = st.Detection.poses
-    monkeypatch.setattr(st.Detection, "poses", lambda self, *a: calls.append(1) or orig(self, *a))
+    orig = st.Detection._poses_ev        # #231: `Layout` reads `poses()` and the cylinder fit through `_poses_ev`
+    monkeypatch.setattr(st.Detection, "_poses_ev", lambda self, *a: calls.append(1) or orig(self, *a))
     lay.pose([d], K)
     assert len(calls) == 1

@@ -137,6 +137,7 @@ def test_the_sixth_frame_of_a_curved_sheet_is_the_curved_pose(streams, i):
 def test_without_the_curved_vote_main_would_miss(streams, i, monkeypatch):
     imgs, Km, center, size = streams[i]
     monkeypatch.setattr(st, "_VOTE_CURVED", 0.0)
+    monkeypatch.setattr(st, "_BEND_RMS", 0.0)      # #231: the fitted surface pose is not voted, it would hide the plane vote's miss
     _, got = _drive(imgs, Km, center, size)
     assert not np.array_equal(got[-1][0], got[-1][1])      # the plane vote alone follows the wrong solution here
 
