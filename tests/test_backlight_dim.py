@@ -171,3 +171,40 @@ def test_with_a_lens_the_read_is_added(dim_calls):
     dim_calls.clear()
     (d,) = st.detect(img, lens=lens.Brown(K, np.array([-0.05, 0.01, 0, 0, 0])))
     assert d.id == tid and _corner_err(d, sc) < 1 and dim_calls == [1]
+
+
+def test_the_look_does_no_curved_work_of_its_own(monkeypatch):
+    """The outlines of the look go through the plane reading only (#214): same reads with and without `curved`."""
+    img, tid, _ = _read_scene()
+    inside, seen, real, read = [0], [], st._dim_pass, st._curved_read
+
+    def dim(*a, **k):
+        inside[0] = 1
+        try:
+            return real(*a, **k)
+        finally:
+            inside[0] = 0
+
+    monkeypatch.setattr(st, "_dim_pass", dim)
+    monkeypatch.setattr(st, "_curved_read", lambda *a, **k: seen.append(inside[0]) or read(*a, **k))
+    (d,), (e,) = st.detect(img), st.detect(img, curved=False)
+    assert d.id == e.id == tid and np.array_equal(d.H, e.H) and np.array_equal(d.corners, e.corners)
+    assert 1 not in seen
+
+
+def test_a_second_reading_of_a_bent_sheet_does_not_stop_the_look(monkeypatch):
+    """A frame with only a second reading (#214) counts as one with nothing found; a read of the look at its place replaces it."""
+    from test_curved_sheet import _copy, _scene
+    img, tid, _, _ = _scene(96, 45, "cyl-0.8@45", 2)
+    (late,) = st.detect(img, backlight=False)
+    assert late.id == tid and st.detect(img, backlight=False, curved=False) == []
+    calls, found = [], []
+    monkeypatch.setattr(st, "_dim_gate", lambda *a: True)
+    monkeypatch.setattr(st, "_dim_pass", lambda *a, **k: calls.append(1) or list(found))
+    (d,) = st.detect(img)
+    assert calls == [1] and np.array_equal(d.corners, late.corners)              # nothing at its place: the second reading stays
+    plane = _copy(late)
+    plane._plane, plane._meas = None, None                                        # as a read of the plane
+    found.append(plane)
+    (d,) = st.detect(img)
+    assert calls == [1, 1] and d is plane
