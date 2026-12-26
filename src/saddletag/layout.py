@@ -58,7 +58,9 @@ class LayoutPose:
         ids: tuple of the tag IDs that were used, ascending.
         rejected: tuple of IDs of the layout seen in the image but not used (ascending): an ID found twice in
             `dets`, or a tag that did not fit the others.
-        rms: reprojection RMS of the used saddle points, in px.
+        rms: reprojection RMS of the used saddle points, in px. With `dist`, the fitted residuals are measured on the
+            undistorted normalised points times the focal length, so a strong distortion makes them differ a little
+            from the pixel residuals.
         scale: the fitted factor on the tag sizes (1.0 for a single tag). A value more than about 2% from 1
             suggests that the sizes or the spacing of the layout differ from the printed board.
     """
@@ -114,7 +116,7 @@ class Layout:
             raise ValueError(f"tag {tid}: {name} must be 3 numbers") from None
         if a.size != 3 or a.ndim > 2 or not np.isfinite(a).all():
             raise ValueError(f"tag {tid}: {name} must be 3 finite numbers")
-        return a.reshape(3)
+        return a.reshape(3).copy()
 
     @classmethod
     def grid(cls, ids, size, gap):
@@ -131,9 +133,9 @@ class Layout:
         Raises:
             ValueError: an ID twice, bad `size` or `gap`, or any error of `Layout`.
         """
-        if not isinstance(size, numbers.Real) or not np.isfinite(size) or size <= 0:
+        if not isinstance(size, numbers.Real) or isinstance(size, bool) or not np.isfinite(size) or size <= 0:
             raise ValueError(f"size must be a finite positive number, got {size!r}")
-        if not isinstance(gap, numbers.Real) or not np.isfinite(gap) or gap < 0:
+        if not isinstance(gap, numbers.Real) or isinstance(gap, bool) or not np.isfinite(gap) or gap < 0:
             raise ValueError(f"gap must be a finite number >= 0, got {gap!r}")
         rows = [list(r) for r in ids]
         ncol = max((len(r) for r in rows), default=0)
@@ -143,6 +145,8 @@ class Layout:
             for j, tid in enumerate(row):
                 if tid is None:
                     continue
+                if isinstance(tid, (bool, np.bool_)):
+                    raise ValueError(f"tag ID must be an integer, got {tid!r}")
                 if tid in tags:
                     raise ValueError(f"tag ID {tid} appears twice in the grid")
                 tags[tid] = (None, ((j - (ncol - 1) / 2) * pitch, (i - (len(rows) - 1) / 2) * pitch, 0.0), size)
@@ -152,18 +156,6 @@ class Layout:
     def ids(self):
         """Tuple of the tag IDs of the layout, ascending."""
         return tuple(sorted(self._tags))
-
-    def __len__(self):
-        return len(self._tags)
-
-    def __contains__(self, tid):
-        return tid in self._tags
-
-    def tag(self, tid):
-        """Placement of tag `tid`: `(R, t, size)`, `R` the 3x3 rotation matrix and `t` the (3,) position of the tag centre
-        in the layout frame. Raises KeyError for an ID not in the layout."""
-        R, t, size = self._tags[tid]
-        return R.copy(), t.copy(), size
 
     def pose(self, dets, K, dist=None):
         """Pose of the layout in the camera from the tags of one frame.
@@ -193,6 +185,7 @@ class Layout:
         K = np.asarray(K, np.float64)
         if K.shape != (3, 3) or not np.isfinite(K).all() or K[0, 0] <= 0 or K[1, 1] <= 0:
             raise ValueError(f"K must be a finite 3x3 camera matrix with positive fx and fy, got shape {K.shape}")
+        dets = list(dets)
         cnt = {}
         for d in dets:
             if d.id in self._tags:
@@ -259,13 +252,14 @@ class Layout:
         def tag_ss(R, t, s):
             """Squared residuals (px^2) per point (B, n)."""
             Xc = (C + s[:, None, None] * D) @ R.transpose(0, 2, 1) + t[:, None, :]
-            e = (Xc[..., :2] / Xc[..., 2:3] - Pn) * f
-            return (e * e).sum(2), Xc[..., 2]
+            front = Xc[..., 2] > 1e-9                 # a point behind the camera counts as an infinite residual
+            e = (Xc[..., :2] / np.where(front, Xc[..., 2], 1.0)[..., None] - Pn) * f
+            return np.where(front, (e * e).sum(2), np.inf), Xc[..., 2]
 
         def tag_rms(R, t, s):
-            ss, z = tag_ss(R, t, s)
-            r = np.sqrt(np.add.reduceat(ss, start, axis=1) / ns)
-            return np.where((z > 1e-9).all(1)[:, None] & np.isfinite(r), r, np.inf)
+            """RMS (px) per tag (B, T); inf for a tag with a point behind the camera or a non-finite residual."""
+            r = np.sqrt(np.add.reduceat(tag_ss(R, t, s)[0], start, axis=1) / ns)
+            return np.where(np.isfinite(r), r, np.inf)
 
         keep = tag_rms(R, t, s) < tau
         keep[~keep.any(1)] = True
@@ -277,11 +271,13 @@ class Layout:
                 a = (C + s[:, None, None] * D) @ Rt
                 G = D @ Rt
                 Xc = a + t[:, None, :]
-                iz = 1.0 / Xc[..., 2]
+                front = Xc[..., 2] > 1e-9
+                iz = np.where(front, 1.0 / np.where(front, Xc[..., 2], 1.0), 0.0)
+                wf = w * front
                 u0, u1 = Xc[..., 0] * iz, Xc[..., 1] * iz
                 a0, a1, a2 = a[..., 0], a[..., 1], a[..., 2]
                 J = np.empty((B, len(X), 2, 7))
-                wx, wy = w * (fx * iz), w * (fy * iz)
+                wx, wy = wf * (fx * iz), wf * (fy * iz)
                 J[..., 0, 0], J[..., 0, 1], J[..., 0, 2] = -u0 * a1, a2 + u0 * a0, -a1
                 J[..., 1, 0], J[..., 1, 1], J[..., 1, 2] = -a2 - u1 * a1, u1 * a0, a0
                 J[..., 0, 3], J[..., 0, 4], J[..., 0, 5] = 1.0, 0.0, -u0
@@ -290,7 +286,7 @@ class Layout:
                 J[..., 1, 6] = G[..., 1] - u1 * G[..., 2]
                 J[:, :, 0] *= wx[..., None]
                 J[:, :, 1] *= wy[..., None]
-                e = np.stack([(u0 - Pn[:, 0]) * (fx * w), (u1 - Pn[:, 1]) * (fy * w)], 2)
+                e = np.stack([(u0 - Pn[:, 0]) * (fx * wf), (u1 - Pn[:, 1]) * (fy * wf)], 2)
                 Jm = J.reshape(B, -1, 7)
                 A = Jm.transpose(0, 2, 1) @ Jm
                 g = Jm.transpose(0, 2, 1) @ e.reshape(B, -1, 1)
@@ -316,7 +312,7 @@ class Layout:
                 break
             keep = k2
         cost = (ns * np.minimum(rms, tau2) ** 2).sum(1)
-        cost = np.where(np.isfinite(cost) & np.isfinite(s) & (s > 0), cost, np.inf)
+        cost = np.where(np.isfinite(cost) & np.isfinite(s) & (s > 0) & ~(keep & ~np.isfinite(rms)).any(1), cost, np.inf)
         b = int(np.argmin(cost))
         order = np.argsort(-mpx)
         if not np.isfinite(cost[b]) or keep[b].sum() < 2:

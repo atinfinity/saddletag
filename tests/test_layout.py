@@ -34,7 +34,7 @@ def board_scene(lay, ids, R0, t0, dist=None, seed=0):
     rng = np.random.default_rng(seed)
     out = []
     for i in ids:
-        Rb, tb, _ = lay.tag(i)
+        Rb, tb, _ = lay._tags[i]
         out.append(fake(i, R0 @ Rb, R0 @ tb + t0, dist, rng=rng))
     return out
 
@@ -58,11 +58,11 @@ def test_layout_rejects_bad_values():
         with pytest.raises(ValueError):
             st.Layout(bad)
     lay = st.Layout({3: ([0, 0, 0.5], np.array([[1.0], [2.0], [3.0]]), 0.04), np.int64(7): (None, (0.05, 0, 0), 0.04)})
-    assert lay.ids == (3, 7) and len(lay) == 2 and 3 in lay and 4 not in lay
-    R, t, size = lay.tag(3)
+    assert lay.ids == (3, 7)
+    R, t, size = lay._tags[3]
     assert np.allclose(R, rodr([0, 0, 0.5])) and np.allclose(t, [1, 2, 3]) and size == 0.04
     with pytest.raises(KeyError):
-        lay.tag(4)
+        lay._tags[4]
 
 
 def test_grid_rejects_bad_values():
@@ -79,7 +79,7 @@ def test_grid_coordinates():
     assert lay.ids == (0, 1, 2, 3, 5)
     want = {0: (-0.05, -0.025), 1: (0, -0.025), 2: (0.05, -0.025), 3: (-0.05, 0.025), 5: (0.05, 0.025)}
     for i, (x, y) in want.items():
-        R, t, size = lay.tag(i)
+        R, t, size = lay._tags[i]
         assert np.allclose(t, [x, y, 0]) and np.allclose(R, np.eye(3)) and size == 0.04
 
 
@@ -89,7 +89,7 @@ def test_layout_does_not_alias_its_input():
     lay = st.Layout(tags)
     rv[2] = 1.0
     tags[2] = (None, np.zeros(3), 0.04)
-    assert lay.ids == (1,) and np.allclose(lay.tag(1)[0], rodr([0, 0, 0.3]))
+    assert lay.ids == (1,) and np.allclose(lay._tags[1][0], rodr([0, 0, 0.3]))
 
 
 # ---------------------------------------------------------------- pose
@@ -109,7 +109,7 @@ def test_rendered_board():
     img = np.full((480, 640), 200, np.uint8)
     Rr, tr = rodr([0.4, 0.2, 0.1]), np.array([0.01, 0.0, 0.45])
     for i in lay.ids:
-        Rb, tb, _ = lay.tag(i)
+        Rb, tb, _ = lay._tags[i]
         Rc, tc = Rr @ Rb, Rr @ tb + tr
         tag = st.draw(i, 16, 1)
         n = tag.shape[0]
@@ -120,7 +120,7 @@ def test_rendered_board():
         m = cv2.warpPerspective(np.ones((n, n), np.uint8), G, (640, 480), flags=cv2.INTER_NEAREST)
         img[m > 0] = w[m > 0]
     dets = st.detect(img)
-    assert len([d for d in dets if d.id in lay]) >= 5
+    assert len([d for d in dets if d.id in lay.ids]) >= 5
     p = lay.pose(dets, K)
     rot, pos = err(p, Rr, tr)
     assert len(p.ids) >= 5 and rot < 1.0 and pos < 1.0
@@ -128,7 +128,7 @@ def test_rendered_board():
 
 def test_single_tag_is_detection_pose_moved():
     lay = st.Layout({4: (np.array([0.1, 0.2, 0.3]), (0.03, -0.02, 0.01), SIZE)})
-    Rb, tb, _ = lay.tag(4)
+    Rb, tb, _ = lay._tags[4]
     d = fake(4, R0 @ Rb, R0 @ tb + T0)
     p = lay.pose([d], K)
     r, t = d.pose(K, None, SIZE)
@@ -171,7 +171,7 @@ def test_same_id_twice_is_not_used():
 def test_a_tag_moved_by_one_pitch_is_rejected():
     lay = st.Layout.grid([[0, 1, 2], [3, 4, 5]], SIZE, GAP)
     dets = board_scene(lay, [0, 1, 2, 3, 4, 5], R0, T0)
-    wrong = st.Layout({i: (None, lay.tag(i)[1] + ([SIZE + GAP, 0, 0] if i == 4 else 0), SIZE) for i in lay.ids})
+    wrong = st.Layout({i: (None, lay._tags[i][1] + ([SIZE + GAP, 0, 0] if i == 4 else 0), SIZE) for i in lay.ids})
     p = wrong.pose(dets, K)
     assert 4 in p.rejected and 4 not in p.ids and len(p.ids) == 5
     rot, _ = err(p, R0, T0)
@@ -239,3 +239,56 @@ def test_layoutpose_repr():
     lay = st.Layout.grid([[0, 1]], SIZE, GAP)
     p = lay.pose(board_scene(lay, [0, 1], R0, T0), K)
     assert "LayoutPose" in repr(p)
+
+
+@pytest.mark.filterwarnings("error")
+def test_a_tag_that_would_be_behind_the_camera_does_not_spoil_the_fit():
+    """The layout puts tag 1 at z = -0.6, behind the camera for the true pose: its detection is a misread."""
+    tags = {0: (None, (-0.05, 0, 0), SIZE), 1: (None, (0.0, 0.0, -0.6), SIZE), 2: (None, (0.05, 0, 0), SIZE)}
+    lay = st.Layout(tags)
+    good = st.Layout({i: tags[i] for i in (0, 2)})
+    dets = board_scene(good, [0, 2], R0, T0) + [fake(1, rodr([0.2, 0.1, 0.0]), np.array([0.03, 0.02, 0.5]))]
+    p = lay.pose(dets, K)
+    assert p.ids == (0, 2) and p.rejected == (1,)
+    assert err(p, R0, T0)[0] < 1.0 and err(p, R0, T0)[1] < 1.0
+
+
+@pytest.mark.filterwarnings("error")      # no division by zero or non-finite value for a point at or behind z = 0
+def test_wrong_placements_anywhere_are_rejected():
+    """One tag of a 6-tag grid is placed at a random position and direction (also behind the camera)."""
+    rng = np.random.default_rng(12)
+    flat = st.Layout.grid([[0, 1, 2], [3, 4, 5]], SIZE, GAP)
+    bad = 0
+    for k in range(60):
+        dets = board_scene(flat, list(range(6)), R0, T0, seed=k)
+        j = int(rng.integers(6))
+        tags = {i: (None, flat._tags[i][1], SIZE) for i in flat.ids}
+        tags[j] = (rng.normal(0, 1.5, 3), rng.uniform(-0.8, 0.8, 3), SIZE)
+        p = st.Layout(tags).pose(dets, K)
+        rot, pos = err(p, R0, T0)
+        bad += not (rot < 1.0 and pos < 1.0 and j in p.rejected)
+    assert bad == 0
+
+
+def test_tvec_and_rvec_are_copied():
+    for shape in ((3,), (3, 1)):
+        tv = np.array([0.05, 0.0, 0.0]).reshape(shape)
+        rv = np.array([0.0, 0.0, 0.3]).reshape(shape)
+        lay = st.Layout({1: (rv, tv, SIZE)})
+        want = lay._tags[1][1].copy()
+        tv[:] = 9.0
+        rv[:] = 9.0
+        assert np.array_equal(lay._tags[1][1], want) and np.allclose(lay._tags[1][0], rodr([0, 0, 0.3]))
+
+
+def test_dets_may_be_a_generator():
+    lay = st.Layout.grid([[0, 1], [2, 3]], SIZE, GAP)
+    dets = board_scene(lay, [0, 1, 2, 3], R0, T0)
+    assert lay.pose((d for d in dets), K).ids == (0, 1, 2, 3)
+
+
+def test_bool_is_not_a_number_in_grid():
+    for bad in (dict(ids=[[1, True]], size=0.04, gap=0.01), dict(ids=[[1]], size=0.04, gap=True),
+                dict(ids=[[1]], size=True, gap=0.01)):
+        with pytest.raises(ValueError):
+            st.Layout.grid(**bad)

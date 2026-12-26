@@ -9,7 +9,7 @@
   - 1 枚ずつ: 同じ場面の各検出の Detection.pose() を配置の座標系へ移したもの
   - layout: Layout.pose
   - bad1: 検出が 3 枚以上の場面で、配置の 1 枚を 1 ピッチ（size + gap）ずらして渡す（ID の誤りの代わり）
-  - gap1.02 / gap1.05: すき間（タグの中心の間隔）を 1.02 / 1.05 倍にして渡す。size1.02: size だけ 1.02 倍
+  - pitch1.02 / pitch1.05: タグの中心の間隔（位置。gap ではない）を 1.02 / 1.05 倍にして渡す。size1.02: size だけ 1.02 倍
 誤差は 回転（度）と 位置（真の距離に対する %）。
 
 判定の規則 M1〜M9（本測定の前に固定、#228 の issue に掲載。値は design の表と同じ）は CRIT に書いてある。
@@ -58,9 +58,10 @@ CRIT = {
     "M6": dict(bad=0.03, pos_med_rel=0.3),              # 屋根形、2 枚以上
     "M7": dict(bad=0.02, dropped=0.97, kept=0.97),      # 3 枚以上、1 枚ずらす
     "M8": dict(kept=0.995),                             # 外れなし、2 枚以上
-    "M9": dict(bad=0.020, rel=0.4, med_rel=1.3),        # すき間 1.02 倍
+    "M9": dict(bad=0.020, rel=0.4, med_rel=1.3),        # 中心の間隔 1.02 倍
 }
 M11_MS = 2.0
+NAMES = {"M9": "（中心の間隔 1.02 倍）"}
 
 
 # ------------------------------------------------------------------ 場面
@@ -130,20 +131,22 @@ def variant(lay, fn):
     """配置の各タグ (R, t, size) を fn(id, R, t, size) で変えた Layout。"""
     out = {}
     for i in lay.ids:
-        R, t, size = lay.tag(i)
+        R, t, size = lay._tags[i]
         R, t, size = fn(i, R, t, size)
         out[i] = (cv2.Rodrigues(R)[0], t, size)
     return st.Layout(out)
 
 
 def errs(p, R0, t0):
+    if p is None:                                         # 使えるタグが 0 枚（同じ ID の 2 枚だけ、など）: 失敗として数える
+        return [180.0, 100.0]
     return [float(np.degrees(np.linalg.norm(logR(rodr(p.rvec) @ R0.T)))),
             float(np.linalg.norm(p.tvec.ravel() - t0) / np.linalg.norm(t0) * 100)]
 
 
 def single_pose(lay, d):
     """1 枚ずつ: Detection.pose() を配置の座標系へ移したもの。"""
-    Rb, tb, size = lay.tag(d.id)
+    Rb, tb, size = lay._tags[d.id]
     r, t = d.pose(K, None, size)
     Rc = rodr(r) @ Rb.T
     return Rc, np.ravel(t) - Rc @ tb
@@ -159,11 +162,11 @@ def scene(seed, i):
     lay = make_layout(kind, ids[:4] if kind != "g23" else ids[:6])
     tilt = float(rng.uniform(0, 60) if kind != "tent" else rng.uniform(0, 30))
     R0, t0 = look_pose(rng, F * SIZE / px, tilt, px * 2.2 + 10)
-    nvis = int(rng.integers(2, len(lay) + 1))
+    nvis = int(rng.integers(2, len(lay.ids) + 1))
     vis = [int(v) for v in rng.choice(list(lay.ids), nvis, replace=False)]
     tags = []
     for tid in vis:
-        Rb, tb, _ = lay.tag(tid)
+        Rb, tb, _ = lay._tags[tid]
         if (R0 @ Rb)[:, 2] @ (R0 @ tb + t0) > 0:          # 裏向きのタグは描かない
             tags.append((tid, Rb, tb, SIZE))
     bg = float(rng.choice(BG))
@@ -184,23 +187,25 @@ def run_scene(seed, i):
         Rc, tc = single_pose(lay, d)
         row["single"].append([float(np.degrees(np.linalg.norm(logR(Rc @ R0.T)))),
                               float(np.linalg.norm(tc - t0) / np.linalg.norm(t0) * 100)])
-    p = lay.pose(good, K)
+    shown = {d.id for d in good}
+    p = lay.pose(dets, K)                                 # 検出は全部渡す（見せていない ID の読み違いも混ざる）
     row["layout"] = errs(p, R0, t0)
-    row["used"], row["rejected"], row["scale"], row["rms"] = len(p.ids), len(p.rejected), p.scale, p.rms
+    row["used"] = len([k for k in p.ids if k in shown]) if p else 0
+    row["rejected"], row["scale"], row["rms"] = (len(p.rejected), p.scale, p.rms) if p else (0, 1.0, 0.0)
     if len(good) >= 3:                                    # 配置の 1 枚を 1 ピッチずらす
         j = good[int(rng.integers(len(good)))].id
         pitch = SIZE + GAP
         lay2 = variant(lay, lambda k, R, t, s: (R, t + R @ np.array([pitch, 0, 0]) if k == j else t, s))
-        q = lay2.pose(good, K)
+        q = lay2.pose(dets, K)
         row["bad1"] = errs(q, R0, t0)
-        row["bad1_dropped"] = bool(j in q.rejected)
-        row["bad1_good_kept"] = int(sum(1 for k in q.ids if k != j))
+        row["bad1_dropped"] = bool(q is not None and j in q.rejected)
+        row["bad1_good_kept"] = int(sum(1 for k in q.ids if k != j and k in shown)) if q else 0
         row["bad1_good"] = len(good) - 1
-    for name, fn in (("gap1.02", lambda k, R, t, s: (R, t * 1.02, s)), ("gap1.05", lambda k, R, t, s: (R, t * 1.05, s)),
+    for name, fn in (("pitch1.02", lambda k, R, t, s: (R, t * 1.02, s)), ("pitch1.05", lambda k, R, t, s: (R, t * 1.05, s)),
                      ("size1.02", lambda k, R, t, s: (R, t, s * 1.02))):
-        q = variant(lay, fn).pose(good, K)
+        q = variant(lay, fn).pose(dets, K)
         row[name] = errs(q, R0, t0)
-        row[name + "_used"] = len(q.ids)
+        row[name + "_used"] = len([k for k in q.ids if k in shown]) if q else 0
     return row
 
 
@@ -290,15 +295,15 @@ def judge(rows):
     put("M8", dict(scenes=len(D), kept=kt), len(D) > 0 and kt >= c["kept"])
     # M9
     c = CRIT["M9"]
-    b, sb = _frac(lay(D, 0, "gap1.02")), _frac(sing(D, 0))
-    m, m0 = _med(lay(D, 0, "gap1.02")), _med(lay(D, 0))
+    b, sb = _frac(lay(D, 0, "pitch1.02")), _frac(sing(D, 0))
+    m, m0 = _med(lay(D, 0, "pitch1.02")), _med(lay(D, 0))
     put("M9", dict(scenes=len(D), bad=b, single_bad=sb, med=m, med_correct=m0, med_rel=m / m0),
         len(D) > 0 and b <= c["bad"] and b <= c["rel"] * sb and m <= c["med_rel"] * m0)
     return out
 
 
 def report(rows):
-    """合否のない数字（枚数ごと・背景ごとの内訳、gap1.05、size1.02、scale の分布）。"""
+    """合否のない数字（枚数ごと・背景ごとの内訳、pitch1.05、size1.02、scale の分布）。"""
     D = [r for r in rows if r.get("ndet", 0) >= 2]
     rep = {}
 
@@ -315,7 +320,7 @@ def report(rows):
                                                        single_pos_med=_med([s[1] for r in S for s in r["single"]]))
     for bg in BG:
         rep[f"bg{int(bg)}"] = blk([r for r in D if r["bg"] == bg])
-    for nm in ("gap1.02", "gap1.05", "size1.02"):
+    for nm in ("pitch1.02", "pitch1.05", "size1.02"):
         rep[nm] = blk([r for r in D if nm in r], nm)
     sc = [r["scale"] for r in D]
     if sc:
@@ -345,7 +350,7 @@ def cmd_table(a):
             cells.append(" ".join(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}" for k, v in j["values"].items()
                                   if k != "scenes"))
         allpass &= ok
-        print(f"| {m} | " + " | ".join(cells) + f" | {'合格' if ok else '不合格'} |")
+        print(f"| {m}{NAMES.get(m, '')} | " + " | ".join(cells) + f" | {'合格' if ok else '不合格'} |")
     speed = json.load(open(a.speed)) if a.speed else None
     if speed:
         ok = speed["median_ms"] <= M11_MS
@@ -367,24 +372,22 @@ def cmd_table(a):
 
 # ------------------------------------------------------------------ 時間 (M11)
 def cmd_speed(a):
-    """6 枚が見える 2x3 の場面（傾きは乱数）での Layout.pose の時間。1 場面ごとに min of 7 回を取り、場面の中央値。"""
+    """6 枚が見える 2x3 の場面（傾きは乱数）での Layout.pose の時間。各場面を 7 回呼び、全部の呼び出しの中央値（VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 を付けて回す）。"""
     lay = st.Layout.grid([[0, 1, 2], [3, 4, 5]], SIZE, GAP)
     rng = np.random.default_rng(a.seed)
-    ts = []
+    ts = []                                               # 全部の呼び出しの時間（場面ごとの最小は取らない）
     for _ in range(a.n):
         px = float(rng.choice([30, 45]))
         R0, t0 = look_pose(rng, F * SIZE / px, float(rng.uniform(0, 45)), px * 3.5)
-        tags = [(i,) + lay.tag(i)[:2] + (SIZE,) for i in lay.ids]
+        tags = [(i,) + lay._tags[i][:2] + (SIZE,) for i in lay.ids]
         dets = st.detect(render(tags, R0, t0, 0.8, 2, rng, 110.0))
-        if len([d for d in dets if d.id in lay]) != 6:
+        if len([d for d in dets if d.id in lay.ids]) != 6:
             continue
-        best = []
         for _ in range(7):
             t1 = time.perf_counter()
             lay.pose(dets, K)
-            best.append(time.perf_counter() - t1)
-        ts.append(min(best) * 1000)
-    out = dict(scenes=len(ts), median_ms=float(np.median(ts)), p95_ms=float(np.percentile(ts, 95)))
+            ts.append((time.perf_counter() - t1) * 1000)
+    out = dict(calls=len(ts), median_ms=float(np.median(ts)), p95_ms=float(np.percentile(ts, 95)))
     print(out)
     if a.out:
         Path(a.out).write_text(json.dumps(out))

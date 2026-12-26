@@ -14,7 +14,7 @@ def _row(i, **kw):
     r = dict(seed=1, i=i, bg=110.0, kind="g22", px=30.0, blur=0.6, tilt=10.0, nvis=3, ndet=3,
              single=[[1.0, 1.0]] * 3, layout=[0.2, 0.1], used=3, rejected=0, scale=1.0, rms=0.1,
              bad1=[0.3, 0.2], bad1_dropped=True, bad1_good_kept=2, bad1_good=2)
-    r["gap1.02"] = [0.2, 2.0]
+    r["pitch1.02"] = [0.2, 2.0]
     r.update(kw)
     return r
 
@@ -41,7 +41,7 @@ def test_judge_passes_a_good_set_and_fails_each_bad_one():
     assert not bad(bad1_dropped=False)["M7"]["passed"]
     assert not bad(bad1_good_kept=1)["M7"]["passed"]
     assert not bad(used=2)["M8"]["passed"]
-    assert not bad(**{"gap1.02": [0.5, 2.0]})["M9"]["passed"]
+    assert not bad(**{"pitch1.02": [0.5, 2.0]})["M9"]["passed"]
 
 
 def test_judge_boundaries():
@@ -63,7 +63,7 @@ def test_scene_is_the_same_whole_or_in_parts_and_runs():
     a, b = el.run_scene(5, 3), el.run_scene(5, 3)
     assert a == b
     img, lay, R0, t0, vis, row, _ = el.scene(5, 3)
-    assert img.shape == (480, 640) and len(lay) in (4, 6) and set(vis) <= set(lay.ids)
+    assert img.shape == (480, 640) and len(lay.ids) in (4, 6) and set(vis) <= set(lay.ids)
     rows = [el.run_scene(5, i) for i in range(6)]
     assert all("ndet" in r for r in rows)
     assert any("layout" in r for r in rows)
