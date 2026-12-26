@@ -260,6 +260,8 @@ def judge_other(rows, what):
 
 def cmd_table(a):
     rows = [json.loads(line) for p in a.files for line in open(p) if line.strip()]
+    if not rows:
+        sys.exit("測定の行が 1 つもない")
     seeds = sorted({r["seed"] for r in rows})
     res = {}
     for sd in seeds:
