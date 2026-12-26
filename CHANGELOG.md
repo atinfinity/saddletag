@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.7.0](https://github.com/atinfinity/saddletag/compare/v0.6.0...v0.7.0) (2026-12-26)
+
+
+### Features
+
+* 何も見つからなかったフレームだけ、強いブレ・逆光・小さいタグを既定で見直す ([#213](https://github.com/atinfinity/saddletag/issues/213)) ([6bc4380](https://github.com/atinfinity/saddletag/commit/6bc4380fd9191f9fd9e2baa7ec93bff1e7c2d391))
+* 動いているタグの姿勢のゆがみを Tracker で補正する (rolling_shutter) ([#226](https://github.com/atinfinity/saddletag/issues/226)) ([893d5fa](https://github.com/atinfinity/saddletag/commit/893d5faa2f5b739bc7b572fcf3ba1c3fd319202b))
+* 強い逆光で暗く写ったタグを、最後の見直しで読む ([#221](https://github.com/atinfinity/saddletag/issues/221)) ([7d628e6](https://github.com/atinfinity/saddletag/commit/7d628e66eb5ee43443ba25783113b3f6375069df))
+* 曲がった紙のタグを読み直し、四隅を縁から測る ([#220](https://github.com/atinfinity/saddletag/issues/220)) ([8b05c2a](https://github.com/atinfinity/saddletag/commit/8b05c2a0948f2b0b3d7b4aa88dd384738d22b97e))
+* 枠の一部が隠れたタグを、何も見つからなかったフレームだけ既定で立て直して読む ([#218](https://github.com/atinfinity/saddletag/issues/218)) ([1512268](https://github.com/atinfinity/saddletag/commit/151226849f5c7d6872cab5ca2a43409b2104fbbe))
+
+
+### Bug Fixes
+
+* far_tags で、傾いて枠が細くなったタグの輪郭を残す ([#211](https://github.com/atinfinity/saddletag/issues/211)) ([d9a7a9a](https://github.com/atinfinity/saddletag/commit/d9a7a9af1071d11aaadf4d0e6a5fdf91d50461de))
+* 小さく傾いたタグで pose() が向きを選び間違えるのを減らす ([#219](https://github.com/atinfinity/saddletag/issues/219)) ([32eac40](https://github.com/atinfinity/saddletag/commit/32eac40238847676927e9c59bcab477e13ec4da0))
+* 鏡に映ったタグや裏から見たタグを、別の ID として読むのを直す ([#208](https://github.com/atinfinity/saddletag/issues/208)) ([9b93573](https://github.com/atinfinity/saddletag/commit/9b93573f9b98575b871a7f7b28f6e15af1c6aec8))
+
+
+### Performance Improvements
+
+* 必ず不採用になる計算を先にやめて、結果を変えずに detect を速くする ([#225](https://github.com/atinfinity/saddletag/issues/225)) ([3ccc7f3](https://github.com/atinfinity/saddletag/commit/3ccc7f3e14ba53ed000f4dad8f660407ecaca4a2))
+
 ## [0.6.0](https://github.com/atinfinity/saddletag/compare/v0.5.0...v0.6.0) (2026-12-25)
 
 
