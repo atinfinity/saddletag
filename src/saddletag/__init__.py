@@ -1002,8 +1002,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     other until one finds a tag: strong blur (with refine=True), backlight, and the small quadrilaterals of the full-resolution image (the last look of
     far_tags=True below; the other two looks of far_tags are not made). A frame with a detection is unchanged. As with `tilted`,
     nothing is automatic with tilted=True or False or with small_tags="off", nor in nested calls. True: the look as described
-    below, in every frame it applies to. False: never; with all three False the results and the speed are those of the plain
-    call before #212. Cost: a frame without any tag takes about twice as long (see docs/user/limitations.md).
+    below, in every frame it applies to. False: never; with all three and `occluded` False the results and the speed are
+    those of the plain call before #212. Cost: a frame without any tag takes about twice as long (see docs/user/limitations.md).
 
     strong_blur=True (needs refine=True): a frame in which nothing at all was found gets one more look for strong
     straight blur (about 2 modules long or more): the dark side of the binary image is thickened once (3x3), which closes the
