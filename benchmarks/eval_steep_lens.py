@@ -41,6 +41,7 @@ MODES = ("lens", "lens_true", "lens_steep")
 BACK = 89.0                                            # 最大の見込み角がこれ以上のタグは裏向き(読めない)
 BANDS = ((0, 60), (60, 70), (70, 75), (75, 80), (80, 85), (85, BACK))
 MIN_VISIBLE = 40                                       # L1・L2: 1 つの乱数・条件で、裏向きを除いて最低これだけの枚数
+MIN_GEN, MIN_TIME, REPS = 150, 40, 3                    # 条件・乱数ごとの検出の枚数、種類・乱数ごとの時間の枚数と繰り返し(これより少ないと失敗)
 MIN_LOW = 150                                          # L3: 見込み角 75° 未満の帯の最低枚数(乱数 1 つあたり、全条件の合計)
 L5_MEDIAN, L5_P95 = 16.0, 24.0                         # L5: steep − lens だけの増加(ms。画像ごとに繰り返しの最小値どうしの差)の中央値と 95% 点の上限(種類ごと)
 KINDS = ("edge60", "edge120", "center", "bg")
@@ -291,7 +292,7 @@ def agg(a):
         for s in seeds:
             _need((mname, band, side, s) in cells, f"行がない: {mname} {band} {side} seed {s}")
     for k, j in cells.items():
-        _need(len(j["rows"]) == j["n_asked"] and j["n_asked"] > 0, f"件数が足りない: {k} {len(j['rows'])}/{j['n_asked']}")
+        _need(len(j["rows"]) == j["n_asked"] and j["n_asked"] >= MIN_GEN, f"件数が足りない: {k} {len(j['rows'])}/{j['n_asked']} (最低 {MIN_GEN})")
     # L1・L2: 乱数ごとに +0.04 以上
     for label, side in (("L1", 60), ("L2", 120)):
         ok = True
@@ -340,7 +341,7 @@ def agg(a):
     for f in sorted(d.glob("fp_*.json")):
         j = json.load(open(f))
         _need(j["seed"] in seeds, f"--seeds にない乱数のファイル: {f.name}")
-        _need(j["n"] > 0 and j["n"] >= 0.9 * j["n_asked"], f"fp 件数が足りない: {f.name} {j['n']}/{j['n_asked']}")
+        _need(j["n_asked"] >= MIN_GEN and j["n"] >= 0.9 * j["n_asked"], f"fp 件数が足りない: {f.name} {j['n']}/{j['n_asked']}")
         fpd.setdefault(j["kind"], {})[j["seed"]] = j
     for kind in ("bg", "word3", "word2", "grid"):
         _need(kind in fpd and set(fpd[kind]) == set(seeds), f"fp 行がない: {kind} seeds {sorted(fpd.get(kind, {}))}")
@@ -351,23 +352,25 @@ def agg(a):
                    f"lens+steep {sum(j['steep'] for j in js)} 余分(lens+steep が足した) {e}")
         res["fp_" + kind] = e == 0 if kind in ("bg", "word3", "grid") else True
     # L5: 時間。画像ごとに繰り返しの最小値を取り(ほかの負荷の影響を除く)、種類ごとに、steep − lens だけ の増加(ms)の中央値 <= L5_MEDIAN かつ 95% 点 <= L5_P95
-    inc = {}
+    inc, tseen = {}, []
     for f in a.time:
         _need(os.path.exists(f), f"時間の行がない: {f}")
         j = json.load(open(f))
         _need(j["kind"] in KINDS and j["seed"] in seeds, f"時間の種類か乱数が違う: {f}")
         T = j["T"]
-        _need(all(len(T[m]) == j["n"] * j["reps"] for m in MODES) and j["n"] >= 20, f"時間の件数が足りない: {f}")
+        _need(all(len(T[m]) == j["n"] * j["reps"] for m in MODES) and j["n"] >= MIN_TIME and j["reps"] >= REPS,
+              f"時間の件数が足りない: {f} (最低 {MIN_TIME} 枚 x {REPS} 回)")
         x = {(k, r): v for k, r, v in T["lens"]}
         y = {(k, r): v for k, r, v in T["lens_steep"]}
-        _need(set(x) == set(y) and len(x) > 0, f"時間の組がそろわない: {f}")
+        _need(set(x) == set(y) and len(x) == j["n"] * j["reps"], f"時間の組がそろわない: {f}")
+        tseen.append((j["kind"], j["seed"]))
         lo = {m: {} for m in MODES}
         for m in MODES:
             for k, _, v in T[m]:
                 lo[m][k] = min(v, lo[m].get(k, v))
         inc.setdefault(j["kind"], []).append((np.array([lo["lens_steep"][k] - lo["lens"][k] for k in lo["lens"]]),
                                               [np.median(list(lo[m].values())) for m in MODES]))
-    _need(set(inc) == set(KINDS), f"L5 の種類がそろわない: {sorted(inc)}")
+    _need(sorted(tseen) == sorted((k, s) for k in KINDS for s in seeds), f"L5 の種類と乱数の組がそろわない: {sorted(tseen)}")
     res["L5"] = True
     for kind in KINDS:
         df = np.concatenate([x[0] for x in inc[kind]])
@@ -413,12 +416,12 @@ if __name__ == "__main__":
     g.add_argument("--model", required=True)
     g.add_argument("--band", required=True)
     g.add_argument("--side", type=int, required=True)
-    g.add_argument("--n", type=int, default=100)
+    g.add_argument("--n", type=int, default=MIN_GEN)
     g.add_argument("--out", required=True)
     f = sub.add_parser("fp")
     f.add_argument("--kind", required=True, choices=["bg", "word3", "word2", "grid"])
     f.add_argument("--seed", type=int, required=True)
-    f.add_argument("--n", type=int, default=100)
+    f.add_argument("--n", type=int, default=MIN_GEN)
     f.add_argument("--out", required=True)
     di = sub.add_parser("digest")
     di.add_argument("--seed", type=int, required=True)
@@ -427,8 +430,8 @@ if __name__ == "__main__":
     t = sub.add_parser("time")
     t.add_argument("--kind", required=True, choices=["edge60", "edge120", "center", "bg"])
     t.add_argument("--seed", type=int, required=True)
-    t.add_argument("--n", type=int, default=40)
-    t.add_argument("--reps", type=int, default=2)
+    t.add_argument("--n", type=int, default=MIN_TIME)
+    t.add_argument("--reps", type=int, default=REPS)
     t.add_argument("--out", required=True)
     ag = sub.add_parser("agg")
     ag.add_argument("--dir", required=True)
