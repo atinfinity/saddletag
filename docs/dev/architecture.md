@@ -154,7 +154,7 @@ flowchart TD
 
 - **しきい値や設定を試す**: 上の定数を書き換えて、ベンチマーク（[開発](development.md#ベンチマーク)）で測ります。既定を変えるときは、評価の表と既知の弱点の数値も更新します。
 - **新しいレンズモデル**: `K`、`project(P)`、`unproject(uv)`、`undistort(uv)` を持つクラスを `lens.py` に足し、`lens.check` の `isinstance` に加えます（`check` は `Brown` と `Fisheye` 以外を `TypeError` で拒みます）。`relook` は `project` と `unproject` だけを使います。
-- **検出の新しい経路**（新しい候補の作り方、新しい読み方）: `detect` のループの中に入れるのが基本です。候補を `H` と `(id, k)` まで持ってくれば、`_refine` と `MIN_SCORE` の検査はそのまま使えます。`occluded` や `_blurdec` のように、既定の結果を変えない形（引数で有効にする、または既定の経路で捨てていた候補だけを拾う）にすると比べやすくなります。
+- **検出の新しい経路**（新しい候補の作り方、新しい読み方）: `detect` のループの中に入れるのが基本です。候補を `H` と `(id, k)` まで持ってくれば、`_refine` と `MIN_SCORE` の検査はそのまま使えます。`occluded` や `_blurdec` のように、読めたフレームの結果を変えない形（引数で有効にする、または何も見つからなかったフレームだけ、既定の経路で捨てていた候補を拾う）にすると比べやすくなります。何も見つからなかったフレームの自動の見直しは、並べる順（`detect` の最後）と、タグなしのフレームの費用を決めてから入れます。
 - **切り出しで読み直す処理**: `_second_pass`、`lens.relook`、`Tracker._roi` と同じく、切り出しで `detect` を呼び、座標を元へ戻します。最後に `_dedupe` を通します。
 - **辞書の変更**: `build_dictionary` の引数（`min_dist`、`seed`）を変えると ID と模様がすべて変わり、印刷済みのタグが読めなくなります。`_LUT_*`、`_ALLROT`、`_SADDLES`、`_ROTS` は import 時に `CODES` から作ります。
 - **ベンチマークの新しい条件**: 合成画像は `saddletag.render`（平面）、`benchmarks/synth_distort.py`（レンズ歪み）、`benchmarks/synth_shake.py`（PSF）で作ります。結果の JSON には `benchmarks/env_info.py` の `env` を入れます。

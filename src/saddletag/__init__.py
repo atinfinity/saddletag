@@ -983,9 +983,11 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     and after the look through `lens` (what it reads is then looked at through `lens` too). As with
     `tilted`, nothing is automatic with tilted=True or False, with small_tags="off" or refine=False, nor in nested
     calls. A tag in a backlit frame is not looked for this way.
-    Every detection of None is also a detection of True (same ID, same corners). The corners of a tag rebuilt from three
-    sides are less exact than the others. True: the same look in every frame (about +1.9 ms per frame; 720p: 4.3 ms with or
-    without a tag, vs 2.4 / 2.3 ms without it). False: never; the results are those before #215.
+    What None finds, True finds too (same ID, same corners; checked on synthetic images, fakes and photos). The corners of
+    a tag rebuilt from three sides are less exact than the others. A frame in which nothing is found takes about 1 ms longer
+    with None (720p: 4.4 to 5.4-5.7 ms); a frame with a tag read is not slower. True: the same look in every frame, for
+    every outline (about +1.9 ms per frame; 720p: 4.3 ms with or without a tag, vs 2.4 ms with a tag and 2.3 ms without
+    one at False). False: never; the results and the speed are those before #215.
 
     With refine=True, a candidate that fails the frame check and has no exact dictionary word is also
     tried against templates of the 128 words under straight blur (strong motion blur, about 2 modules
