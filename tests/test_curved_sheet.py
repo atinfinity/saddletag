@@ -579,3 +579,33 @@ def test_tracker_crop_takes_a_second_reading_only_when_no_plane_reading_exists(m
     assert d.score == (0.11 if plane_from is None else 0.22)
     assert seen == [(None, True), (True, False)]      # the second crop detection makes no second reading of its own
     assert d._plane is not None                        # looked at once for its corners
+
+
+def test_early_rejects_are_lower_bounds_of_the_fit():
+    """#224: `read_sheet` and `corners` give up on a residual that no displacement can remove; the fits must never get
+    below it, or a tag that used to be read would be dropped."""
+    rng = np.random.default_rng(4)
+    for i in range(60):
+        s = 10 ** rng.uniform(-3, 0)
+        eo = cu._NE[3] @ rng.normal(0, .02, 20) + rng.normal(0, s, len(cu._NE[3]))
+        low = np.sqrt(np.mean((eo - cu._NQ @ (cu._NQ.T @ eo)) ** 2))
+        assert cu._fit(3, eo, np.ones(len(eo), bool))[1] >= low * (1 - 1e-9)
+        pts = rng.uniform(.5, 9.5, (int(rng.integers(12, 37)), 2))
+        su = cu._mono(pts, 3) @ rng.normal(0, .02, (10, 2)) + rng.normal(0, s, pts.shape)
+        Q = np.linalg.qr(cu._mono(pts, 4))[0]
+        low = np.sqrt(((su - Q @ (Q.T @ su)) ** 2).sum(1).mean())
+        for deg in (3, 4):
+            eo = cu._NE[deg] @ rng.normal(0, .02, cu._NE[deg].shape[1])
+            assert cu._fit(deg, eo, np.ones(len(eo), bool), cu._saddle_terms(deg, pts, su))[2] >= low * (1 - 1e-9)
+
+
+def test_vertex_index_is_the_first_nearest_contour_point():
+    """The outline of a one-pixel spur passes the same points twice: the first pass counts, as a nearest-point search
+    would give."""
+    im = np.zeros((80, 90), np.uint8)
+    cv2.fillPoly(im, [np.array([[12, 10], [70, 18], [62, 66], [15, 60]], np.int32)], 255)
+    im[40, 60:88] = 255
+    cnt = cv2.findContours(im, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0][0][:, 0]
+    assert len(np.unique(cnt, axis=0)) < len(cnt)
+    for ap in (cnt[::7], cv2.approxPolyDP(cnt[:, None], 3, True)[:, 0]):
+        assert st._vertex_index(cnt, ap) == [int(np.abs(cnt - v).sum(1).argmin()) for v in ap]

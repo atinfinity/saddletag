@@ -145,6 +145,9 @@ def _nrows(A):
 
 
 _NE = {d: _nrows(_ME[d]) for d in (3, 4)}
+_NQ = np.linalg.svd(_NE[3], full_matrices=False)
+_NQ = _NQ[0][:, _NQ[1] > 1e-9 * _NQ[1][0]]       # orthonormal basis of the edge offsets that a cubic displacement can give
+_NN = {d: (_NE[d].T * np.ones(4 * _nt)) @ _NE[d] for d in (3, 4)}        # the first pass of `_fit` when every place was seen
 
 
 def _saddle_terms(deg, sp, su, ws=2.):
@@ -168,11 +171,13 @@ def _fit(deg, eo, eok, sad=None):
         G, g = np.diag(np.tile(_LAM[deg], 2)), np.zeros(2 * k)
     else:
         G, g, A, su = sad
-    N = _NE[deg][eok]
-    e = eo[eok]
-    w = np.ones(len(e))
+    every = eok.all()
+    N = _NE[deg] if every else _NE[deg][eok]
+    e = np.ascontiguousarray(eo) if every else eo[eok]
+    w = None
     for _ in range(3):
-        x = np.linalg.solve(G + (N.T * w) @ N, g + (N.T * w) @ e)
+        Nw = N.T if w is None else N.T * w
+        x = np.linalg.solve(G + (_NN[deg] if every and w is None else Nw @ N), g + Nw @ e)
         r = np.abs(e - N @ x)
         w = 1 / (1 + (r / max(.02, 2 * np.median(r))) ** 2)
     X = np.c_[x[:k], x[k:]]
@@ -182,13 +187,15 @@ def _fit(deg, eo, eok, sad=None):
 
 def _from_contour(cnt, idx, Hi):
     """outward offsets at _EDGE from the outline (full-resolution px) between corner indices"""
+    n = len(cnt)
+    lns = [(idx[(s + 1) % 4] - idx[s]) % n for s in range(4)]
+    if min(lns) < 8:
+        return None
     eo = np.zeros(4 * _nt)
+    qa = _hom(Hi, cnt)
+    qa = np.concatenate([qa, qa])           # a side that runs over the end of the contour is one slice
     for s in range(4):
-        i0, i1 = idx[s], idx[(s + 1) % 4]
-        ln = (i1 - i0) % len(cnt)
-        if ln < 8:
-            return None
-        q = _hom(Hi, cnt[(i0 + np.arange(ln + 1)) % len(cnt)].astype(float))
+        q = qa[idx[s]:idx[s] + lns[s] + 1]
         t, o = (q[:, 0], -q[:, 1]) if s == 0 else (q[:, 1], q[:, 0] - M) if s == 1 else (q[:, 0], q[:, 1] - M) if s == 2 else (q[:, 1], -q[:, 0])
         if s > 1:
             t, o = t[::-1], o[::-1]
@@ -257,6 +264,9 @@ def read_sheet(gray, outline, idx, H, budget=None):
     eo = _from_contour(outline, idx, np.linalg.inv(H))
     if eo is None or np.abs(eo).max() > 2.5 or np.sqrt((eo ** 2).mean()) < .06:
         return None
+    # what no cubic displacement can explain of the outline is a lower bound of the rms of the fit below
+    if np.mean((eo - _NQ @ (_NQ.T @ eo)) ** 2) > (1.001 * .12) ** 2:
+        return None
     if not _frame_ok(gray, H, eo):
         return None
     X, er, _ = _fit(3, eo, np.ones(len(eo), bool))
@@ -305,6 +315,11 @@ def corners(gray, H, mod, pts):
         return None
     su = _hom(np.linalg.inv(H), pts) - mod
     if (su ** 2).sum(1).mean() < MIN_BEND ** 2:      # the measured saddles already lie on a plane
+        return None
+    # What no quartic (nor cubic) displacement can explain of the saddles is a lower bound of the saddle rms of the fits
+    # below: a blurred tag, whose saddles scatter, is given up here, with the result that the whole measurement would give
+    Q = np.linalg.qr(_mono(mod, 4))[0]
+    if ((su - Q @ (Q.T @ su)) ** 2).sum(1).mean() > (1.001 * SADDLE_RMS) ** 2:
         return None
     o, ok = _strip_offsets(gray, H, None, 3)
     if ok.sum() < 76:
