@@ -176,7 +176,7 @@ class Layout:
         near-mirror solutions of a small tag is not resolved). With two or more tags the saddle points of all of them are
         fitted at once together with one common scale of the tag sizes (so a wrong `size` of the whole layout does not
         tilt the board; a wrong spacing still moves the position), and a tag that does not fit is left out of the
-        fit and listed in `rejected`. If only one tag is left, the one with the larger modules is returned as for a
+        fit and listed in `rejected`. If no two tags agree, the one with the largest modules is returned as for a
         single tag. `dets` and the detections are not changed.
 
         Raises:
@@ -261,7 +261,11 @@ class Layout:
             r = np.sqrt(np.add.reduceat(tag_ss(R, t, s)[0], start, axis=1) / ns)
             return np.where(np.isfinite(r), r, np.inf)
 
-        keep = tag_rms(R, t, s) < tau
+        # start from the tags that already agree; the loose limit is only for a candidate with no second one, because it
+        # is wide enough to let a big wrong tag in, which pulls a right candidate away
+        rms = tag_rms(R, t, s)
+        keep = rms < tau2
+        keep = np.where((keep.sum(1) >= 2)[:, None], keep, rms < tau)
         keep[~keep.any(1)] = True
         for rd in range(ROUNDS + 1):
             w = keep[:, ti].astype(np.float64)
@@ -311,7 +315,8 @@ class Layout:
             if (k2 == keep).all() or rd == ROUNDS:
                 break
             keep = k2
-        cost = (ns * np.minimum(rms, tau2) ** 2).sum(1)
+        # in units of the tag's own limit: one big wrong tag must not outweigh several small right ones
+        cost = (ns * np.minimum(rms / tau2, 1.0) ** 2).sum(1)
         cost = np.where(np.isfinite(cost) & np.isfinite(s) & (s > 0) & ~(keep & ~np.isfinite(rms)).any(1), cost, np.inf)
         b = int(np.argmin(cost))
         order = np.argsort(-mpx)

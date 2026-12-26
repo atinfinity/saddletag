@@ -292,3 +292,20 @@ def test_bool_is_not_a_number_in_grid():
                 dict(ids=[[1]], size=True, gap=0.01)):
         with pytest.raises(ValueError):
             st.Layout.grid(**bad)
+
+
+def test_one_big_wrong_tag_does_not_outweigh_three_small_right_ones():
+    # tag 9 is seen much closer (bigger) than the other three, and its given place is wrong
+    t0 = np.array([0.0, 0.0, 1.1])
+    seen = {1: (None, (-0.05, 0.0, 0.0), SIZE), 2: (None, (0.0, 0.05, 0.0), SIZE), 3: (None, (0.05, 0.0, 0.0), SIZE),
+            9: (None, (0.0, -0.03, -0.75), SIZE)}
+    for k in range(20):
+        rng = np.random.default_rng(k)
+        R = rodr([0.35, -0.25, 0.2 * k])
+        dets = board_scene(st.Layout(seen), [1, 2, 3], R, t0, seed=k)
+        dets.append(fake(9, rodr([0.2, 0.1, 0.0]), np.array([0.03, -0.02, 0.33]), rng=rng))
+        wrong = dict(seen)
+        wrong[9] = (rng.normal(0, 1.0, 3), rng.uniform(-0.2, 0.2, 3), SIZE)
+        p = st.Layout(wrong).pose(dets, K)
+        assert p.ids == (1, 2, 3) and p.rejected == (9,), (k, p.ids, p.rejected)
+        assert err(p, R, t0)[0] < 5.0

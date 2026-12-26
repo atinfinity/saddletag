@@ -25,14 +25,18 @@ M11（時間）は speed で測る（この Mac、1 スレッド）。
 """
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
 
-import cv2
-import numpy as np
+for _v in ("VECLIB_MAXIMUM_THREADS", "OPENBLAS_NUM_THREADS"):    # numpy を読む前に 1 スレッドにする
+    os.environ.setdefault(_v, "1")
 
-import saddletag as st
+import cv2  # noqa: E402
+import numpy as np  # noqa: E402
+
+import saddletag as st  # noqa: E402
 
 cv2.setNumThreads(1)
 RESULTS = Path(__file__).resolve().parent / "results"
@@ -61,6 +65,7 @@ CRIT = {
     "M9": dict(bad=0.020, rel=0.4, med_rel=1.3),        # 中心の間隔 1.02 倍
 }
 M11_MS = 2.0
+SCENES = 3000          # 乱数ごとの場面の数
 NAMES = {"M9": "（中心の間隔 1.02 倍）"}
 
 
@@ -357,7 +362,11 @@ def cmd_table(a):
         allpass &= ok
         cells = [f"median_ms={speed['median_ms']:.3g} p95_ms={speed['p95_ms']:.3g}"] + [""] * (len(seeds) - 1)
         print("| M11 | " + " | ".join(cells) + f" | {'合格' if ok else '不合格'} |")
-    print("全部の基準:", "合格" if allpass else "不合格")
+    else:
+        print("| M11 | 未測定（--speed がない） |" + " |" * len(seeds))
+    full = speed is not None and all(res[sd]["scenes"] == SCENES for sd in seeds)
+    allpass &= full
+    print("全部の基準:", "合格" if allpass else "不合格" if full else f"判定できない（M11 と、乱数ごとに {SCENES} 場面が要る）")
     print("報告だけの数字:")
     for sd in seeds:
         print(f"-- seed {sd}")
@@ -372,7 +381,7 @@ def cmd_table(a):
 
 # ------------------------------------------------------------------ 時間 (M11)
 def cmd_speed(a):
-    """6 枚が見える 2x3 の場面（傾きは乱数）での Layout.pose の時間。各場面を 7 回呼び、全部の呼び出しの中央値（VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 を付けて回す）。"""
+    """6 枚が見える 2x3 の場面（傾きは乱数）での Layout.pose の時間。各場面を 7 回呼び、全部の呼び出しの中央値。"""
     lay = st.Layout.grid([[0, 1, 2], [3, 4, 5]], SIZE, GAP)
     rng = np.random.default_rng(a.seed)
     ts = []                                               # 全部の呼び出しの時間（場面ごとの最小は取らない）
