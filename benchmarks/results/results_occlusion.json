@@ -8,7 +8,7 @@
   "opencv": "5.1.0",
   "opencv_dist": "5.1.0.95",
   "pupil_apriltags": "1.0.4.post11",
-  "saddletag": "0.3.0"
+  "saddletag": "0.6.0"
  },
  "interior": [
   {

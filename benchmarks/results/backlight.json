@@ -8,7 +8,7 @@
   "opencv": "5.1.0",
   "opencv_dist": "5.1.0.95",
   "pupil_apriltags": "1.0.4.post11",
-  "saddletag": "0.3.0"
+  "saddletag": "0.6.0"
  },
  "model": {
   "paper_white": 0.8,
@@ -157,7 +157,7 @@
     "wrong": 0,
     "far": 0,
     "loose": 0,
-    "corner_px_med": 0.1025,
+    "corner_px_med": 0.136,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
@@ -169,7 +169,7 @@
     "wrong": 0,
     "far": 0,
     "loose": 0,
-    "corner_px_med": 0.1005,
+    "corner_px_med": 0.1355,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
@@ -181,7 +181,7 @@
     "wrong": 0,
     "far": 0,
     "loose": 0,
-    "corner_px_med": 0.1025,
+    "corner_px_med": 0.136,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
@@ -219,7 +219,7 @@
     "wrong": 0,
     "far": 0,
     "loose": 0,
-    "corner_px_med": 0.1085,
+    "corner_px_med": 0.109,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
@@ -231,7 +231,7 @@
     "wrong": 0,
     "far": 0,
     "loose": 0,
-    "corner_px_med": 0.116,
+    "corner_px_med": 0.126,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
@@ -243,7 +243,7 @@
     "wrong": 0,
     "far": 0,
     "loose": 0,
-    "corner_px_med": 0.116,
+    "corner_px_med": 0.126,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
@@ -293,7 +293,7 @@
     "wrong": 0,
     "far": 0,
     "loose": 0,
-    "corner_px_med": 0.116,
+    "corner_px_med": 0.1165,
     "free_n": 50,
     "free_images": 0,
     "free_dets": 0
@@ -1000,6 +1000,57 @@
    "level": "control",
    "layout": "none",
    "size": 48,
+   "tilt": 60,
+   "n": 60,
+   "r": {
+    "SaddleTag": {
+     "ok": 51,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.064
+    },
+    "SaddleTag default": {
+     "ok": 54,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.063
+    },
+    "SaddleTag backlight=True": {
+     "ok": 51,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.064
+    },
+    "ArUco": {
+     "ok": 52,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.7565
+    },
+    "AprilTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.466
+    }
+   },
+   "hits": {
+    "SaddleTag": "111111111111011111111111101110111111101011001111111100111111",
+    "SaddleTag default": "111111111111011111111111111110111111101011101111111110111111",
+    "SaddleTag backlight=True": "111111111111011111111111101110111111101011001111111100111111",
+    "ArUco": "110111111111011111111111101110110111111011101111111110111111",
+    "AprilTag": "110011000001011110111100100110110101100010001000101100101110"
+   }
+  },
+  {
+   "level": "control",
+   "layout": "none",
+   "size": 48,
    "tilt": 45,
    "n": 60,
    "r": {
@@ -1059,21 +1110,21 @@
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.0905
+     "corner_px_med": 0.099
     },
     "SaddleTag default": {
      "ok": 60,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.0905
+     "corner_px_med": 0.099
     },
     "SaddleTag backlight=True": {
      "ok": 60,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.0905
+     "corner_px_med": 0.099
     },
     "ArUco": {
      "ok": 60,
@@ -1101,108 +1152,6 @@
   {
    "level": "control",
    "layout": "none",
-   "size": 48,
-   "tilt": 60,
-   "n": 60,
-   "r": {
-    "SaddleTag": {
-     "ok": 51,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.064
-    },
-    "SaddleTag default": {
-     "ok": 54,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.063
-    },
-    "SaddleTag backlight=True": {
-     "ok": 51,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.064
-    },
-    "ArUco": {
-     "ok": 52,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.7565
-    },
-    "AprilTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.466
-    }
-   },
-   "hits": {
-    "SaddleTag": "111111111111011111111111101110111111101011001111111100111111",
-    "SaddleTag default": "111111111111011111111111111110111111101011101111111110111111",
-    "SaddleTag backlight=True": "111111111111011111111111101110111111101011001111111100111111",
-    "ArUco": "110111111111011111111111101110110111111011101111111110111111",
-    "AprilTag": "110011000001011110111100100110110101100010001000101100101110"
-   }
-  },
-  {
-   "level": "control",
-   "layout": "none",
-   "size": 96,
-   "tilt": 0,
-   "n": 60,
-   "r": {
-    "SaddleTag": {
-     "ok": 60,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.138
-    },
-    "SaddleTag default": {
-     "ok": 60,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.138
-    },
-    "SaddleTag backlight=True": {
-     "ok": 60,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.138
-    },
-    "ArUco": {
-     "ok": 60,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.6154999999999999
-    },
-    "AprilTag": {
-     "ok": 60,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.49
-    }
-   },
-   "hits": {
-    "SaddleTag": "111111111111111111111111111111111111111111111111111111111111",
-    "SaddleTag default": "111111111111111111111111111111111111111111111111111111111111",
-    "SaddleTag backlight=True": "111111111111111111111111111111111111111111111111111111111111",
-    "ArUco": "111111111111111111111111111111111111111111111111111111111111",
-    "AprilTag": "111111111111111111111111111111111111111111111111111111111111"
-   }
-  },
-  {
-   "level": "control",
-   "layout": "none",
    "size": 96,
    "tilt": 45,
    "n": 60,
@@ -1212,21 +1161,21 @@
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.136
+     "corner_px_med": 0.493
     },
     "SaddleTag default": {
      "ok": 59,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.136
+     "corner_px_med": 0.493
     },
     "SaddleTag backlight=True": {
      "ok": 59,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.136
+     "corner_px_med": 0.493
     },
     "ArUco": {
      "ok": 60,
@@ -1255,6 +1204,57 @@
    "level": "control",
    "layout": "none",
    "size": 96,
+   "tilt": 0,
+   "n": 60,
+   "r": {
+    "SaddleTag": {
+     "ok": 60,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1395
+    },
+    "SaddleTag default": {
+     "ok": 60,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1395
+    },
+    "SaddleTag backlight=True": {
+     "ok": 60,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1395
+    },
+    "ArUco": {
+     "ok": 60,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.6154999999999999
+    },
+    "AprilTag": {
+     "ok": 60,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.49
+    }
+   },
+   "hits": {
+    "SaddleTag": "111111111111111111111111111111111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111111111111111111111111111111111",
+    "ArUco": "111111111111111111111111111111111111111111111111111111111111",
+    "AprilTag": "111111111111111111111111111111111111111111111111111111111111"
+   }
+  },
+  {
+   "level": "control",
+   "layout": "none",
+   "size": 96,
    "tilt": 60,
    "n": 60,
    "r": {
@@ -1263,21 +1263,21 @@
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.126
+     "corner_px_med": 0.479
     },
     "SaddleTag default": {
      "ok": 55,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.126
+     "corner_px_med": 0.479
     },
     "SaddleTag backlight=True": {
      "ok": 55,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.126
+     "corner_px_med": 0.479
     },
     "ArUco": {
      "ok": 57,
@@ -1459,57 +1459,6 @@
    "level": "EV-2",
    "layout": "behind",
    "size": 96,
-   "tilt": 0,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 21,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.158
-    },
-    "SaddleTag default": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.1605
-    },
-    "SaddleTag backlight=True": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.1605
-    },
-    "ArUco": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.4525
-    },
-    "AprilTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.2695
-    }
-   },
-   "hits": {
-    "SaddleTag": "110011011111100011100111101111",
-    "SaddleTag default": "111111111111111111111111111111",
-    "SaddleTag backlight=True": "111111111111111111111111111111",
-    "ArUco": "111111111111111111111111111111",
-    "AprilTag": "111111111111111111111111111111"
-   }
-  },
-  {
-   "level": "EV-2",
-   "layout": "behind",
-   "size": 96,
    "tilt": 45,
    "n": 30,
    "r": {
@@ -1555,6 +1504,57 @@
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "101111111111111111111011111111",
     "AprilTag": "000000100000000001001001000000"
+   }
+  },
+  {
+   "level": "EV-2",
+   "layout": "behind",
+   "size": 96,
+   "tilt": 0,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 21,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.158
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1605
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1605
+    },
+    "ArUco": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.4525
+    },
+    "AprilTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.2695
+    }
+   },
+   "hits": {
+    "SaddleTag": "110011011111100011100111101111",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
+    "ArUco": "111111111111111111111111111111",
+    "AprilTag": "111111111111111111111111111111"
    }
   },
   {
@@ -1612,57 +1612,6 @@
    "level": "EV-2",
    "layout": "side",
    "size": 48,
-   "tilt": 0,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.08549999999999999
-    },
-    "SaddleTag default": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.08549999999999999
-    },
-    "SaddleTag backlight=True": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.08549999999999999
-    },
-    "ArUco": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.591
-    },
-    "AprilTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.359
-    }
-   },
-   "hits": {
-    "SaddleTag": "111111111111111111111111111111",
-    "SaddleTag default": "111111111111111111111111111111",
-    "SaddleTag backlight=True": "111111111111111111111111111111",
-    "ArUco": "111111111111111111111111111111",
-    "AprilTag": "111111111111111111111111111111"
-   }
-  },
-  {
-   "level": "EV-2",
-   "layout": "side",
-   "size": 48,
    "tilt": 45,
    "n": 30,
    "r": {
@@ -1708,6 +1657,57 @@
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111101111111111111111111111111",
     "AprilTag": "110101111001111111111111111111"
+   }
+  },
+  {
+   "level": "EV-2",
+   "layout": "side",
+   "size": 48,
+   "tilt": 0,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.08549999999999999
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.08549999999999999
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.08549999999999999
+    },
+    "ArUco": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.591
+    },
+    "AprilTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.359
+    }
+   },
+   "hits": {
+    "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
+    "ArUco": "111111111111111111111111111111",
+    "AprilTag": "111111111111111111111111111111"
    }
   },
   {
@@ -1765,57 +1765,6 @@
    "level": "EV-2",
    "layout": "side",
    "size": 96,
-   "tilt": 0,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.118
-    },
-    "SaddleTag default": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.118
-    },
-    "SaddleTag backlight=True": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.118
-    },
-    "ArUco": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.5355000000000001
-    },
-    "AprilTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.403
-    }
-   },
-   "hits": {
-    "SaddleTag": "111111111111111111111111111111",
-    "SaddleTag default": "111111111111111111111111111111",
-    "SaddleTag backlight=True": "111111111111111111111111111111",
-    "ArUco": "111111111111111111111111111111",
-    "AprilTag": "111111111111111111111111111111"
-   }
-  },
-  {
-   "level": "EV-2",
-   "layout": "side",
-   "size": 96,
    "tilt": 45,
    "n": 30,
    "r": {
@@ -1824,21 +1773,21 @@
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.118
+     "corner_px_med": 0.4005
     },
     "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.118
+     "corner_px_med": 0.4005
     },
     "SaddleTag backlight=True": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.118
+     "corner_px_med": 0.4005
     },
     "ArUco": {
      "ok": 30,
@@ -1853,6 +1802,57 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.441
+    }
+   },
+   "hits": {
+    "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
+    "ArUco": "111111111111111111111111111111",
+    "AprilTag": "111111111111111111111111111111"
+   }
+  },
+  {
+   "level": "EV-2",
+   "layout": "side",
+   "size": 96,
+   "tilt": 0,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.3905
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.3905
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.3905
+    },
+    "ArUco": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.5355000000000001
+    },
+    "AprilTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.403
     }
    },
    "hits": {
@@ -1918,57 +1918,6 @@
    "level": "EV-3",
    "layout": "behind",
    "size": 48,
-   "tilt": 45,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 10,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.111
-    },
-    "SaddleTag default": {
-     "ok": 26,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.1485
-    },
-    "SaddleTag backlight=True": {
-     "ok": 26,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.1485
-    },
-    "ArUco": {
-     "ok": 12,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.551
-    },
-    "AprilTag": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    }
-   },
-   "hits": {
-    "SaddleTag": "100010010001000011100000010101",
-    "SaddleTag default": "100111111111011111111011111111",
-    "SaddleTag backlight=True": "100111111111011111111011111111",
-    "ArUco": "100010011001001011110000010001",
-    "AprilTag": "000000000000000000000000000000"
-   }
-  },
-  {
-   "level": "EV-3",
-   "layout": "behind",
-   "size": 48,
    "tilt": 0,
    "n": 30,
    "r": {
@@ -2013,6 +1962,57 @@
     "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "111111111111111111111111111111",
+    "AprilTag": "000000000000000000000000000000"
+   }
+  },
+  {
+   "level": "EV-3",
+   "layout": "behind",
+   "size": 48,
+   "tilt": 45,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 10,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.111
+    },
+    "SaddleTag default": {
+     "ok": 26,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1485
+    },
+    "SaddleTag backlight=True": {
+     "ok": 26,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1485
+    },
+    "ArUco": {
+     "ok": 12,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.551
+    },
+    "AprilTag": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    }
+   },
+   "hits": {
+    "SaddleTag": "100010010001000011100000010101",
+    "SaddleTag default": "100111111111011111111011111111",
+    "SaddleTag backlight=True": "100111111111011111111011111111",
+    "ArUco": "100010011001001011110000010001",
     "AprilTag": "000000000000000000000000000000"
    }
   },
@@ -2385,21 +2385,21 @@
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.1195
+     "corner_px_med": 0.12
     },
     "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.1195
+     "corner_px_med": 0.12
     },
     "SaddleTag backlight=True": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.1195
+     "corner_px_med": 0.12
     },
     "ArUco": {
      "ok": 30,
@@ -2683,57 +2683,6 @@
    "level": "EV-4",
    "layout": "behind",
    "size": 96,
-   "tilt": 0,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 1,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.15
-    },
-    "SaddleTag default": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.16
-    },
-    "SaddleTag backlight=True": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.16
-    },
-    "ArUco": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.5055000000000001
-    },
-    "AprilTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.308
-    }
-   },
-   "hits": {
-    "SaddleTag": "000000000001000000000000000000",
-    "SaddleTag default": "111111111111111111111111111111",
-    "SaddleTag backlight=True": "111111111111111111111111111111",
-    "ArUco": "111111111111111111111111111111",
-    "AprilTag": "111111111111111111111111111111"
-   }
-  },
-  {
-   "level": "EV-4",
-   "layout": "behind",
-   "size": 96,
    "tilt": 45,
    "n": 30,
    "r": {
@@ -2779,6 +2728,57 @@
     "SaddleTag backlight=True": "111111111111111111111011111111",
     "ArUco": "111111111011111111111011111111",
     "AprilTag": "000000100000000001001001000000"
+   }
+  },
+  {
+   "level": "EV-4",
+   "layout": "behind",
+   "size": 96,
+   "tilt": 0,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 1,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.15
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.16
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.16
+    },
+    "ArUco": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.5055000000000001
+    },
+    "AprilTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.308
+    }
+   },
+   "hits": {
+    "SaddleTag": "000000000001000000000000000000",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
+    "ArUco": "111111111111111111111111111111",
+    "AprilTag": "111111111111111111111111111111"
    }
   },
   {
@@ -2989,57 +2989,6 @@
    "level": "EV-4",
    "layout": "side",
    "size": 96,
-   "tilt": 0,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.121
-    },
-    "SaddleTag default": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.121
-    },
-    "SaddleTag backlight=True": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.121
-    },
-    "ArUco": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.5585
-    },
-    "AprilTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.444
-    }
-   },
-   "hits": {
-    "SaddleTag": "111111111111111111111111111111",
-    "SaddleTag default": "111111111111111111111111111111",
-    "SaddleTag backlight=True": "111111111111111111111111111111",
-    "ArUco": "111111111111111111111111111111",
-    "AprilTag": "111111111111111111111111111111"
-   }
-  },
-  {
-   "level": "EV-4",
-   "layout": "side",
-   "size": 96,
    "tilt": 45,
    "n": 30,
    "r": {
@@ -3077,6 +3026,57 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.479
+    }
+   },
+   "hits": {
+    "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
+    "ArUco": "111111111111111111111111111111",
+    "AprilTag": "111111111111111111111111111111"
+   }
+  },
+  {
+   "level": "EV-4",
+   "layout": "side",
+   "size": 96,
+   "tilt": 0,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.121
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.121
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.121
+    },
+    "ArUco": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.5585
+    },
+    "AprilTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.444
     }
    },
    "hits": {
@@ -3142,57 +3142,6 @@
    "level": "EV-5",
    "layout": "behind",
    "size": 48,
-   "tilt": 45,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    },
-    "SaddleTag default": {
-     "ok": 24,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.1395
-    },
-    "SaddleTag backlight=True": {
-     "ok": 24,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.1395
-    },
-    "ArUco": {
-     "ok": 6,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.9645
-    },
-    "AprilTag": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    }
-   },
-   "hits": {
-    "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag default": "100111111101011111111011011111",
-    "SaddleTag backlight=True": "100111111101011111111011011111",
-    "ArUco": "100000001001001010000001000000",
-    "AprilTag": "000000000000000000000000000000"
-   }
-  },
-  {
-   "level": "EV-5",
-   "layout": "behind",
-   "size": 48,
    "tilt": 0,
    "n": 30,
    "r": {
@@ -3237,6 +3186,57 @@
     "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "000100000000000000010000000001",
+    "AprilTag": "000000000000000000000000000000"
+   }
+  },
+  {
+   "level": "EV-5",
+   "layout": "behind",
+   "size": 48,
+   "tilt": 45,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
+    "SaddleTag default": {
+     "ok": 24,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1395
+    },
+    "SaddleTag backlight=True": {
+     "ok": 24,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1395
+    },
+    "ArUco": {
+     "ok": 6,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.9645
+    },
+    "AprilTag": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    }
+   },
+   "hits": {
+    "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "100111111101011111111011011111",
+    "SaddleTag backlight=True": "100111111101011111111011011111",
+    "ArUco": "100000001001001010000001000000",
     "AprilTag": "000000000000000000000000000000"
    }
   },
@@ -3295,57 +3295,6 @@
    "level": "EV-5",
    "layout": "behind",
    "size": 96,
-   "tilt": 0,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    },
-    "SaddleTag default": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.161
-    },
-    "SaddleTag backlight=True": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.161
-    },
-    "ArUco": {
-     "ok": 24,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.5865
-    },
-    "AprilTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.354
-    }
-   },
-   "hits": {
-    "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag default": "111111111111111111111111111111",
-    "SaddleTag backlight=True": "111111111111111111111111111111",
-    "ArUco": "111111111111101111001101111100",
-    "AprilTag": "111111111111111111111111111111"
-   }
-  },
-  {
-   "level": "EV-5",
-   "layout": "behind",
-   "size": 96,
    "tilt": 45,
    "n": 30,
    "r": {
@@ -3391,6 +3340,57 @@
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "011111111011011000101011101001",
     "AprilTag": "000000100000000001001001000000"
+   }
+  },
+  {
+   "level": "EV-5",
+   "layout": "behind",
+   "size": 96,
+   "tilt": 0,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.161
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.161
+    },
+    "ArUco": {
+     "ok": 24,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.5865
+    },
+    "AprilTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.354
+    }
+   },
+   "hits": {
+    "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
+    "ArUco": "111111111111101111001101111100",
+    "AprilTag": "111111111111111111111111111111"
    }
   },
   {
@@ -3448,57 +3448,6 @@
    "level": "EV-5",
    "layout": "side",
    "size": 48,
-   "tilt": 0,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 28,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.0905
-    },
-    "SaddleTag default": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.092
-    },
-    "SaddleTag backlight=True": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.092
-    },
-    "ArUco": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.7075
-    },
-    "AprilTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.423
-    }
-   },
-   "hits": {
-    "SaddleTag": "111111111110111111101111111111",
-    "SaddleTag default": "111111111111111111111111111111",
-    "SaddleTag backlight=True": "111111111111111111111111111111",
-    "ArUco": "111111111111111111111111111111",
-    "AprilTag": "111111111111111111111111111111"
-   }
-  },
-  {
-   "level": "EV-5",
-   "layout": "side",
-   "size": 48,
    "tilt": 45,
    "n": 30,
    "r": {
@@ -3544,6 +3493,57 @@
     "SaddleTag backlight=True": "111101111101111111111111111111",
     "ArUco": "111111111101111111111111111111",
     "AprilTag": "110101011100101111111111011111"
+   }
+  },
+  {
+   "level": "EV-5",
+   "layout": "side",
+   "size": 48,
+   "tilt": 0,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 28,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.0905
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.092
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.092
+    },
+    "ArUco": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.7075
+    },
+    "AprilTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.423
+    }
+   },
+   "hits": {
+    "SaddleTag": "111111111110111111101111111111",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
+    "ArUco": "111111111111111111111111111111",
+    "AprilTag": "111111111111111111111111111111"
    }
   },
   {
@@ -3601,57 +3601,6 @@
    "level": "EV-5",
    "layout": "side",
    "size": 96,
-   "tilt": 0,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.1115
-    },
-    "SaddleTag default": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.1115
-    },
-    "SaddleTag backlight=True": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.1115
-    },
-    "ArUco": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.618
-    },
-    "AprilTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.433
-    }
-   },
-   "hits": {
-    "SaddleTag": "111111111111111111111111111111",
-    "SaddleTag default": "111111111111111111111111111111",
-    "SaddleTag backlight=True": "111111111111111111111111111111",
-    "ArUco": "111111111111111111111111111111",
-    "AprilTag": "111111111111111111111111111111"
-   }
-  },
-  {
-   "level": "EV-5",
-   "layout": "side",
-   "size": 96,
    "tilt": 45,
    "n": 30,
    "r": {
@@ -3689,6 +3638,57 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.486
+    }
+   },
+   "hits": {
+    "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
+    "ArUco": "111111111111111111111111111111",
+    "AprilTag": "111111111111111111111111111111"
+   }
+  },
+  {
+   "level": "EV-5",
+   "layout": "side",
+   "size": 96,
+   "tilt": 0,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1115
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1115
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.1115
+    },
+    "ArUco": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.618
+    },
+    "AprilTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.433
     }
    },
    "hits": {
@@ -3754,57 +3754,6 @@
    "level": "EV-6",
    "layout": "behind",
    "size": 48,
-   "tilt": 45,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    },
-    "SaddleTag default": {
-     "ok": 25,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.15
-    },
-    "SaddleTag backlight=True": {
-     "ok": 25,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.15
-    },
-    "ArUco": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    },
-    "AprilTag": {
-     "ok": 0,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": null
-    }
-   },
-   "hits": {
-    "SaddleTag": "000000000000000000000000000000",
-    "SaddleTag default": "100111111101011111111011111111",
-    "SaddleTag backlight=True": "100111111101011111111011111111",
-    "ArUco": "000000000000000000000000000000",
-    "AprilTag": "000000000000000000000000000000"
-   }
-  },
-  {
-   "level": "EV-6",
-   "layout": "behind",
-   "size": 48,
    "tilt": 0,
    "n": 30,
    "r": {
@@ -3848,6 +3797,57 @@
     "SaddleTag": "000000000000000000000000000000",
     "SaddleTag default": "111111111111111111111111111111",
     "SaddleTag backlight=True": "111111111111111111111111111111",
+    "ArUco": "000000000000000000000000000000",
+    "AprilTag": "000000000000000000000000000000"
+   }
+  },
+  {
+   "level": "EV-6",
+   "layout": "behind",
+   "size": 48,
+   "tilt": 45,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
+    "SaddleTag default": {
+     "ok": 25,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.15
+    },
+    "SaddleTag backlight=True": {
+     "ok": 25,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.15
+    },
+    "ArUco": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    },
+    "AprilTag": {
+     "ok": 0,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": null
+    }
+   },
+   "hits": {
+    "SaddleTag": "000000000000000000000000000000",
+    "SaddleTag default": "100111111101011111111011111111",
+    "SaddleTag backlight=True": "100111111101011111111011111111",
     "ArUco": "000000000000000000000000000000",
     "AprilTag": "000000000000000000000000000000"
    }
@@ -4527,21 +4527,21 @@
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.1335
+     "corner_px_med": 0.134
     },
     "SaddleTag default": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.135
+     "corner_px_med": 0.136
     },
     "SaddleTag backlight=True": {
      "ok": 30,
      "wrong": 0,
      "far": 0,
      "loose": 0,
-     "corner_px_med": 0.135
+     "corner_px_med": 0.136
     },
     "ArUco": {
      "ok": 30,
@@ -4825,57 +4825,6 @@
    "level": "EV-4 g0",
    "layout": "side",
    "size": 96,
-   "tilt": 0,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.14
-    },
-    "SaddleTag default": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.14
-    },
-    "SaddleTag backlight=True": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.14
-    },
-    "ArUco": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.646
-    },
-    "AprilTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.526
-    }
-   },
-   "hits": {
-    "SaddleTag": "111111111111111111111111111111",
-    "SaddleTag default": "111111111111111111111111111111",
-    "SaddleTag backlight=True": "111111111111111111111111111111",
-    "ArUco": "111111111111111111111111111111",
-    "AprilTag": "111111111111111111111111111111"
-   }
-  },
-  {
-   "level": "EV-4 g0",
-   "layout": "side",
-   "size": 96,
    "tilt": 45,
    "n": 30,
    "r": {
@@ -4913,6 +4862,57 @@
      "far": 0,
      "loose": 0,
      "corner_px_med": 0.555
+    }
+   },
+   "hits": {
+    "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
+    "ArUco": "111111111111111111111111111111",
+    "AprilTag": "111111111111111111111111111111"
+   }
+  },
+  {
+   "level": "EV-4 g0",
+   "layout": "side",
+   "size": 96,
+   "tilt": 0,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.14
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.14
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.14
+    },
+    "ArUco": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.646
+    },
+    "AprilTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.526
     }
    },
    "hits": {
@@ -6661,57 +6661,6 @@
    "level": "EV-6 Rw256",
    "layout": "side",
    "size": 96,
-   "tilt": 0,
-   "n": 30,
-   "r": {
-    "SaddleTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.228
-    },
-    "SaddleTag default": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.228
-    },
-    "SaddleTag backlight=True": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.228
-    },
-    "ArUco": {
-     "ok": 6,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.7885
-    },
-    "AprilTag": {
-     "ok": 30,
-     "wrong": 0,
-     "far": 0,
-     "loose": 0,
-     "corner_px_med": 0.406
-    }
-   },
-   "hits": {
-    "SaddleTag": "111111111111111111111111111111",
-    "SaddleTag default": "111111111111111111111111111111",
-    "SaddleTag backlight=True": "111111111111111111111111111111",
-    "ArUco": "100000100001000011001000000000",
-    "AprilTag": "111111111111111111111111111111"
-   }
-  },
-  {
-   "level": "EV-6 Rw256",
-   "layout": "side",
-   "size": 96,
    "tilt": 45,
    "n": 30,
    "r": {
@@ -6757,6 +6706,57 @@
     "SaddleTag backlight=True": "111111111111111111111111111111",
     "ArUco": "010000010001010010000010000000",
     "AprilTag": "111111011111111111111111111111"
+   }
+  },
+  {
+   "level": "EV-6 Rw256",
+   "layout": "side",
+   "size": 96,
+   "tilt": 0,
+   "n": 30,
+   "r": {
+    "SaddleTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.228
+    },
+    "SaddleTag default": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.228
+    },
+    "SaddleTag backlight=True": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.228
+    },
+    "ArUco": {
+     "ok": 6,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.7885
+    },
+    "AprilTag": {
+     "ok": 30,
+     "wrong": 0,
+     "far": 0,
+     "loose": 0,
+     "corner_px_med": 0.406
+    }
+   },
+   "hits": {
+    "SaddleTag": "111111111111111111111111111111",
+    "SaddleTag default": "111111111111111111111111111111",
+    "SaddleTag backlight=True": "111111111111111111111111111111",
+    "ArUco": "100000100001000011001000000000",
+    "AprilTag": "111111111111111111111111111111"
    }
   },
   {
@@ -6814,7 +6814,7 @@
    "level": "EV-8 Rw256",
    "layout": "behind",
    "size": 48,
-   "tilt": 45,
+   "tilt": 0,
    "n": 30,
    "r": {
     "SaddleTag": {
@@ -6865,7 +6865,7 @@
    "level": "EV-8 Rw256",
    "layout": "behind",
    "size": 48,
-   "tilt": 0,
+   "tilt": 45,
    "n": 30,
    "r": {
     "SaddleTag": {

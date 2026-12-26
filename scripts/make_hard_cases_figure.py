@@ -1,4 +1,4 @@
-"""Render the "hard conditions" figure of docs/user/evaluation.md: 10 conditions, 20 seeded synthetic images each.
+"""Render the "hard conditions" figure of docs/user/evaluation.md: 12 conditions, 20 seeded synthetic images each.
 
     uv run python scripts/make_hard_cases_figure.py [--out docs/saddletag_hard_cases.png]
 
@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "benchmarks"))
 import make_readme_figure as base  # noqa: E402
 
 import saddletag as st  # noqa: E402
@@ -37,8 +38,11 @@ CONDITIONS = [
     ("disk defocus r=1.0", dict(disk=1.0, tilt=0.0)),   # disk radius in modules (as benchmarks/eval_defocus.py), facing the camera
     ("edge 10%, occluded=True", dict(edge=0.10, kw=dict(occluded=True))),     # one outer edge hidden (bench_occlusion "edge")
     ("motion 24, strong_blur", dict(motion=24.0, kw=dict(strong_blur=True))),
+    ("curved, 23 deg", dict(curve="cyl+0.8@0")),          # on a cylinder, tangent 22.9 deg at the tag edge (benchmarks/eval_paper_curve.py), default detect()
+    ("backlit, EV-6", dict(backlit="EV-6")),              # window behind (benchmarks/eval_backlight.py), default detect()
 ]
-COLS = 5
+COLS = 4
+BENCH_SIZE, BENCH_TILT = 96, 45     # tag side [px] and tilt [deg] of the two conditions drawn by the benchmarks' own renderers
 THOROUGH = {"2.5 m"}      # conditions whose same 20 images are also counted with small_tags="thorough" (not drawn)
 DEFAULT_TOO = {"edge 10%, occluded=True", "motion 24, strong_blur"}   # also counted without the option (not drawn)
 
@@ -90,8 +94,38 @@ def edge_occluder(rng, frac):
     return (*r, int(rng.integers(60, 200)))
 
 
-def make_image(bg, rng, p):
-    """One synthetic image. Returns (gray, tag id, Hc: tag modules -> image px)."""
+def _module_h(corners):
+    """Homography taking the corners of the module grid to the four image points `corners`."""
+    grid = np.float32([[0, 0], [st.M, 0], [st.M, st.M], [0, st.M]])
+    return cv2.getPerspectiveTransform(grid, np.float32(corners))
+
+
+def curved_image(cond, j):
+    """Tag on a sheet bent to a cylinder: scene j of benchmarks/eval_paper_curve.py with this script's seed."""
+    import eval_paper_curve as pc
+    sc, ids, phi0, sign = pc.scene_of(SEED, BENCH_SIZE, BENCH_TILT, j)
+    g = pc.geometry(sc, pc.COND[cond], phi0, sign, st.M)
+    tid = ids["SaddleTag"]
+    img = pc.render_curved(st.module_matrix(tid), sc, g["prof"], g["phi"], g["light"])
+    img = pc.ec.to_u8(img + pc.noise_for(img.shape, BENCH_SIZE, BENCH_TILT, j, 0))
+    return img, tid, _module_h(g["gt"])
+
+
+def backlit_image(level, rng):
+    """Paper tag with a window behind it: a scene of benchmarks/eval_backlight.py drawn from `rng`."""
+    import eval_backlight as eb
+    sc = eb.scene(rng, W, H, BENCH_SIZE, BENCH_TILT, "behind")
+    tid = int(rng.integers(0, 32))
+    img = eb.make_image(sc, st.module_matrix(tid), eb.LEVEL[level], rng)
+    return img, tid, _module_h(sc["corners"])
+
+
+def make_image(bg, rng, p, j=0):
+    """Synthetic image number j. Returns (gray, tag id, Hc: tag modules -> image px)."""
+    if "curve" in p:
+        return curved_image(p["curve"], j)
+    if "backlit" in p:
+        return backlit_image(p["backlit"], rng)
     dist = p.get("dist", DIST)
     tilt = p["tilt"] if "tilt" in p else rng.uniform(0, 50)
     R, t = rd.pose_from(dist, tilt, rng.uniform(0, 360), rng.uniform(0, 360),
@@ -177,7 +211,7 @@ def build(conditions=CONDITIONS):
         count, first, thorough, plain = 0, None, 0, 0
         kw = p.get("kw", {})
         for j in range(N):
-            img, tid, Hc = make_image(bg, rng, p)
+            img, tid, Hc = make_image(bg, rng, p, j)
             ok, det = judge(img, tid, Hc, **kw)
             count += ok
             if name in THOROUGH:
