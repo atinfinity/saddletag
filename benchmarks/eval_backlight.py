@@ -174,8 +174,9 @@ def psf(L, W, g):
     return L
 
 
-def make_image(sc, modules, level, rng_noise):
-    """modules が None ならタグなし。level は LEVEL の 1 項目。uint8 のグレー画像。"""
+def make_image(sc, modules, level, rng_noise, view=None):
+    """modules が None ならタグなし。level は LEVEL の 1 項目。uint8 のグレー画像。
+    view: 窓の外の景色（窓の輝度に掛ける H×W の割合、空 = 1）。None なら一様（評価はすべてこれ）。"""
     bg = sc["bg"]
     H, W = bg.shape
     ev = level["ev"]
@@ -192,6 +193,8 @@ def make_image(sc, modules, level, rng_noise):
         if alpha is not None:
             vis = vis * (1 - alpha)
         Lw = np.float32(EXPOSE_WHITE * 2.0 ** ev * level["rw"]) * window_variation(sc, W, H)
+        if view is not None:
+            Lw = Lw * np.float32(view)
         L = L * (1 - vis) + Lw * vis
     L = psf(L, W, level["glare"])
     e = L * FULL_WELL

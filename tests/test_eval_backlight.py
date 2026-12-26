@@ -198,3 +198,19 @@ def test_baselines_read_control():
         img = eb.make_image(sc, eb.ed.modules_of(m, tid), eb.LEVEL["control"], np.random.default_rng(0))
         c = eb.classify(eb.detect_corners(m, img), tid, sc["center"], sc["corners"], 96)
         assert c["ok"] and c["err"] < 1.5
+
+
+def test_view_outside_the_window():
+    """`view` scales only the window: 1 everywhere is the default image, a darker view leaves the tag dark."""
+    sc, _ = _scene()
+    def img(view):
+        return eb.make_image(sc, st.module_matrix(3), eb.LEVEL["EV-6"], np.random.default_rng(0), view=view)
+    base = _img(sc, "EV-6")
+    assert np.array_equal(img(np.ones((H, W), np.float32)), base)
+    half = img(np.full((H, W), 0.5, np.float32))
+    win = cv2.erode(eb.window_mask(sc, W, H), np.ones((15, 15)))
+    win = cv2.fillConvexPoly(win, np.round(eb.tag_quad(sc, 0.6)).astype(np.int32), 0) > 0
+    tag = cv2.fillConvexPoly(np.zeros((H, W), np.uint8), np.round(eb.tag_quad(sc, -0.1)).astype(np.int32), 1) > 0
+    assert win.sum() > 1000
+    assert np.median(base[win]) - np.median(half[win]) > 40
+    assert abs(base[tag].mean() - half[tag].mean()) < 15
