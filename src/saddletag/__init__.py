@@ -2820,8 +2820,9 @@ class Tracker:
     that moment. It needs `K` and `size`, and the image height is that of the `gray` given to `update()` (for a cropped image,
     pass the readout time of its rows only). The first frame of an ID, a frame after the ID was missing from one `update()`,
     and a frame with the same ID twice are not corrected. `update()` returns the same detections and `Detection.pose()`
-    is the same: only `Tracker.pose()` changes. A tag that stops or starts or turns back within a readout keeps about a
-    quarter (a turn about a half) of the shift it would have without the correction. `update(gray, dt)`: `dt` is the number of
+    is the same: only `Tracker.pose()` changes. It assumes the
+    motion goes on: for a tag that has just stopped, the pose is right without the correction and wrong with it (by about a quarter
+    of the shift the uncorrected pose had while it moved); a sudden start keeps about a quarter of its shift, a turn back about a half. `update(gray, dt)`: `dt` is the number of
     frame intervals since the previous `update()` (2.0 after one dropped frame); without it a dropped frame doubles the
     velocity and the correction overshoots. It is not used for tracking."""
 

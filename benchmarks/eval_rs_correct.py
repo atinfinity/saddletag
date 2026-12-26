@@ -21,7 +21,9 @@
 OUT.jsonl の 1 行 = 1 場面。ev = 3 番目以降のフレームごとの [回転 補正なし, 回転 補正あり, 並進% 補正なし, 並進% 補正あり,
 2 つの姿勢の回転の差, 直前 2 フレームでもタグを見つけたか（1 = 補正が働く条件）]（度）、見つからなかったら None。
 3 フレームの評価（A1〜A7）は、直前 2 フレームでもタグを見つけた場面だけを数える（1 フレーム目・2 フレーム目は補正しない
-のが設計。動いてきて最初の 2 フレームでは画像の外にいた場面がある）。数えなかった場面の数は報告に出す。8 フレームの評価（A10）は全部を数える。
+のが設計。動いてきて最初の 2 フレームでは画像の外にいた場面がある）。数えなかった場面の数と、
+除かずに数えた値も報告に出す。この数え方は受け入れ基準 (#223) の文にはなく、開発用の乱数で測ったあとに決めた（基準の値を
+決めた調査の数え方と同じ）。8 フレームの評価（A10）は全部を数える。
 """
 import argparse
 import glob
@@ -125,7 +127,8 @@ class Scene:
         return Rs, ts, eye
 
     def truth(self, f):
-        R, t, _ = self.RT(f)
+        """フレーム f で、タグ中心の行が読まれた時刻の姿勢。f が 0 でないと、その行は動いた分だけ vc からずれる。"""
+        R, t, _ = self.RT(self.srow(self.apparent(CENTER, f)[0, 1], f))
         return R[0], t[0]
 
     def srow(self, row, f):
@@ -301,6 +304,15 @@ def _frac(x, t):
     return float(np.mean(np.asarray(x) > t)) if len(x) else float("nan")
 
 
+def _uncut(rows, mo, tilt=None):
+    """3 フレームの評価で、履歴のない場面も除かずに数えた値（報告だけ）。"""
+    ev = [e for r in rows if r["mo"] == mo and r["frames"] == 3 and abs(r["g"] - 1) < 1e-9 and (tilt is None or r["tilt"] == tilt)
+          for e in r["ev"] if e is not None]
+    a = np.array(ev, float).reshape(-1, 6)
+    return dict(n=len(a), excluded=int((a[:, 5] == 0).sum()), median=_med(a[:, 1]), p90=_p90(a[:, 1]), frac20=_frac(a[:, 1], 20),
+                worse_frac=_frac(a[:, 1] - a[:, 0], 0.5), max_diff=float(a[:, 4].max()) if len(a) else float("nan"))
+
+
 def judge(rows):
     """1 つの乱数の記録 rows から A1〜A8・A10 の判定: [(番号, 説明, 値の文字列, 合否 True / False / None（測っていない）)] と数字の dict。"""
     out, num = [], {}
@@ -374,7 +386,13 @@ def judge(rows):
 def report_only(rows):
     """合否のない報告: 比の間違い、並進、見つからなかった数、面内回転・接近・縦軸まわり。"""
     lines, num = [], {}
-    base, _, _ = _pool(rows, "h72", 3)
+    for mo, tilt in [(m, 0) for m in A1_MO] + [(m, None) for m in CORE3]:
+        u = _uncut(rows, mo, tilt)
+        if u["n"]:
+            name = ("正面 " if tilt == 0 else "") + mo
+            num[f"uncut {name}"] = u
+            lines.append(f"除かない場合 {name}: 除いていた {u['excluded']} / {u['n']}、中央値 {u['median']:.3f} 度、90% 点 {u['p90']:.3f} 度、"
+                         f"20 度超 {100 * u['frac20']:.2f}%、0.5 度超の悪化 {100 * u['worse_frac']:.2f}%")
     for g in (0.8, 1.2):
         a, _, _ = _pool(rows, "h72", 3, g=g)
         if len(a):

@@ -48,6 +48,24 @@ def test_truth_at_frame_zero_is_the_static_pose(mo):
     assert np.allclose(R, sc["R"], atol=1e-9) and np.allclose(t, sc["t"], atol=1e-9)
 
 
+def test_truth_is_the_pose_at_the_time_the_centre_row_is_read():
+    sc, _ = rs.make_scene(5, 80, 45, 0)
+    S = ev.Scene(sc, "down72", 0.0)
+    for f in (-2, 1, 3):
+        R, t = S.truth(f)
+        q = sc["K"] @ t                                                      # the centre of the tag at that pose ...
+        q = q[:2] / q[2]
+        assert np.allclose(q, S.apparent(ev.CENTER, f)[0], atol=0.02)          # ... is where the image shows it
+        assert not np.allclose(t, S.RT(f)[1][0], atol=1e-6 * abs(t[2]))        # not the time of the row it had in frame 0
+
+
+def test_uncut_counts_the_scenes_without_history():
+    rows = _rows("h72", 14.0, 0.1, n=3) + [_row("h72", 0, 3, [[14.0, 25.0, 1, 1, 0.0, 0]]), _row("h72", 0, 3, [None])]
+    u = ev._uncut(rows, "h72", 0)
+    assert u["n"] == 4 and u["excluded"] == 1 and u["frac20"] == 0.25
+    assert any("除いていた 1 / 4" in x for x in ev.report_only(rows)[0])
+
+
 def test_a_moving_scene_moves_and_shears():
     sc, _ = rs.make_scene(5, 160, 0, 0)
     S = ev.Scene(sc, "h72", 0.0)
