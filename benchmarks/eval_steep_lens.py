@@ -11,8 +11,9 @@
   fp     --kind bg|word3|word2|grid --seed S --n N --out DIR                  タグのない画像・別 ID の偽物の余分な検出
   digest --seed S --n N --out FILE                                             画像ごとの結果の要約(main との完全一致用)
   time   --kind edge60|edge120|center|bg --seed S --n N --out FILE            時間(1 スレッド、単独で実行する)
-  agg    --dir DIR --digest-a FILE --digest-b FILE --time FILE ...              L1〜L6 の判定。行がない・条件がそろわない・件数が
-                                                                                足りないときは失敗(終了コード 1)
+  agg    --dir DIR --seeds S ... --time FILE ... --digest-a FILE ... --digest-b FILE ... --tree-a NAME --tree-b NAME
+                                                                                L1〜L6 の判定。--seeds 以外の乱数のファイルがある・行がない・
+                                                                                条件がそろわない・件数が足りないときは失敗(終了コード 1)
 
 裏向き(最大の見込み角が 89° 以上)のタグは検出率の分母から除く。見込み角の帯は、タグの 9x9 の格子点の見込み角の最大。
 """
@@ -40,8 +41,9 @@ MODES = ("lens", "lens_true", "lens_steep")
 BACK = 89.0                                            # 最大の見込み角がこれ以上のタグは裏向き(読めない)
 BANDS = ((0, 60), (60, 70), (70, 75), (75, 80), (80, 85), (85, BACK))
 MIN_VISIBLE = 40                                       # L1・L2: 1 つの乱数・条件で、裏向きを除いて最低これだけの枚数
-MIN_LOW = 150                                          # L3: 見込み角 75° 未満の帯の最低枚数(全条件の合計)
-SEEDS = (777, 778)
+MIN_LOW = 150                                          # L3: 見込み角 75° 未満の帯の最低枚数(乱数 1 つあたり、全条件の合計)
+L5_MEDIAN, L5_P95 = 20.0, 28.0                         # L5: steep − lens だけの増加(ms)の中央値と 95% 点の上限(種類ごと。固定)
+KINDS = ("edge60", "edge120", "center", "bg")
 CELLS = [(m, "edge", s) for m in ("fisheye180", "fisheye150") for s in (60, 120)] + \
         [(m, "mid", s) for m in ("fisheye180", "fisheye150") for s in (60, 120)]
 
@@ -256,7 +258,7 @@ def cmd_time(a):
                 t0 = time.perf_counter()
                 st.detect(img, **_kw(m, L))
                 T[m].append((k, rep, (time.perf_counter() - t0) * 1e3))
-    json.dump(dict(kind=a.kind, n=a.n, reps=a.reps, T=T), open(a.out, "w"))
+    json.dump(dict(kind=a.kind, seed=a.seed, n=a.n, reps=a.reps, T=T), open(a.out, "w"))
     print("time", a.kind, {m: round(float(np.median([x[2] for x in T[m]])), 2) for m in MODES})
 
 
@@ -275,48 +277,56 @@ def _rate(rows, m):
 
 
 def agg(a):
+    seeds = tuple(a.seeds)
+    _need(len(seeds) >= 1 and len(set(seeds)) == len(seeds), "--seeds が空か重複している")
+    _need(a.time and a.digest_a and a.digest_b and a.tree_a and a.tree_b, "--time, --digest-a, --digest-b, --tree-a, --tree-b が必要")
     d = Path(a.dir)
     cells = {}
     for f in sorted(d.glob("gen_*.json")):
         j = json.load(open(f))
+        _need(j["seed"] in seeds, f"--seeds にない乱数のファイル: {f.name}")
         cells[(j["model"], j["band"], j["side"], j["seed"])] = j
     out, res = [], {}
     for mname, band, side in CELLS:
-        for s in SEEDS:
+        for s in seeds:
             _need((mname, band, side, s) in cells, f"行がない: {mname} {band} {side} seed {s}")
     for k, j in cells.items():
         _need(len(j["rows"]) == j["n_asked"] and j["n_asked"] > 0, f"件数が足りない: {k} {len(j['rows'])}/{j['n_asked']}")
-    # L1・L2
+    # L1・L2: 乱数ごとに +0.04 以上
     for label, side in (("L1", 60), ("L2", 120)):
         ok = True
-        for s in SEEDS:
+        for s in seeds:
             rows = [r for r in cells[("fisheye180", "edge", side, s)]["rows"] if r["vmax"] < BACK]
             _need(len(rows) >= MIN_VISIBLE, f"{label} seed {s}: 裏向きを除いて {len(rows)} 枚 < {MIN_VISIBLE}")
             a0, at, a1 = _rate(rows, "lens"), _rate(rows, "lens_true"), _rate(rows, "lens_steep")
             good = a1 - a0 >= 0.04
             ok &= good
             out.append(f"{label} fisheye180 端 {side}px seed {s}: n={len(rows)} lens {a0:.2f} lens+True {at:.2f} lens+steep {a1:.2f} (+{a1 - a0:.2f}) {'ok' if good else 'NG'}")
-        res[label] = ok
-    # L3: 見込み角 75° 未満の帯(全条件の合計)。検出が減らない、足すだけ(lens_true の読みがすべて残る)、読めたタグの結果が一致
+        res[label] = bool(ok)
+    # L3: 見込み角 75° 未満の帯(全条件の合計)。lens だけとも lens+True とも比べ、検出が減らず、読めたタグの結果が一致
     low = [r for j in cells.values() for r in j["rows"] if r["vmax"] < 75]
-    _need(len(low) >= MIN_LOW, f"L3: 75° 未満の帯が {len(low)} 枚 < {MIN_LOW}")
-    lost = sum(r["lens_true"]["ok"] and not r["lens_steep"]["ok"] for r in low)
-    changed = sum(r["lens_true"]["ok"] and r["lens_steep"]["ok"] and r["lens_true"]["hit"] != r["lens_steep"]["hit"] for r in low)
+    _need(len(low) >= MIN_LOW * len(seeds), f"L3: 75° 未満の帯が {len(low)} 枚 < {MIN_LOW * len(seeds)}")
+    l3 = {}
+    for base in ("lens", "lens_true"):
+        lost = sum(r[base]["ok"] and not r["lens_steep"]["ok"] for r in low)
+        changed = sum(r[base]["ok"] and r["lens_steep"]["ok"] and r[base]["hit"] != r["lens_steep"]["hit"] for r in low)
+        l3[base] = (lost, changed)
     gain = sum(r["lens_steep"]["ok"] and not r["lens_true"]["ok"] for r in low)
-    res["L3"] = lost == 0 and changed == 0
+    res["L3"] = all(v == (0, 0) for v in l3.values())
     out.append(f"L3 見込み角 <75°: n={len(low)} lens {_rate(low, 'lens'):.3f} lens+True {_rate(low, 'lens_true'):.3f} lens+steep {_rate(low, 'lens_steep'):.3f} "
-               f"失った {lost} 変わった {changed} 増えた {gain} {'ok' if res['L3'] else 'NG'}")
-    # 足すだけ: 全画像で、lens_true の検出はすべて lens_steep に同じ結果で残る
+               f"lens だけと比べて 失った {l3['lens'][0]} 変わった {l3['lens'][1]}; lens+True と比べて 失った {l3['lens_true'][0]} 変わった {l3['lens_true'][1]}; "
+               f"増えた {gain} {'ok' if res['L3'] else 'NG'}")
+    # 足すだけ: 全画像で、lens+True の検出の並びが、値も順番も lens+steep の先頭にそのまま残る
     every = [r for j in cells.values() for r in j["rows"]]
-    broke = sum(not set(r["lens_true"]["dig"]) <= set(r["lens_steep"]["dig"]) for r in every)
+    broke = sum(r["lens_steep"]["dig"][:len(r["lens_true"]["dig"])] != r["lens_true"]["dig"] for r in every)
     res["add_only"] = broke == 0
-    out.append(f"足すだけ(全 {len(every)} 枚、lens+True の検出が lens+steep に完全に残る): 崩れた {broke} {'ok' if broke == 0 else 'NG'}")
+    out.append(f"足すだけ(全 {len(every)} 枚、lens+True の検出が lens+steep の先頭に値も順番も同じで残る): 崩れた {broke} {'ok' if broke == 0 else 'NG'}")
     # 帯ごとの表(参考)
     for lo, hi in BANDS:
         rows = [r for r in every if lo <= r["vmax"] < hi]
         if rows:
             out.append(f"   帯 {lo}-{hi}°: n={len(rows)} lens {_rate(rows, 'lens'):.2f} lens+True {_rate(rows, 'lens_true'):.2f} lens+steep {_rate(rows, 'lens_steep'):.2f}")
-    # L4: 別 ID(と場所違い)が lens= だけより増えない
+    # L4: 別 ID・場所違いが lens だけより増えない(lens+True より増えないことも見る)
     w = {m: sum(r[m]["wrong"] for r in every) for m in MODES}
     res["L4"] = w["lens_steep"] <= w["lens"] and w["lens_steep"] <= w["lens_true"]
     out.append(f"L4 別 ID・場所違いの読み(全 {len(every)} 枚): lens {w['lens']} lens+True {w['lens_true']} lens+steep {w['lens_steep']} {'ok' if res['L4'] else 'NG'}")
@@ -324,56 +334,65 @@ def agg(a):
     ne = [r["lens_steep"]["err"] for r in every if r["lens_steep"]["ok"] and not r["lens_true"]["ok"]]
     if ne:
         out.append(f"   増えた読みの四隅の誤差 px(中央値/90%/最大): {np.median(ne):.2f} / {np.percentile(ne, 90):.2f} / {max(ne):.2f}  n={len(ne)}")
-    # 誤検出
-    fps = sorted(d.glob("fp_*.json"))
+    # 誤検出: 種類ごとに、--seeds の乱数がすべてそろう
     fpd = {}
-    for f in fps:
+    for f in sorted(d.glob("fp_*.json")):
         j = json.load(open(f))
+        _need(j["seed"] in seeds, f"--seeds にない乱数のファイル: {f.name}")
         _need(j["n"] > 0 and j["n"] >= 0.9 * j["n_asked"], f"fp 件数が足りない: {f.name} {j['n']}/{j['n_asked']}")
-        fpd.setdefault(j["kind"], []).append(j)
+        fpd.setdefault(j["kind"], {})[j["seed"]] = j
     for kind in ("bg", "word3", "word2", "grid"):
-        _need(kind in fpd and len(fpd[kind]) >= 2, f"fp 行がない: {kind}")
-        n = sum(j["n"] for j in fpd[kind])
-        e = sum(j["extra"] for j in fpd[kind])
-        out.append(f"誤検出 {kind}: {n} 枚 lens {sum(j['lens'] for j in fpd[kind])} lens+True {sum(j['true'] for j in fpd[kind])} "
-                   f"lens+steep {sum(j['steep'] for j in fpd[kind])} 余分(lens+steep が足した) {e}")
+        _need(kind in fpd and set(fpd[kind]) == set(seeds), f"fp 行がない: {kind} seeds {sorted(fpd.get(kind, {}))}")
+        js = list(fpd[kind].values())
+        n = sum(j["n"] for j in js)
+        e = sum(j["extra"] for j in js)
+        out.append(f"誤検出 {kind}: {n} 枚 lens {sum(j['lens'] for j in js)} lens+True {sum(j['true'] for j in js)} "
+                   f"lens+steep {sum(j['steep'] for j in js)} 余分(lens+steep が足した) {e}")
         res["fp_" + kind] = e == 0 if kind in ("bg", "word3", "grid") else True
-    # L5: 時間
-    if a.time:
-        for f in a.time:
-            _need(os.path.exists(f), f"時間の行がない: {f}")
-            j = json.load(open(f))
-            T = j["T"]
-            _need(all(len(T[m]) == j["n"] * j["reps"] for m in MODES) and j["n"] >= 20, f"時間の件数が足りない: {f}")
-            diff = {}
-            for base in ("lens", "lens_true"):
-                x = {(k, r): v for k, r, v in T[base]}
-                y = {(k, r): v for k, r, v in T["lens_steep"]}
-                diff[base] = np.array([y[i] - x[i] for i in x])
-            out.append(f"L5 {j['kind']}: n={j['n']}x{j['reps']} 中央値 lens {np.median([x[2] for x in T['lens']]):.1f} true {np.median([x[2] for x in T['lens_true']]):.1f} "
-                       f"steep {np.median([x[2] for x in T['lens_steep']]):.1f} ms | steep-lens 増加 中央値 {np.median(diff['lens']):.2f} 95% {np.percentile(diff['lens'], 95):.2f} | "
-                       f"steep-true 増加 中央値 {np.median(diff['lens_true']):.2f} 95% {np.percentile(diff['lens_true'], 95):.2f}")
-    # L6: main との画像ごとの完全一致
-    if a.digest_a or a.digest_b:
-        _need(len(a.digest_a) == len(a.digest_b) >= 1, "L6: digest の組がそろわない")
-        rows_a, rows_b = {}, {}
-        for fa, fb in zip(a.digest_a, a.digest_b):
-            A, Bj = json.load(open(fa)), json.load(open(fb))
-            _need("refA2" in A["src"] and "refA2" not in Bj["src"], f"digest の元が違う: {A['src']} / {Bj['src']}")
-            _need(A["seed"] == Bj["seed"] and set(A["rows"]) == set(Bj["rows"]), f"L6 画像の組がそろわない: {fa}")
-            rows_a.update({(A["seed"], k): v for k, v in A["rows"].items()})
-            rows_b.update({(Bj["seed"], k): v for k, v in Bj["rows"].items()})
-        _need(len(rows_a) >= 300, f"L6 件数が足りない: {len(rows_a)}")
-        diff = {}
-        n_read = {m: sum(len(r[m]) > 0 for r in rows_a.values()) for m in ("lens", "lens_true", "none", "true", "steep")}
-        _need(n_read["lens"] >= 50 and n_read["steep"] >= 50, f"L6 読めた画像が少なすぎる: {n_read}")
-        for key, ra in rows_a.items():
-            for m in ("lens", "lens_true", "none", "true", "steep"):
-                if ra[m] != rows_b[key][m]:
-                    diff.setdefault(m, []).append(key)
-        res["L6"] = not any(m in diff for m in ("lens", "none", "steep", "true"))
-        out.append(f"L6 main との一致: {len(rows_a)} 枚（読めた画像 {n_read}）。lens= だけ・lens= なし・True・steep(lens なし)の違い "
-                   f"{ {m: len(v) for m, v in diff.items() if m != 'lens_true'} or 0 } (参考: lens+True の違い {len(diff.get('lens_true', []))}) {'ok' if res['L6'] else 'NG'}")
+    # L5: 時間。種類ごとに、steep − lens だけ の増加(ms)の中央値 <= L5_MEDIAN かつ 95% 点 <= L5_P95
+    inc = {}
+    for f in a.time:
+        _need(os.path.exists(f), f"時間の行がない: {f}")
+        j = json.load(open(f))
+        _need(j["kind"] in KINDS and j["seed"] in seeds, f"時間の種類か乱数が違う: {f}")
+        T = j["T"]
+        _need(all(len(T[m]) == j["n"] * j["reps"] for m in MODES) and j["n"] >= 20, f"時間の件数が足りない: {f}")
+        x = {(k, r): v for k, r, v in T["lens"]}
+        y = {(k, r): v for k, r, v in T["lens_steep"]}
+        _need(set(x) == set(y) and len(x) > 0, f"時間の組がそろわない: {f}")
+        inc.setdefault(j["kind"], []).append((np.array([y[i] - x[i] for i in x]), [np.median([v[2] for v in T[m]]) for m in MODES]))
+    _need(set(inc) == set(KINDS), f"L5 の種類がそろわない: {sorted(inc)}")
+    res["L5"] = True
+    for kind in KINDS:
+        df = np.concatenate([x[0] for x in inc[kind]])
+        med = np.mean([x[1] for x in inc[kind]], axis=0)
+        m50, m95 = float(np.median(df)), float(np.percentile(df, 95))
+        good = m50 <= L5_MEDIAN and m95 <= L5_P95
+        res["L5"] &= good
+        out.append(f"L5 {kind}: 画像 {len(df)} 回 中央値 lens {med[0]:.1f} true {med[1]:.1f} steep {med[2]:.1f} ms | steep-lens 増加 中央値 {m50:.2f} 95% {m95:.2f} "
+                   f"(基準 {L5_MEDIAN:g} / {L5_P95:g}) {'ok' if good else 'NG'}")
+    res["L5"] = bool(res["L5"])
+    # L6: 比べる作業ツリーとの画像ごとの完全一致(lens+True も含む 5 通りすべて)
+    _need(len(a.digest_a) == len(a.digest_b) >= 1, "L6: digest の組がそろわない")
+    rows_a, rows_b, dseeds = {}, {}, []
+    for fa, fb in zip(a.digest_a, a.digest_b):
+        A, Bj = json.load(open(fa)), json.load(open(fb))
+        _need(a.tree_a in Path(A["src"]).parts and a.tree_b not in Path(A["src"]).parts, f"digest-a の元が {a.tree_a} でない: {A['src']}")
+        _need(a.tree_b in Path(Bj["src"]).parts and a.tree_a not in Path(Bj["src"]).parts, f"digest-b の元が {a.tree_b} でない: {Bj['src']}")
+        _need(A["seed"] == Bj["seed"] and A["seed"] in seeds and set(A["rows"]) == set(Bj["rows"]), f"L6 画像の組か乱数が違う: {fa}")
+        dseeds.append(A["seed"])
+        rows_a.update({(A["seed"], k): v for k, v in A["rows"].items()})
+        rows_b.update({(Bj["seed"], k): v for k, v in Bj["rows"].items()})
+    _need(sorted(dseeds) == sorted(seeds), f"L6 の乱数が --seeds と合わない: {sorted(dseeds)}")
+    _need(len(rows_a) >= 150 * len(seeds), f"L6 件数が足りない: {len(rows_a)}")
+    D5 = ("lens", "lens_true", "none", "true", "steep")
+    _need(all(set(r) >= set(D5) for r in list(rows_a.values()) + list(rows_b.values())), "L6 の行に 5 通りがそろっていない")
+    n_read = {m: sum(len(r[m]) > 0 for r in rows_a.values()) for m in D5}
+    _need(n_read["lens"] >= 25 * len(seeds) and n_read["steep"] >= 25 * len(seeds), f"L6 読めた画像が少なすぎる: {n_read}")
+    diff = {m: [key for key, ra in rows_a.items() if ra[m] != rows_b[key][m]] for m in D5}
+    res["L6"] = not any(diff.values())
+    out.append(f"L6 {a.tree_b} との一致: {len(rows_a)} 枚（読めた画像 {n_read}）。lens だけ・lens+True・lens なし・True・steep(lens なし)の違い "
+               f"{ {m: len(v) for m, v in diff.items()} } {'ok' if res['L6'] else 'NG'}")
     print("\n".join(out))
     print(json.dumps(res))
     if not all(res.values()):
@@ -407,9 +426,12 @@ if __name__ == "__main__":
     t.add_argument("--out", required=True)
     ag = sub.add_parser("agg")
     ag.add_argument("--dir", required=True)
-    ag.add_argument("--digest-a", dest="digest_a", nargs="*", default=[])
-    ag.add_argument("--digest-b", dest="digest_b", nargs="*", default=[])
-    ag.add_argument("--time", nargs="*", default=[])
+    ag.add_argument("--seeds", type=int, nargs="+", required=True)
+    ag.add_argument("--digest-a", dest="digest_a", nargs="+", required=True)
+    ag.add_argument("--digest-b", dest="digest_b", nargs="+", required=True)
+    ag.add_argument("--time", nargs="+", required=True)
+    ag.add_argument("--tree-a", dest="tree_a", required=True, help="作業ツリーの名前(digest-a の src のパスの 1 要素。例 wtA2)")
+    ag.add_argument("--tree-b", dest="tree_b", required=True, help="比べる側の名前(digest-b の src のパスの 1 要素。例 main)")
     a = ap.parse_args()
     try:
         if a.cmd == "agg":
@@ -421,4 +443,4 @@ if __name__ == "__main__":
         sys.stdout.flush()
         os._exit(1)
     sys.stdout.flush()
-    os._exit(0)      # pupil_apriltags (bench.py) aborts in its destructor at interpreter exit; results are already saved
+    os._exit(0)      # the comparison library that bench.py loads aborts in its destructor at interpreter exit; results are already saved

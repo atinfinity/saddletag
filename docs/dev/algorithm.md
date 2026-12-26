@@ -473,7 +473,9 @@ $$
 
 ### 引き伸ばした読み（tilted="steep"）
 
-`detect(gray, lens=..., tilted="steep")` のときだけ、`relook` に `steep=True` が渡ります（`_top` が `True`、`_k` と `_quads` が `None`、`refine=True`、`small_tags != "off"` のとき。最初の `relook` だけ）。上の切り出しをすべて作ったあと、`_stretch.places` で、検出が覆っていない細長い細かい模様の塊を最大 `STEEP_CROPS`（= 3）個出します。ほとんど真横から見たタグは、上の `_blobs` の塊にならないので、候補はここで出します。ある切り出しですでに何か読めた場所（候補の中心から対角長の 1/4 以内）は除き、残りの塊ごとに、その方向を向いた切り出しを作り、その中で `_stretch.look`（塊は最大 `STEEP_PLACES` = 1 個）を呼びます。ふつうの読みは行いません。読みの採り方は `lens=` なしと同じ（`STEEP_MIN_SCORE0`、`STEEP_MIN_SCORE2`、`STEEP_MIN_ASPECT`）で、切り出しの読みの条件（訂正 `MAX_HAMMING` ビット以下、中心が候補の近く）も課します。戻した読みは末尾に足すだけで、すでに読んだタグの上（四隅から 4 px 以内）にある読みと、同じ ID で中心が近い読みは捨てるので、`lens=` が読んだものは値も順番も変わりません。
+`detect(gray, lens=..., tilted="steep")` のときだけ、`relook` に空のリスト `steep` が渡されます（`_top` が `True`、`_k` と `_quads` が `None`、`refine=True`、`small_tags != "off"` のとき。最初の `relook` だけ。ほかのときは `None`）。上の切り出しをすべて作ったあと、`_stretch.places` で、検出（`dets` と、第 2 の読み `late`）が覆っていない細長い細かい模様の塊を最大 `STEEP_CROPS`（= 3）個出します。ほとんど真横から見たタグは、上の `_blobs` の塊にならないので、候補はここで出します。ある切り出しですでに何か読めた場所（候補の中心から対角長の 1/4 以内）は除き、残りの塊ごとに、その方向を向いた切り出しを作り、その中で `_stretch.look`（塊は最大 `STEEP_PLACES` = 1 個）を呼びます。ふつうの読みは行いません。読みの採り方は `lens=` なしと同じ（`STEEP_MIN_SCORE0`、`STEEP_MIN_SCORE2`、`STEEP_MIN_ASPECT`）で、切り出しの読みの条件（訂正 `MAX_HAMMING` ビット以下、中心が候補の近く）も課します。
+
+読みは `relook` の戻り値にも `late` にも入れず、リスト `steep` にだけ入れます。`detect` は、ほかの見直し（強い逆光の見直しなど）と第 2 の読みの合流（`_join_late`）がすべて済んだ結果に、`lens._add_steep` で足します。すでに読んだタグ（第 2 の読みを含む）の上（四隅から 4 px 以内）にある読み、同じ ID で中心がその 1/4 対角長以内にある読み、足す読み同士の重複は捨て、残りを末尾に足します。そのため、`lens=` と `tilted=True` が返す読み（第 2 の読みと逆光の読みを含む）は、値も順番も変わりません。
 
 ## 9. 重複の除去
 

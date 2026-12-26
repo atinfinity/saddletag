@@ -234,11 +234,11 @@ def _back(lens, v, d, sad, cor):
     return True
 
 
-def _stretch_in_crop(lens, v, crop, c, dg, added):
+def _stretch_in_crop(lens, v, crop, c, dg, found):
     """`tilted="steep"` through a lens (#231): the crop `crop` of view `v` read nothing, so the stretched look
     (`_stretch.look`) is made in it, with the same conditions as without a lens (correlation, thinness) and the
     conditions of a crop (`MAX_HAMMING`, the centre near the candidate `c` of diagonal `dg`). What it reads goes, in the
-    original pixels, to `added`."""
+    original pixels, to the list `found`."""
     import saddletag as st
     kc = st._contrast_scale(crop)
     got = _stretch.look(crop, st.detect, kc, [], STEEP_PLACES, st.STEEP_LEVELS, st.STEEP_MIN_SCORE0, st.STEEP_MIN_SCORE2,
@@ -251,10 +251,10 @@ def _stretch_in_crop(lens, v, crop, c, dg, added):
         if not (np.isfinite(sad).all() and np.isfinite(cor).all()) or np.linalg.norm(cor.mean(0) - c) > 0.5 * dg:
             continue
         if _back(lens, v, d, sad, cor):
-            added.append(d)
+            found.append(d)
 
 
-def relook(gray, dets, lens, work_size=None, late=None, steep=False, **kw):
+def relook(gray, dets, lens, work_size=None, late=None, steep=None, **kw):
     """Second look through `lens` (see the module docstring). `dets` are the normal detections of `gray`;
     `kw` are passed on to `detect` for the crops. A crop keeps only a detection whose centre lies within half the
     candidate's diagonal of the candidate's centre, and only one with `hamming <= MAX_HAMMING`. Returns the merged list: a crop detection replaces a normal one
@@ -265,10 +265,11 @@ def relook(gray, dets, lens, work_size=None, late=None, steep=False, **kw):
     least-squares homography from `obj_modules` to the mapped saddles (an approximation: under a distorting lens
     no homography is exact); `blur`, `score`, `iso` and `fit` refer to the crop.
 
-    `steep` (#231, `detect(..., tilted="steep")`): the thin places of fine texture that no detection covers (at most `STEEP_CROPS`; a
-    tag seen at a very flat angle makes no blob of its own) get a view of their own, unless a crop above read something at that place, and in it the
-    stretched look (`_stretch.look`; no plain look is made there). What it reads is only added: not where a tag is already read, and a read of the same ID at the same place is
-    dropped; every other reading is as without it.
+    `steep` (#231, `detect(..., tilted="steep")`): a list, or None for no such look. The thin places of fine texture that no detection
+    (of `dets` or of `late`) covers (at most `STEEP_CROPS`; a tag seen at a very flat angle makes no blob of its own) get a view of their own,
+    unless a crop above read something at that place, and in it the stretched look (`_stretch.look`; no plain look is made there). What it
+    reads goes to the list `steep`, in the original pixels, and nowhere else: the returned list and `late` are what they are without it.
+    `_add_steep` joins the list to the final result once everything else is in.
 
     `late` (#214): the list of the second readings of a bent sheet that `detect` made of `gray` (a list, changed in
     place). They only add to the plane readings: what is looked at and what is replaced follows `dets` alone, as without
@@ -295,7 +296,7 @@ def relook(gray, dets, lens, work_size=None, late=None, steep=False, **kw):
         c, dg = _center(d), _diag(d)
         if _narrow(d.corners) >= thin and not any(np.linalg.norm(c - c2) < 0.25 * max(dg, d2) for c2, d2 in seen + extra):
             extra.append((c, dg))
-    new, again, added = [], [], []
+    new, again = [], []
     readat = []
     for n, (c, dg) in enumerate(cands + blobs + extra):
         v = view(lens, c, dg)
@@ -327,22 +328,35 @@ def relook(gray, dets, lens, work_size=None, late=None, steep=False, **kw):
             sink.append(d)
         if read:
             readat.append((c, dg))
-    if steep:
+    if steep is not None:
         # the stretched look, in the crops of the thin places of fine texture (as without a lens) that no detection covers: a
         # tag seen so flatly that it makes no blob of its own is there. Not at a crop that read something.
-        for _, c, _, sides in _stretch.places(gray, [st._plane_corners(d) for d in dets], STEEP_CROPS):
+        for _, c, _, sides in _stretch.places(gray, [st._plane_corners(d) for d in list(dets) + list(late or ())], STEEP_CROPS):
             dg = float(np.hypot(*sides))
             v = None if any(np.linalg.norm(c - c2) < 0.25 * max(dg, d2) for c2, d2 in readat) else view(lens, c, dg)
             if v is not None:
-                _stretch_in_crop(lens, v, render_view(gray, lens, v), c, dg, added)
+                _stretch_in_crop(lens, v, render_view(gray, lens, v), c, dg, steep)
     keep = [o for o in dets if not any(d.id == o.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o)
                                        for d in new)]
     if late is not None:
         late[:] = again + [o for o in late if not any(d.id == o.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o)
                                                       for d in again)]
     out = new + keep
-    for d in added:          # one by one: two crops may have read the same tag
-        if not _stretch.on_tag(d.corners.mean(0), [st._plane_corners(o) for o in out], 4) and not any(
-                d.id == o.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o) for o in out):
-            out.append(d)
     return out
+
+
+def _add_steep(out, found):
+    """The reads `found` of the look of `relook(steep=...)` that `out` (the whole result of `detect`, every other look and the
+    second readings in) does not have: not on a tag of `out` (a margin of 4 px, as without a lens), not of the same ID as one of `out`
+    or of the reads kept before it, whose centre lies within a quarter of its diagonal. Returned in the order of `found`; `detect` puts
+    them at the end of its result."""
+    import saddletag as st
+    quads = [st._plane_corners(o) for o in out]
+    added = []
+    for d in found:
+        if _stretch.on_tag(d.corners.mean(0), quads, 4):
+            continue
+        if any(d.id == o.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o) for o in list(out) + added):
+            continue
+        added.append(d)
+    return added
