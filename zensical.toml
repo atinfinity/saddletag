@@ -28,7 +28,14 @@ nav = [
   { "ホーム" = "README.md" },
   { "利用者向け" = [
     { "はじめに" = "user/getting-started.md" },
-    { "使い方" = "user/usage.md" },
+    { "使い方" = [
+      "user/usage.md",
+      { "レンズの歪みと魚眼" = "user/lens.md" },
+      { "検出の引数" = "user/detect-options.md" },
+      { "姿勢と配置" = "user/pose.md" },
+      { "動画 Tracker" = "user/tracker.md" },
+      { "階調と調整用の定数" = "user/tuning.md" },
+    ] },
     { "API リファレンス" = "user/api.md" },
     { "マーカーの作り方" = "user/markers.md" },
     { "評価" = "user/evaluation.md" },
