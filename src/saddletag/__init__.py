@@ -622,7 +622,7 @@ def _adaptive_unlit(src, blk, c, level):
     return fg.astype(np.uint8) * 255
 
 
-def _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occluded, refine, small_tags, tilted, curved=False):
+def _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occluded, refine, small_tags, tilted):
     """A bright area (window, lamp) covers part of the image: look again at a binary image whose local mean leaves the
     bright pixels out (a tag in front of a window is dark next to it, but the plain mean lies above all of the tag).
     The outlines go through the normal decoding; a tag the plain look found comes out twice and `_dedupe` merges it."""
@@ -633,7 +633,7 @@ def _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occlu
             binary = cv2.bitwise_and(binary, cv2.threshold(cv2.blur(binary, (3, 3)), 255 * 2.5 / 9, 255, cv2.THRESH_BINARY)[1])
         contours = cv2.findContours(binary, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]
         out += detect(gray, work_size=work_size, small_tags="off", tilted=tilted, occluded=occluded, refine=refine,
-                      _k=kc, _quads=(contours, small_img, fx, fy, binary), curved=curved, _top=False)
+                      _k=kc, _quads=(contours, small_img, fx, fy, binary), curved=False, _top=False)
     return out
 
 
@@ -1221,7 +1221,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
 
     work_size: long side (px) of the work image. Default None: `auto_work_size(h, w)`.
     """
-    curved = CURVED if curved is None else bool(curved)
+    curved = (CURVED if curved is None else bool(curved)) and refine     # nothing is measured with refine=False (#214)
     small_tags = SMALL_TAGS if small_tags is None else small_tags
     if small_tags not in ("off", "auto", "thorough"):
         raise ValueError('small_tags must be "off", "auto" or "thorough"')
@@ -1448,14 +1448,18 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         if far_small:
             out += _second_pass(gray, far_small, out, fx, fy, f, FAR_SMALL_MAX, kc, up=2.0, min2=SMALL_MIN_SCORE2)
     if lens is not None:
-        out, late = _join_late(out, late), []        # the lens maps all of them (`relook` carries `_plane` along)
+        # The plane readings alone decide what is looked at through the lens and what is looked at again; the second
+        # readings `late` are looked at as candidates of their own after those, and what comes out of the crops is added
+        # to `late` (`relook` does it): nothing here depends on them, as with curved=False.
         from .lens import relook
         kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=occluded, strong_blur=bool(strong_blur), curved=curved)
-        out = relook(gray, _dedupe(out), lens, **kw)
+        out = relook(gray, _dedupe(out), lens, late=late, **kw)
         if auto and not out:
             out = blur_and_glare(out, strong_blur is None, backlight is None)
             if out:
-                out = relook(gray, _dedupe(out), lens, **kw)
+                late2 = []          # the second readings already looked at stay as they are; what this look adds is joined
+                out = relook(gray, _dedupe(out), lens, late=late2, **kw)
+                late += late2
     if outlines is not None:
         need = fine or not out
         found = outlines(need)       # waits also when they are not needed: no thread goes on after the return
@@ -1551,7 +1555,7 @@ def _quad_outline(q):
     return np.round(pts).astype(np.int32).reshape(-1, 1, 2)
 
 
-def _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy, curved=False):
+def _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy):
     """Nothing was found: a strong straight blur cuts the thin side of the black frame, so the outline is no
     quad. Thicken the dark side of the binary image once (3x3), take the outlines again and turn each into a
     quad by its convex hull (_blur_quad); those go through the normal decoding. Such a read must also fit a
@@ -1561,7 +1565,7 @@ def _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy, curv
     if not quads:
         return []
     return [d for d in detect(gray, work_size=work_size, small_tags="off", tilted=False, _k=kc, _quads=(quads, small_img, fx, fy, binary),
-                      curved=curved, _top=False)
+                      curved=False, _top=False)
             if d.fit is not None and d.fit >= _BLURDEC_MIN_FIT and d.blur is not None and d.blur[1] > 0.5]
 
 

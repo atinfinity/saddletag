@@ -236,7 +236,8 @@ def test_a_detection_without_a_plane_still_works(sheet):
 
 
 _PLANE_SCENES = [(96, 0, "cyl-0.8@0", 0), (96, 0, "cyl-0.4@0", 1), (48, 0, "cyl-0.8@0", 2), (96, 45, "cyl-0.4@45", 3),
-                 (48, 45, "cyl-0.4@45", 4), (96, 0, "none", 5)]
+                 (48, 45, "cyl-0.4@45", 4), (96, 0, "none", 5),
+                 (48, 45, "wave0.02/1@0", 6)]       # a small-tag crop reads it again: the plane reading must stay
 
 
 @pytest.mark.parametrize("args", _PLANE_SCENES, ids=lambda a: "%d-%d-%s-%d" % a)
@@ -387,3 +388,133 @@ def test_fit_returns_a_known_cubic_displacement():
     got, er, sr = cu._fit(3, eo, np.ones(len(eo), bool), cu._saddle_terms(3, pts, su))
     assert er < 1e-3 and sr < 1e-3
     assert np.abs(cu._mono(pts, 3) @ got - su).max() < 2e-3
+
+
+@pytest.mark.parametrize("args", [(32, 0, "cyl+0.8@45", 3), (48, 0, "cyl-0.8@45", 2), (48, 45, "cyl-0.8@0", 1)],
+                         ids=lambda a: "%d-%d-%s-%d" % a)
+def test_refine_off_reads_nothing_again_in_small_tag_crops(args):
+    """refine=False is the output of before: the crops of the small-tag look do not read a bent sheet again either."""
+    cv2.setRNGSeed(1)
+    img, tid, geo, _ = _scene(*args)
+    a, b = st.detect(img, refine=False), st.detect(img, refine=False, curved=False)
+    assert len(a) == len(b)
+    for d, e in zip(a, b):
+        _same(d, e)
+        assert d._plane is None
+
+
+def test_lens_keeps_the_plane_reading_of_curved_false():
+    """Through a lens the plane readings (what is looked at again, what a crop replaces) do not depend on the second
+    readings: every detection of curved=False is there with the same H, saddles, score and pose."""
+    cv2.setRNGSeed(1)
+    img, tid, geo, _ = _scene(96, 0, "cyl-0.8@45", 2)
+    K = np.array([[920.0, 0, img.shape[1] / 2 - 0.5], [0, 920.0, img.shape[0] / 2 - 0.5], [0, 0, 1]])
+    base = st.detect(img, curved=False, lens=sl.Brown(K))
+    new = st.detect(img, lens=sl.Brown(K))
+    assert base and len(new) >= len(base)
+    for b in base:
+        n = [d for d in new if d.id == b.id and np.linalg.norm(st._plane_corners(d).mean(0) - b.corners.mean(0)) < 1e-6]
+        assert len(n) == 1
+        n = n[0]
+        assert np.array_equal(n.H, b.H) and np.array_equal(n.saddles, b.saddles) and n.score == b.score
+        for x, y in zip(n.pose(K, None, 0.1), b.pose(K, None, 0.1)):
+            assert np.array_equal(x, y)
+
+
+def test_relook_puts_the_second_readings_of_a_crop_in_late():
+    """A crop of `relook` that reads the sheet again does not enter the returned list (that is the plane reading's, as
+    with curved=False): the reading goes to `late`."""
+    cv2.setRNGSeed(1)
+    img, tid, geo, _ = _scene(96, 45, "cyl-0.8@45", 2)           # the plane reads nothing here
+    K = np.array([[920.0, 0, img.shape[1] / 2 - 0.5], [0, 920.0, img.shape[0] / 2 - 0.5], [0, 0, 1]])
+    late = []
+    out = sl.relook(img, [], sl.Brown(K), late=late, curved=True, refine=True)
+    ref = sl.relook(img, [], sl.Brown(K), curved=False, refine=True)
+    assert len(out) == len(ref) and all(getattr(d, "_plane", None) is None or d.id != tid for d in out)
+    assert any(d.id == tid for d in late)
+
+
+def test_dedupe_goes_by_the_plane_corners():
+    a, b = _quad((100, 100), 40), _quad((100, 100), 40)
+    a.corners = a.corners + (0, 8.0)          # a measured edge 8 px off: the same tag all the same
+    assert len(st._dedupe([a, b])) == 1
+    c = _quad((100, 106), 40)
+    assert len(st._dedupe([b, c])) == 2
+
+
+def _tracker_with(prev, step=(0.0, 0.0)):
+    tr = st.Tracker()
+    tr.vel, tr._step, tr.predicted = {prev.id: np.zeros(2)}, {prev.id: np.full((4, 2), step)}, True
+    return tr
+
+
+def test_tracker_predicts_from_the_plane_corners(monkeypatch):
+    prev = _quad((300, 200), 60)
+    prev.corners = prev.corners + (25.0, 12.0)          # the measured edge is off the plane
+    img = np.zeros((480, 640), np.uint8)
+    seen = {}
+
+    def fake(gray, *a, **k):
+        seen["off"] = divmod(gray.__array_interface__["data"][0] - img.__array_interface__["data"][0], img.strides[0])
+        return []
+    monkeypatch.setattr(st, "detect", fake)
+    monkeypatch.setattr(st, "_read_predicted", lambda crop, quad, *a, **k: seen.setdefault("quad", quad) is None and [])
+    tr = _tracker_with(prev, (2.0, 1.0))
+    assert tr._roi(img, prev) is None
+    y0, x0 = seen["off"]
+    pad = tr.margin * 60 + 8
+    assert (x0, y0) == (int(270 - pad), int(170 - pad))          # the crop is cut around the plane, not the measured edge
+    p = prev._plane
+    assert np.allclose(seen["quad"] + (x0, y0), p + (2.0, 1.0))
+
+
+def test_read_predicted_measures_the_corners_of_what_it_keeps(monkeypatch):
+    quad = _quad((60, 60), 40)._plane.astype(np.float32)
+    d = _quad((60, 60), 40, 5)
+    del d._plane
+    monkeypatch.setattr(st, "detect", lambda *a, **k: [d])
+    got = []
+    monkeypatch.setattr(st, "_curved_corners", lambda g, ds: got.append(list(ds)))
+    st._read_predicted(np.zeros((120, 120), np.uint8), quad, 40.0, 5, True)
+    assert got == [[d]]
+    got.clear()
+    st._read_predicted(np.zeros((120, 120), np.uint8), quad, 40.0, 5, False)
+    assert got == []
+
+
+def test_edge_strips_that_leave_the_image_are_not_measured(sheet):
+    """A tag cut close to the image border: the replicated border would look like an edge, nothing is measured then."""
+    img, tid, geo, _ = sheet
+    d = _tag(st.detect(img, curved=False), tid, geo, 96)
+    for margin, measured in ((2, False), (12, True)):
+        x0 = int(d.corners.min(0)[0]) - margin
+        crop = np.ascontiguousarray(img[:, x0:])
+        H = np.array([[1, 0, -x0], [0, 1, 0], [0, 0, 1.0]]) @ d.H
+        got = cu.corners(crop, H, d._meas[0], d._meas[1] - (x0, 0))
+        assert (got is not None) == measured
+
+
+def test_a_second_reading_of_the_small_outline_look_only_adds(monkeypatch):
+    """Whatever `_fine_look` returns that is a second reading (it has `_plane`) is kept apart and joined at the end: next
+    to a plane reading of the same ID (8 px away, more than `_dedupe` merges) it is left out."""
+    cv2.setRNGSeed(1)
+    img, tid, geo, _ = _scene(48, 0, "none", 0, 1920, 1080)
+    base = st.detect(img, far_tags=True, curved=False)
+    assert _tag(base, tid, geo, 48) is not None
+    d = _copy(_tag(base, tid, geo, 48))
+    d.corners = d.corners + (8.0, 0.0)
+    d._plane = d.corners
+    monkeypatch.setattr(st, "_fine_look", lambda *a, **k: [d])
+    assert len(st.detect(img, far_tags=True)) == len(base)
+
+
+def test_a_detection_with_a_plane_is_not_measured_again(monkeypatch, sheet):
+    img, tid, geo, _ = sheet
+    d = _copy(_tag(st.detect(img, curved=False), tid, geo, 96))
+    c = _Count(monkeypatch)
+    d._plane = d.corners.copy()
+    st._curved_corners(img, [d])
+    assert c.n == 0
+    del d._plane
+    st._curved_corners(img, [d])
+    assert c.n == 1 and d._plane is not None
