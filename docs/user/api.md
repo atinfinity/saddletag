@@ -13,6 +13,7 @@
 | [`st.auto_work_size`](#stauto_work_size) | `detect` が自動で選ぶ作業画像の長辺 |
 | [`st.Detection`](#stdetection) | 検出 1 件（`pose`、`poses` を含む） |
 | [`st.Tracker`](#sttracker) | 動画で、前のフレームの周辺だけを探す |
+| [`st.Layout`](#stlayout) | 板や箱に並べたタグの配置から、1 つの姿勢を求める（`LayoutPose` を含む） |
 | [`st.set_gamma`](#stset_gamma) | 画像の階調（ガンマ）の指定 |
 | [定数](#定数) | `CODES`、`M`、`N`、`NBITS`、調整用の定数 |
 | [`st.lens`](#stlens) | `detect(lens=...)` に渡すレンズモデル |
@@ -318,6 +319,85 @@ Tracker.pose(d)
 戻り値: `(rvec, tvec)`。直近 5 フレームの投票で、平面の 2 解のうち選ばれたほうです。記憶のない最初のフレームは `Detection.pose` と同じです。
 
 例外: `K` と `size` なしで作った `Tracker` や、`d` が直前の `update` の戻り値でないときは `ValueError`。
+
+## st.Layout
+
+```python
+st.Layout(tags)
+```
+
+タグの配置（ID ごとの位置・向き・大きさ）です。`pose` で、見えているタグのサドル点をまとめて 1 つの姿勢にします。
+
+| 引数 | 型 | 既定 | 意味 |
+|---|---|---|---|
+| `tags` | dict | 必須 | `{id: (rvec, tvec, size)}`。`rvec`（3 個の数。`None` は回転なし）と `tvec`（3 個の数）は、タグの座標系（中心が原点）から配置の座標系への変換。`size` は黒枠の外側の一辺で、`tvec` と同じ単位 |
+
+例外: `tags` が空、ID が 0〜31 の整数でない、`size` が有限の正の数でない、`rvec`・`tvec` が 3 個の有限の数でないと `ValueError`。引数の配列は写して持ちます。
+
+属性: `ids`（タプル）は、配置のタグの ID を昇順に並べたものです。
+
+```python
+lay = st.Layout({3: (None, (0.0, 0.0, 0.0), 0.04), 7: (None, (0.05, 0.0, 0.0), 0.04)})
+print(lay.ids)                                    # (3, 7)
+```
+
+詳しい説明: [複数のタグの配置 Layout](usage.md#複数のタグの配置-layout)。
+
+### Layout.grid
+
+```python
+Layout.grid(ids, size, gap)
+```
+
+| 引数 | 型 | 既定 | 意味 |
+|---|---|---|---|
+| `ids` | 行のリスト | 必須 | 各行は ID のリスト。`None` は空き。行の長さは違ってよい |
+| `size` | float | 必須 | 黒枠の外側の一辺（0 より大きい） |
+| `gap` | float | 必須 | 隣のタグの縁どうしのすき間（0 以上）。`size` と同じ単位 |
+
+戻り値: `Layout`。平らな格子で、全タグが同じ向き・同じ大きさです。原点は格子の中心、軸はタグと同じ向き（x 右、y 下、z 奥）で、タグの中心の間隔は `size + gap` です。
+
+例外: 同じ ID が 2 回ある、ID や `size`、`gap` が不正（`bool` を含む）だと `ValueError`。
+
+```python
+lay = st.Layout.grid([[0, 1, 2], [3, None, 5]], size=0.04, gap=0.01)
+print(lay.ids)                                    # (0, 1, 2, 3, 5)
+```
+
+### Layout.pose
+
+```python
+Layout.pose(dets, K, dist=None)
+```
+
+| 引数 | 型 | 既定 | 意味 |
+|---|---|---|---|
+| `dets` | `Detection` の反復可能なもの | 必須 | 1 フレームの検出（`detect` か `Tracker.update` の戻り値）。配置にない ID は使わない。同じ ID が 2 枚以上あるとその ID は使わない |
+| `K` | (3, 3) の配列 | 必須 | カメラ行列（画素単位） |
+| `dist` | 配列または None | `None` | 歪み係数（`Detection.pose` と同じ） |
+
+戻り値: `LayoutPose`。使えるタグが 0 枚なら `None`。`rvec`、`tvec` は配置の座標系からカメラ座標系への変換で、`Detection.pose` と同じ約束です（どちらも (3, 1)）。使えるタグが 1 枚なら、その `Detection.pose` を配置の座標系へ移した値です。2 枚以上なら全部のタグのサドル点を合わせ込みます。
+
+例外: `K` が有限の 3×3 の行列でない（`fx`、`fy` が 0 以下を含む）と `ValueError`。
+
+```python
+lay = st.Layout.grid([[3]], size=0.10, gap=0.0)
+p = lay.pose(dets, K)                             # dets: 上の st.detect の結果
+print(p.ids, p.rvec.shape)                        # (3,) (3, 1)
+```
+
+### LayoutPose
+
+`Layout.pose` が返す結果です。自分では作りません。属性は次のとおりです。
+
+| 属性 | 型 | 意味 |
+|---|---|---|
+| `rvec` | (3, 1) の配列 | 配置の座標系からカメラ座標系への回転ベクトル（Rodrigues） |
+| `tvec` | (3, 1) の配列 | 配置の原点のカメラ座標系での位置。配置と同じ単位 |
+| `ids` | タプル | 使ったタグの ID（昇順） |
+| `rejected` | タプル | 見えたが使わなかった配置内の ID（昇順）。同じ ID が 2 枚あったタグと、ほかと合わなかったタグ |
+| `rms` | float | 使った点の再投影誤差の RMS [px]。`dist` ありでは、補正後の正規化座標に焦点距離を掛けた値で測るので、歪みが強いと画素の値と少し違う |
+| `scale` | float | 合わせたタグの大きさの倍率。1 枚のときは 1.0。1 から 2% 以上離れていたら、`size` や寸法を疑う目安 |
 
 ## st.set_gamma
 

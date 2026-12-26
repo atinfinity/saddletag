@@ -879,6 +879,54 @@ def fig_getting_started():
     return hcat([a, b, c]), {"tvec": tvec.ravel().tolist(), "frames": len(path), "full": trk.full_frames}
 
 
+# ------------------------------------------------------------------ usage.md: several tags, one pose
+
+def fig_layout_pose(px=18, tilt=20, seed=1):
+    """One frame of a 2x3 board of small tags: the pose of every tag on its own, and the one pose of `Layout.pose`."""
+    f, size, gap = 600.0, 0.04, 0.01
+    K = np.array([[f, 0, 319.5], [0, f, 239.5], [0, 0, 1]])
+    lay = st.Layout.grid([[0, 1, 2], [3, 4, 5]], size, gap)
+    R = cv2.Rodrigues(np.radians(tilt) * np.array([np.cos(0.9), np.sin(0.9), 0.0]))[0] @ cv2.Rodrigues(np.array([0, 0, 0.25]))[0]
+    t = np.array([0.0, 0.0, f * size / px])
+    rng = np.random.default_rng(seed)
+    img = np.full((480, 640), 235.0)
+    for i in lay.ids:
+        Rb, tb, _ = lay._tags[i]
+        tile = rd.render(st.module_matrix(i), size, K, R @ Rb, R @ tb + t, np.full((480, 640), 235, np.uint8), rng, 0.8, 0.0)[0]
+        img = np.minimum(img, tile)
+    img = np.clip(img * 0.75 + 25 + rng.normal(0, 2, img.shape), 0, 255).astype(np.uint8)
+    dets = st.detect(img)
+    p = lay.pose(dets, K)
+    x0, y0, w, h, mag = 260, 193, 120, 94, 5
+
+    def axes(im, rvec, tvec, n):
+        P = cv2.projectPoints(np.float64([[0, 0, 0], [n, 0, 0], [0, n, 0], [0, 0, -n]]), rvec, tvec, K, None)[0].reshape(-1, 2)
+        P = to(P)
+        for q, col in zip(P[1:], ((60, 60, 230), (60, 170, 60), (230, 120, 40))):
+            arrow(im, P[0], q, col, 2, 9.0)
+
+    def rot_err(rvec, Rt):
+        return float(np.degrees(np.linalg.norm(cv2.Rodrigues(cv2.Rodrigues(rvec)[0] @ Rt.T)[0])))
+
+    left, to = zoom(img, x0, y0, w, h, mag)
+    right = left.copy()
+    errs = []
+    for d in sorted(dets, key=lambda d: d.id):
+        r, tv = d.pose(K, None, size)
+        axes(left, r, tv, 0.03)
+        errs.append(rot_err(r, R @ lay._tags[d.id][0]))
+        if errs[-1] > 5:
+            cv2.circle(left, _p(to(cv2.projectPoints(np.zeros((1, 3)), r, tv, K, None)[0].ravel())), int(13 * mag * (1 << SH)), (0, 0, 220), 2, cv2.LINE_AA, SH)
+    axes(right, p.rvec, p.tvec, 0.05)
+    e = rot_err(p.rvec, R)
+    bad = sum(x > 5 for x in errs)
+    a = caption(titled(left, "each tag on its own: Detection.pose()"), [f"{bad} of {len(errs)} tags is tilted the wrong way (red circle)",
+                                                                         f"rotation error: {min(errs):.1f} to {max(errs):.1f} deg"])
+    b = caption(titled(right, "all tags together: Layout.pose()"), [f"one pose from {len(p.ids)} tags, at the centre of the board",
+                                                                    f"rotation error: {e:.2f} deg"])
+    return hcat([a, b]), dict(errs=[round(x, 2) for x in errs], layout=round(e, 3), used=p.ids)
+
+
 # ------------------------------------------------------------------ 11. Tracker ROI (algorithm.md 11)
 def fig_tracker_roi():
     Kc = K
@@ -1359,6 +1407,7 @@ FIGURES = {
     "saddle_window": fig_saddle_window,
     "dense_fit": fig_dense_fit,
     "lens_view": fig_lens_view,
+    "layout_pose": fig_layout_pose,
     "tracker_roi": fig_tracker_roi,
     "detection_fields": fig_detection_fields,
     "coords": fig_coords,

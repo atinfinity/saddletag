@@ -21,6 +21,7 @@
 - **姿勢の点が多い**: AprilTag や ArUco のように外枠の 4 隅ではなく、内部のサドル点（ID によって 24〜36 点）から姿勢を求める。
 - **しきい値を使わない読み取り**: 各ビットは対角どうしの明るさの差の符号で読むので、白飛びやむらで明るさがずれても値が変わりにくい（タグの候補を探す段では二値化を使う）。
 - **ぼけたまま合わせ込む**: ぼけたタグは、既知の模様全体をガウス＋直線ブレのモデルで画像に合わせ込む。
+- 板や箱に並べた複数のタグから、1 つの姿勢を求められる。`st.Layout`（タグの配置）と `Layout.pose(dets, K, dist)` で、小さいタグの傾きの取り違えも減る（合成画像での結果）。
 - 動画では `st.Tracker()` が前フレームの周辺だけを探す。追跡中に指が枠にかかったタグは、その周辺だけ自動で読み直す。1 枚の画像でも、何も見つからなかったフレームだけ、枠の一部が隠れたタグを自動で立て直す（`occluded=False` で止める）。魚眼・広角レンズ（`lens=...`）の読み直しもある。
 - Python + OpenCV + numpy だけで動き、`pip install saddletag` で入る。1280×720 の鮮明な画像で 1 フレーム約 2.3 ms（Apple M3、単一スレッド）。
 
@@ -51,7 +52,7 @@
 - 大きく傾けると ArUco より落ちます。画面に出したタグを映り込みのある状態で 70° 以上傾けた場合に差が大きく（1.0 m・75° で 60%、ArUco は 70%。70° では 92% と 97%）、紙でも 75° では既定の検出率が 74%（ArUco は 84%）です。
 - 紙のタグが窓を背にして暗く写る逆光では、ふつうの二値化だけでは、窓がタグの後ろにあるときに読めません（合成。タグの白が窓のないときより 4 段暗く写る EV-4 の窓がタグの後ろにあるときは 15%、ArUco は 67%）。明るい画素を除いて見直すと 86% に上がります。この見直しは、何も見つからなかったフレームでは既定で走り、`backlight=True` ならほかのタグが読めたフレームでも走ります（画面の 2% 以上が飽和した画像は検出が約 2.5 倍遅くなります）。6 段暗く写る EV-6 も、暗いタグに合わせた最後の見直しで 0% から 89% になります（窓の輝度がタグの白の 256 倍で 8 段暗い EV-8 は読めません）。別の ID は返しません。定数の大半が推測のモデルでの比較で、実機では未検証です。
 - 円盤状の強いピンぼけ（半径がモジュールの 1 倍）では、検出率が 4 割ほどに落ちます（鮮明な画像は 96%。ArUco は 20%）。別の ID は返しません。
-- 直線ブレのある画像では、処理時間が ArUco より少し長くなります（1280×720 の直線ブレ 12 px で 4.6 ms、ArUco は 4.3 ms）。
+- 直線ブレのある画像では、処理時間が鮮明な画像の約 2 倍になります（1280×720 の直線ブレ 12 px で 4.4 ms。ArUco も同じ 4.4 ms）。
 
 詳しくは [既知の弱点](https://atinfinity.github.io/saddletag/user/limitations/) にあり、全体の見どころはプロジェクトページの [トップ](https://atinfinity.github.io/saddletag/) にあります。
 
@@ -102,7 +103,7 @@ for d in st.detect(gray):
 |---|---|
 | [はじめに](https://atinfinity.github.io/saddletag/user/getting-started/) | インストール、タグの印刷、1 枚の画像での検出、姿勢推定、動画での追跡 |
 | [マーカーの作り方](https://atinfinity.github.io/saddletag/user/markers/) | マーカーの各部分、作り方（`saddletag gen`）、大きさの選び方、印刷と画面表示の注意 |
-| [使い方](https://atinfinity.github.io/saddletag/user/usage/) | API（`detect` の引数、戻り値、`Tracker`、レンズモデル、調整用の定数） |
+| [使い方](https://atinfinity.github.io/saddletag/user/usage/) | API（`detect` の引数、戻り値、`Tracker`、複数のタグの配置 `Layout`、レンズモデル、調整用の定数） |
 | [API リファレンス](https://atinfinity.github.io/saddletag/user/api/) | 公開の関数・クラス・定数の書式、引数、戻り値、例外 |
 | [評価](https://atinfinity.github.io/saddletag/user/evaluation/) | 合成画像での評価（AprilTag 3、ArUco との比較）、自然画像での誤検出 |
 | [既知の弱点](https://atinfinity.github.io/saddletag/user/limitations/) | 苦手な条件と、その測定 |

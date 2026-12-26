@@ -16,10 +16,10 @@ def _load():
 
 
 def test_doc_figures(tmp_path):
-    """All 20 figures are drawn (failure, defocus, uneven and backlight figures with 2 images per condition) and stay small."""
+    """All 21 figures are drawn (failure, defocus, uneven and backlight figures with 2 images per condition) and stay small."""
     mod = _load()
     stats = mod.main(tmp_path, n=2)
-    assert sorted(stats) == sorted(mod.FIGURES) and len(stats) == 20
+    assert sorted(stats) == sorted(mod.FIGURES) and len(stats) == 21
     for name, (path, shape, _) in stats.items():
         img = cv2.imread(str(path))
         assert img is not None and img.shape == shape, name
