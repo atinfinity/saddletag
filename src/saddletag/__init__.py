@@ -1283,13 +1283,12 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     read as a normal tag (without the decodings for blurred and defocused frames, which read wrong words under the
     crop's one-way blur) and, when that finds nothing, at STEEP_LEVELS of a threshold between its dark and its bright
     grey level. What it reads must be thin in the image (the long axis of the quadrilateral at least STEEP_MIN_ASPECT
-    times the short axis: a small tag seen from the front is not added, far_tags=False is not broken) and
-    correlate at least STEEP_MIN_SCORE0 with the pattern (STEEP_MIN_SCORE2 with corrected bits). It only adds: what True reads stays as it is. Not made with
-    refine=False, small_tags="off", `lens` or in nested calls (and `Tracker` does not take it). Cost: a frame
-    takes longer by a median of 5.4 ms (95%: 9.1 ms) at a 1280 px long side and 8.4 ms (12.6 ms) at 1920 px, with or
-    without a tag. Any other string raises
-    ValueError. The results and the speed of None, False and True do not change. (Final values: see
-    docs/user/limitations.md; to be filled in.)
+    times the short axis: a small tag seen from the front is not added, far_tags=False is not broken) and correlate at
+    least STEEP_MIN_SCORE0 with the pattern (STEEP_MIN_SCORE2 with corrected bits). It only adds: what True reads
+    stays as it is. Not made with refine=False, small_tags="off", `lens` or in nested calls (and `Tracker` does not
+    take it). Cost: a frame takes longer by a median of 5.4 ms (95%: 9.1 ms) at a 1280 px long side and 8.4 ms (12.6
+    ms) at 1920 px, with or without a tag. Any other string raises ValueError. The results and the speed of None,
+    False and True do not change. (Final values: see docs/user/limitations.md; to be filled in.)
 
     tilted=True: a tag seen at a very flat angle (about 70 degrees or more from the camera axis) is a thin
     sliver whose outline the first pass cannot turn into a quad. Up to TILT_MAX of the outlines that did not

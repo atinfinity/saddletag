@@ -290,7 +290,7 @@ def test_the_ratio_is_the_same_for_every_direction_of_the_tilt():
 FAKE = ["11101100", "10001101", "00111111", "10000111", "10001110", "10110101", "11000100", "10101110"]
 
 
-@pytest.mark.parametrize("seed", [6, 10])
+@pytest.mark.parametrize("seed", [6, 10])     # noise seeds with which the look reads the grid when there is no floor (4 of 10 do)
 def test_a_random_grid_that_hits_a_word_is_not_added(monkeypatch, seed):
     """The weak part of an exact read: the pattern of the ID correlates less with a grid that only happens to fit."""
     mods = np.pad(np.array([[int(c) for c in r] for r in FAKE], np.uint8), 1)
