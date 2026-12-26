@@ -22,6 +22,7 @@ FIELDS = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "sc
 
 
 def _scene(seed, size, tilt, cid, i, blur=0.0):
+    cv2.setRNGSeed(seed * 1000 + i)                 # render() draws from OpenCV's global generator: fix it, not the test order
     sc, ids, phi0, sign = pc.scene_of(seed, size, tilt, i)
     geo = pc.geometry(sc, None if cid == "none" else pc.COND[cid], phi0, sign, st.M)
     mods = ed.modules_of("SaddleTag", ids["SaddleTag"])
@@ -82,15 +83,72 @@ def test_remeas_picks_the_right_solution_where_meas_has_no_answer(fixed):
     assert d._poses_ev(Km, None, SIZE)[1] is True
 
 
-def test_remeas_changes_nothing_else(fixed):
+def test_remeas_changes_nothing_else(fixed, monkeypatch):
+    """The detections are the same as when `_remeasure` does nothing: every other field bit for bit, and the count."""
     d, img, Km, Rt, *_ = fixed
-    e = _copy(d, _remeas=None)
-    for f in FIELDS + ("_meas",):
-        assert _same(getattr(d, f), getattr(e, f)), f
+    got = st.detect(img)
+    assert any(x._remeas is not None for x in got)
+    monkeypatch.setattr(st, "_remeasure", lambda *a, **k: None)
+    ref = st.detect(img)
+    assert len(got) == len(ref) and all(x._remeas is None for x in ref)
+    for x, y in zip(got, ref):
+        for f in FIELDS + ("_meas",):
+            assert _same(getattr(x, f), getattr(y, f)), f
     obj = d.obj_modules.reshape(-1, 1, 2)
     pts, keep = st._measure(img, d.H, obj)                                        # the saddles `_remeas` holds: measured at the final H
     assert np.abs(pts[keep].reshape(-1, 2) - d._remeas[1]).max() < 1e-2
     assert np.array_equal(d.obj_modules[keep], d._remeas[0])
+
+
+def test_remeasure_needs_twelve_points(fixed, monkeypatch):
+    d, img, *_ = fixed
+    real = st._measure
+    obj = d.obj_modules.reshape(-1, 1, 2)
+    for n, want in ((11, False), (12, True)):
+        def meas(im, H, o, n=n):
+            pts, keep = real(im, H, o)
+            keep = np.zeros(len(o), bool)
+            keep[:n] = True
+            return pts, keep
+        monkeypatch.setattr(st, "_measure", meas)
+        e = _copy(d, _remeas=None)
+        st._remeasure(img, e, obj, None)
+        assert (e._remeas is not None) is want, n
+        if want:
+            assert len(e._remeas[0]) == 12
+
+
+@pytest.fixture(scope="module")
+def stale():
+    """A tag with a `_meas` that the dense fit left behind (G2) and whose `_meas` gives no answer: 777, cyl-0.8@0, tilt 0, image 5."""
+    img, Km, Rt, tid, c = _scene(777, 48, 0, "cyl-0.8@0", 5)
+    d = _find(img, tid, c, 48)
+    assert d is not None
+    return d, img, Km, Rt
+
+
+def test_a_stale_meas_is_measured_again_and_picked_at_ratio_1_3(stale):
+    d, img, Km, Rt = stale
+    assert d._meas is not None and d._remeas is not None and len(d._remeas[0]) >= st._PICK_MIN_PTS
+    mod, pts = d._meas
+    pr = cv2.perspectiveTransform(mod.reshape(-1, 1, 2).astype(np.float64), d.H).reshape(-1, 2)
+    assert np.sqrt(((pts - pr) ** 2).sum(1).mean()) / st._geom(d.H)[1] >= st._PICK_STALE      # `_meas` is stale: that is why
+    e = _copy(d, _remeas=None)                                                                # what main does
+    assert e._pick(Km, None, SIZE, e.poses(Km, None, SIZE)) is None                           # `_meas` has no answer
+    assert _rot(e.pose(Km, None, SIZE)[0], Rt) > 20
+    assert _rot(d.pose(Km, None, SIZE)[0], Rt) < 20 and d._poses_ev(Km, None, SIZE)[1] is True
+
+
+def test_the_ratio_limit_for_a_stale_meas_is_1_3(monkeypatch):
+    """778, cyl-0.8@45, tilt 0, image 10: a stale `_meas`, the remeasured fit is 1.19 times better (1.1 <= 1.19 < 1.3): no pick."""
+    img, Km, Rt, tid, c = _scene(778, 48, 0, "cyl-0.8@45", 10)
+    d = _find(img, tid, c, 48)
+    assert d is not None and d._meas is not None and d._remeas is not None
+    assert d._poses_ev(Km, None, SIZE)[1] is False
+    e = _copy(d, _remeas=None)
+    assert np.array_equal(d.pose(Km, None, SIZE)[0], e.pose(Km, None, SIZE)[0])
+    monkeypatch.setattr(st, "_PICK_RATIO3", 1.1)                                              # the limit is what keeps it out
+    assert d._poses_ev(Km, None, SIZE)[1] is True
 
 
 def test_meas_is_asked_first():
@@ -207,6 +265,35 @@ def test_tracker_pose_follows_remeas(fixed):
     out = [x for x in trk.update(img) if x.id == tid]
     x = out[0]
     assert np.array_equal(trk.pose(x)[0], x.pose(Km, None, SIZE)[0])             # the first frame is d.pose()
-    if x._remeas is not None and x._meas is None:
-        assert _rot(trk.pose(x)[0], Rt) < 20
-        assert x._poses_ev(Km, None, SIZE)[1] is True
+    assert x._remeas is not None and x._meas is None
+    assert _rot(trk.pose(x)[0], Rt) < 20
+    assert x._poses_ev(Km, None, SIZE)[1] is True
+
+
+def test_lens_loses_meas_and_remeas_together(monkeypatch):
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import test_lens as tl
+    img, tid, _, _ = tl._edge_tag(29)
+    real, real_to = st.detect, sl.to_image
+    for have_meas, lost, want_meas, want_rem in ((True, "meas", False, False), (True, "rem", False, False), (True, None, True, True),
+                                                 (False, "rem", False, False), (False, None, False, True)):
+        marks = {"meas": [], "rem": []}
+
+        def detect(*a, **k):
+            ds = real(*a, **k)
+            for d in ds:
+                m, r = d.saddles.copy(), d.saddles.copy()
+                marks["meas"].append(m)
+                marks["rem"].append(r)
+                d._meas = (d.obj_modules.copy(), m) if have_meas else None
+                d._remeas = (d.obj_modules.copy(), r)
+            return ds
+
+        def to_image(lens, v, pts):
+            out = real_to(lens, v, pts)
+            return out * np.nan if lost and any(pts is a for a in marks[lost]) else out
+        monkeypatch.setattr(st, "detect", detect)
+        monkeypatch.setattr(sl, "to_image", to_image)
+        ds = [d for d in sl.relook(img, [], sl.Fisheye(tl.KF)) if d.id == tid]
+        assert ds, (have_meas, lost)
+        assert (ds[0]._meas is not None) is want_meas and (ds[0]._remeas is not None) is want_rem, (have_meas, lost)
