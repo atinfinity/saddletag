@@ -80,7 +80,12 @@ AprilTag や ArUco は、外枠の 4 隅から姿勢を求め、白黒のしき�
 |---|---|
 | [はじめに](user/getting-started.md) | インストール、タグの印刷、1 枚の画像での検出、姿勢推定、動画での追跡 |
 | [マーカーの作り方](user/markers.md) | マーカーの各部分、作り方（コマンドラインの `saddletag gen`、Python）、大きさの選び方、印刷と画面表示の注意、タブレット用の表示ページ |
-| [使い方](user/usage.md) | 入力の前提（歪みの補正）、API（`detect` の引数、戻り値、`Tracker`、レンズモデル、調整用の定数）、コマンドライン |
+| [使い方](user/usage.md) | マーカーの生成、`detect` の引数の一覧、戻り値、コマンドライン |
+| [レンズの歪みと魚眼](user/lens.md) | 歪みの補正の手順、魚眼・広角画像をそのまま読む `lens=` |
+| [検出の引数](user/detect-options.md) | `detect` の引数ごとの働き、費用、使いどころ |
+| [姿勢と配置](user/pose.md) | `pose`、`poses`、誤差の見積もり `pose_cov`、複数のタグの配置 `Layout` |
+| [動画 Tracker](user/tracker.md) | 動画での追跡、見失ったときの探し直し、動きのゆがみの補正 |
+| [階調と調整用の定数](user/tuning.md) | `set_gamma` と、書き換えられる定数 |
 | [API リファレンス](user/api.md) | 公開している関数・クラス・定数の書式、引数（型、既定値、単位）、戻り値、例外、短い例 |
 | [評価](user/evaluation.md) | 合成画像での評価（AprilTag 3、ArUco との比較）、難しい条件と魚眼カメラでの検出例、自然画像での誤検出 |
 | [既知の弱点](user/limitations.md) | 苦手な条件と、その測定 |

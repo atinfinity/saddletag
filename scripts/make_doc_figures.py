@@ -1,5 +1,5 @@
-"""Render the explanatory figures of docs/README.md (top page), docs/dev/algorithm.md, docs/user/usage.md, docs/user/getting-started.md and
-docs/user/limitations.md into docs/img/.
+"""Render the explanatory figures of docs/README.md (top page), docs/dev/algorithm.md, docs/user/usage.md, docs/user/pose.md, docs/user/lens.md,
+docs/user/getting-started.md and docs/user/limitations.md into docs/img/.
 
     uv run python scripts/make_doc_figures.py [--out docs/img] [--only algo_marker_structure decode ...] [--n 20]
 
@@ -744,7 +744,7 @@ def fig_detection_fields():
     return hcat([a, panel]), {"n_saddles": len(d.saddles), "score": d.score}
 
 
-# ------------------------------------------------------------------ 9. coordinate systems (usage.md, getting-started.md)
+# ------------------------------------------------------------------ 9. coordinate systems (pose.md, getting-started.md)
 def _project_iso(P, o, s):
     """Simple oblique drawing of a 3-D point (x right, y down, z away) on a 2-D canvas."""
     P = np.asarray(P, float)
@@ -879,7 +879,7 @@ def fig_getting_started():
     return hcat([a, b, c]), {"tvec": tvec.ravel().tolist(), "frames": len(path), "full": trk.full_frames}
 
 
-# ------------------------------------------------------------------ usage.md: several tags, one pose
+# ------------------------------------------------------------------ pose.md: several tags, one pose
 
 def fig_layout_pose(px=18, tilt=20, seed=1):
     """One frame of a 2x3 board of small tags: the pose of every tag on its own, and the one pose of `Layout.pose`."""

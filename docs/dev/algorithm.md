@@ -162,7 +162,7 @@ $k_c = \min(1,\ (p_{98} - p_{2}) / \mathrm{CONTRAST\_REF})$（`CONTRAST_REF` = 3
 
 #### 既定の自動の見直し（#142）
 
-`tilted=None`（既定）では、第 1 回の検出、小さいタグの見直し、輪郭の見直しのあと、`out` が空で、入れ子の呼び出し（`_k` あり、切り出しの中）でなく、`small_tags != "off"` のときだけ、`_second_pass(gray, _tilt_texture(small_img, TILT_AUTO_LONG), ..., TILT_AUTO_MAX, min2=SMALL_MIN_SCORE2)` を走らせます。輪郭の候補（`_tilt_candidate`）は使いません。`lens.relook` と `Tracker` の切り出しは `tilted=False` を渡します。検出が 1 つでもあるフレームの結果は、`far_tags=True`（下の項）でない限り `tilted=False` と同じです。2 ビット訂正の読みに相関の下限を付けたのは、魚眼 180° の端の一辺 60 px で、下限なしだと別の ID が 1 件出たためです（#132 のテスト）。検出がないフレームの増える費用は、模様の地図（全体に箱型フィルタ 2 回と連結成分 1 回）と最大 2 個の切り出しです（[使い方](../user/usage.md#tilted)）。
+`tilted=None`（既定）では、第 1 回の検出、小さいタグの見直し、輪郭の見直しのあと、`out` が空で、入れ子の呼び出し（`_k` あり、切り出しの中）でなく、`small_tags != "off"` のときだけ、`_second_pass(gray, _tilt_texture(small_img, TILT_AUTO_LONG), ..., TILT_AUTO_MAX, min2=SMALL_MIN_SCORE2)` を走らせます。輪郭の候補（`_tilt_candidate`）は使いません。`lens.relook` と `Tracker` の切り出しは `tilted=False` を渡します。検出が 1 つでもあるフレームの結果は、`far_tags=True`（下の項）でない限り `tilted=False` と同じです。2 ビット訂正の読みに相関の下限を付けたのは、魚眼 180° の端の一辺 60 px で、下限なしだと別の ID が 1 件出たためです（#132 のテスト）。検出がないフレームの増える費用は、模様の地図（全体に箱型フィルタ 2 回と連結成分 1 回）と最大 2 個の切り出しです（[検出の引数](../user/detect-options.md#tilted)）。
 
 - 1 回目の二値化と窓は変えません。窓を小さくする案は、強いブレのタグを大きく落とすため採りませんでした（#109）。
 - `tilted=False` では、増える処理は分岐だけです。`Tracker` と `lens=` には渡しません（切り出しの中では `tilted=False`）。
@@ -517,7 +517,7 @@ $u$ は $m$ の 3 次の多項式（x と y で 10 係数ずつ。四隅の測�
 
 ### 複数のタグの配置（Layout）
 
-`Layout.pose`（`src/saddletag/layout.py`、#228）の解き方です。使い方は [使い方](../user/usage.md#複数のタグの配置-layout) にあります。
+`Layout.pose`（`src/saddletag/layout.py`、#228）の解き方です。使い方は [姿勢と配置](../user/pose.md#複数のタグの配置-layout) にあります。
 
 - 点は、各タグの `obj_modules` を配置の座標系に置いたものです。点のモデルは、タグの中心 `c` のまわりに大きさを `s` 倍した `c + s (X - c)` で、変数は姿勢 6 個と `s` の 7 個です（使うタグが 2 枚以上のとき）。
 - 候補は、モジュールが大きい 3 枚までのタグの IPPE の 2 解（`solvePnPGeneric`）を配置の姿勢に直したものです。回転 3° 以内、位置 1% 以内の重複は 1 つにします。
