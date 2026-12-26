@@ -34,6 +34,7 @@ def test_doc_figures(tmp_path):
     assert s["dense_fit"]["rms1"] < s["dense_fit"]["rms0"]
     assert s["lens_view"]["found"] == 1
     assert s["getting_started"]["frames"] == 30
+    assert s["layout_a4"]["used"] == (1, 2, 3) and s["layout_a4"]["rot"] < 0.1 and s["layout_a4"]["pos"] < 0.5
     for key in ("failures", "defocus", "uneven", "backlight"):
         for count, n, _ in s[key].values():
             assert 0 <= count <= n
