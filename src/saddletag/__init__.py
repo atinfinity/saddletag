@@ -47,7 +47,7 @@ import threading
 import numpy as np
 import cv2
 
-from . import _curved
+from . import _bend, _curved
 
 N = 4                 # blocks per side
 M = 2 * N + 2         # modules per side (incl. border)
@@ -269,12 +269,16 @@ class Detection:
         `K`: 3x3 camera matrix; `dist`: distortion coefficients as for cv2.solvePnP (None or zeros for an undistorted
         image); `size`: outer edge of the black border, in the unit you want `tvec` in.
         For a sharp tag the choice between the two IPPE solutions also looks at the saddles as they were measured
-        (see `poses`); the value returned is always one of the two."""
+        (see `poses`). When the sheet was seen to be bent (`corners` differ from the plane's) and a cylinder fitted to the
+        measured saddles is clearly better than the plane, the value returned is the pose of that surface: its rotation is
+        the plane that fits the surface best and its origin is the tag centre on the sheet; it is then neither of the two
+        solutions of `poses()`. In every other case it is `poses()[0]`, unchanged."""
         meas = getattr(self, "_meas", None)      # absent on a hand-built or old pickled Detection
         rem = getattr(self, "_remeas", None)
         if (meas is not None and len(meas[0]) >= _PICK_MIN_PTS) or (rem is not None and len(rem[0]) >= _PICK_MIN_PTS):
-            sols = self.poses(K, dist, size)
-            return sols[0][0], sols[0][1]
+            bent = []
+            sols = self._poses_ev(K, dist, size, bent)[0]
+            return bent[0] if bent else (sols[0][0], sols[0][1])
         obj = np.c_[(self.obj_modules - M / 2.0) * (size / M), np.zeros(len(self.obj_modules))]
         img = self.saddles.reshape(-1, 1, 2)
         ok, rvec, tvec = cv2.solvePnP(obj, img, K, dist, flags=cv2.SOLVEPNP_IPPE)
@@ -284,14 +288,14 @@ class Detection:
     def poses(self, K, dist, size):
         """Both IPPE solutions, each LM-refined, in IPPE's order: [(rvec, tvec, rms_px), ...] (rms = reprojection RMS in px).
         `K`, `dist`, `size` are as for `pose()`.
-        The first one equals `pose()`. A plane seen from a small tag has two near-mirror solutions;
+        The first one equals `pose()`, except that on a bent sheet whose cylinder fit `pose()` has used (see there) it is the
+        plane solution nearer in rotation to the fitted surface. A plane seen from a small tag has two near-mirror solutions;
         when the two rms values are close, the direction of the tilt is not determined by this image (#45).
         On a curved sheet the saddles rebuilt from the plane fit carry no trace of the bend, and the wrong one of the two can
         fit as well as the right one (#190). When a sharp tag's measured saddles (`_meas`) are fitted clearly better by
         a pose plus a quadratic surface from the second solution, the two are swapped.
         When `_meas` gives no answer, a small tag's saddles measured again at the final `H` (`_remeas`) are asked the same
-        way (#217). Nothing else changes: the values
-        returned are the same two plane solutions, and `saddles`, `H`, `corners` are untouched."""
+        way (#217). The values returned are always the two plane solutions, and `saddles`, `H`, `corners` are untouched."""
         return self._poses_ev(K, dist, size)[0]
 
     def pose_cov(self, K, dist, size):
@@ -301,24 +305,32 @@ class Detection:
         plane solution (`poses()[1]`, the opposite tilt) is outside the 95% range of `cov` but its residual does not rule
         it out; `cov` is then only the spread around the returned solution. `K`, `dist`, `size` are as for `pose()`.
         When `poses()` finds no solution (`pose()` returns NaN), `cov` is a 6x6 array of NaN and `ambiguous` is False.
-        Estimated on synthetic images only (see the user guide)."""
+        Estimated on synthetic images only (see the user guide). `cov` is the one of the first plane solution of `poses()`
+        (a flat-sheet estimate). Where `pose()` is the pose of a fitted cylinder, that solution is the one nearer to it,
+        and `cov` is centred on that plane solution, not on `pose()`; it is not calibrated for the error of the bent sheet's
+        pose."""
         from ._cov import pose_cov
         return pose_cov(self, K, dist, size, self.poses(K, dist, size))
 
     def _pose_sols(self, K, dist, size):
-        """`((rvec, tvec), poses())` with `pose()`'s own value for the first, one `poses()` call when it serves both
-        (`Layout` uses it, so that the surface fit is not run twice)."""
+        """`((rvec, tvec), poses(), bent)` with `pose()`'s own value for the first, one `poses()` call when it serves both
+        (`Layout` uses it, so that the surface fit is not run twice). `bent`: `pose()` is a fitted cylinder's pose."""
         meas = getattr(self, "_meas", None)
         rem = getattr(self, "_remeas", None)
         if (meas is not None and len(meas[0]) >= _PICK_MIN_PTS) or (rem is not None and len(rem[0]) >= _PICK_MIN_PTS):
-            sols = self.poses(K, dist, size)
-            return (sols[0][0], sols[0][1]), sols
-        return self.pose(K, dist, size), self.poses(K, dist, size)
+            bent = []
+            sols = self._poses_ev(K, dist, size, bent)[0]
+            return (bent[0] if bent else (sols[0][0], sols[0][1])), sols, bool(bent)
+        return self.pose(K, dist, size), self.poses(K, dist, size), False
 
-    def _poses_ev(self, K, dist, size):
+    def _poses_ev(self, K, dist, size, bent=None):
         """`poses()` and whether the surface fit voted for the first solution of the result (`ev`). Private: `Tracker`
         uses it so that one surface fit per tag and frame serves both the order and the vote (#193). When `ev` is true,
-        the solution the surface fit supports is `out[0]`."""
+        the solution the surface fit supports is `out[0]`. When the cylinder fit is used (`_bend_pose`) the solution nearer
+        to the fitted surface is put first (over what `_pick` said; `ev` is still `_pick`'s) and, if `bent` is a list,
+        the pose of the fitted surface `(rvec, tvec)` is appended to it. When `ev` is true and the cylinder is used, the
+        vote goes to the solution the cylinder chose (`out[0]`); if its direction disagrees with `_pick`'s, it is not the solution
+        `_pick` chose."""
         obj = np.c_[(self.obj_modules - M / 2.0) * (size / M), np.zeros(len(self.obj_modules))]
         img = self.saddles.reshape(-1, 1, 2)
         _, rvecs, tvecs, _ = cv2.solvePnPGeneric(obj, img, K, dist, flags=cv2.SOLVEPNP_IPPE)
@@ -329,8 +341,9 @@ class Detection:
             out.append((r, t, float(np.sqrt(((p - img.reshape(-1, 2)) ** 2).sum(1).mean()))))
         meas = getattr(self, "_meas", None)
         v = None
+        pq = []       # the surface coefficients of `_pick`'s fit on `_meas`, the start of `_bend_pose` (one fit serves both)
         if len(out) == 2 and meas is not None and len(meas[0]) >= _PICK_MIN_PTS:
-            v = self._pick(K, dist, size, out, meas, _PICK_RMS, _PICK_RATIO, _PICK_BLUR)
+            v = self._pick(K, dist, size, out, meas, _PICK_RMS, _PICK_RATIO, _PICK_BLUR, pq)
         rem = getattr(self, "_remeas", None)
         if v is None and len(out) == 2 and rem is not None and len(rem[0]) >= _PICK_MIN_PTS:
             # second ask (#217): the saddles measured again at the final `H`, only when `_meas` gave no answer.
@@ -338,17 +351,25 @@ class Detection:
             first = meas is None
             v = self._pick(K, dist, size, out, rem, _PICK_RMS2, _PICK_RATIO2 if first else _PICK_RATIO3,
                            _PICK_BLUR2 if first else _PICK_BLUR)
+        ev = v is not None
+        if len(out) == 2 and meas is not None:
+            b = self._bend_pose(K, dist, size, out, meas, pq[0] if pq else None)
+            if b is not None:
+                if bent is not None:
+                    bent.append(b[1:])
+                v = b[0]
         if v == 1:
             out = out[::-1]
-        return out, v is not None
+        return out, ev
 
-    def _pick(self, K, dist, size, sols, meas=None, rms_max=None, ratio_min=None, blur_max=None):
+    def _pick(self, K, dist, size, sols, meas=None, rms_max=None, ratio_min=None, blur_max=None, coef=None):
         """None when the surface fit gives no clear answer (#190); else 0 / 1: the plane solution (index in `sols`) the
         better surface fit supports, and which should come first. Fits pose + z = (a x^2 + b x y + c y^2) / size
         to the measured saddles from each solution; it supports the solution nearer in rotation to the better fit, when
         that fit is under `_PICK_RMS` of a module and `_PICK_RATIO` times better than the other fit; no answer when the
         dense fit found the tag blurred by `blur_max` modules or more. `meas` = (modules, points) to fit (default `_meas`);
-        the limits default to `_PICK_RMS`, `_PICK_RATIO`, `_PICK_BLUR`."""
+        the limits default to `_PICK_RMS`, `_PICK_RATIO`, `_PICK_BLUR`. `coef`: a list that gets the surface coefficients of the fit
+        (not when the tag is blurred: no fit is made)."""
         mod, pts = self._meas if meas is None else meas
         rms_max = _PICK_RMS if rms_max is None else rms_max
         ratio_min = _PICK_RATIO if ratio_min is None else ratio_min
@@ -361,12 +382,52 @@ class Detection:
             (pts - (K[0, 2], K[1, 2])) / (K[0, 0], K[1, 1])
         f = float(K[0, 0])
         Rs = [cv2.Rodrigues(np.asarray(r, np.float64))[0] for r, _, _ in sols]
-        Rf, rms = _curved_fit(xy, pn, f, size, Rs, [np.ravel(t) for _, t, _ in sols])
+        Rf, rms, *q = _curved_fit(xy, pn, f, size, Rs, [np.ravel(t) for _, t, _ in sols], coef=coef is not None)
+        if coef is not None:
+            coef.append(q[0])
         b = int(rms[1] < rms[0])
         if not rms[1 - b] >= ratio_min * rms[b] or not rms[b] < rms_max * mpx:
             return None
         near = [float(np.trace(Rs[j].T @ Rf[b])) for j in (0, 1)]       # larger trace = nearer rotation
         return int(near[1] > near[0])
+
+    def _bend_pose(self, K, dist, size, sols, meas, pq=None):
+        """None, or `(first, rvec, tvec)`: the pose of a cylinder fitted to the measured saddles `meas`, for a sheet seen to
+        be bent. `first` (0 / 1): the plane solution of `sols` nearer in rotation to it. The rotation is that of the plane
+        fitted best to the surface, `tvec` is the tag centre on the surface (camera frame, unit of `size`). Used only when
+        `corners` differ from the plane's (`_plane`) by a smooth displacement (not the waving-sheet read), 12 or more saddles were measured, and the cylinder fits under
+        `_BEND_RMS` of a module and `_BEND_RATIO` times better than the best plane through the same points. `dist` is
+        removed from the points first (None: the points are used as they are). `pq`: the surface coefficients of `_pick`'s fit on
+        the same points, when it made one (else they are fitted here). None also for a result that is not finite."""
+        plane = getattr(self, "_plane", None)
+        if plane is None or isinstance(plane, _WavePlane) or len(meas[0]) < _PICK_MIN_PTS or np.allclose(self.corners, plane):
+            return None
+        mod_px = float(np.linalg.norm(np.roll(plane, -1, 0) - plane, axis=1).mean()) / M
+        m = np.asarray(meas[0], np.float64)
+        pts = np.asarray(meas[1], np.float64)
+        K = np.asarray(K, np.float64)
+        if not mod_px > 0:
+            return None
+        try:
+            with np.errstate(all="ignore"):
+                pix = pts if dist is None else cv2.undistortPoints(pts.reshape(-1, 1, 2), K, dist, P=K).reshape(-1, 2)
+                Hm = cv2.findHomography(m, pix, 0)[0]
+                if Hm is None:
+                    return None
+                plane_rms = float(np.sqrt(((cv2.perspectiveTransform(m.reshape(-1, 1, 2), Hm).reshape(-1, 2) - pix) ** 2)
+                                          .sum(1).mean())) / mod_px
+                rms, Rf, T, _ = _bend.fit(m, pix, K, size, sols, _curved_fit, M, pq)
+        except np.linalg.LinAlgError:
+            return None
+        rms = rms / mod_px
+        b = int(rms[1] < rms[0])
+        if not (np.isfinite(rms[b]) and np.isfinite(Rf[b]).all() and np.isfinite(T[b]).all() and np.isfinite(plane_rms)):
+            return None
+        if not (rms[b] < _BEND_RMS and plane_rms > _BEND_RATIO * rms[b]):
+            return None
+        Rs = [cv2.Rodrigues(np.asarray(r, np.float64))[0] for r, _, _ in sols]
+        near = [float(np.trace(Rs[j].T @ Rf[b])) for j in (0, 1)]
+        return int(near[1] > near[0]), cv2.Rodrigues(Rf[b])[0], T[b].reshape(3, 1).copy()
 
 
 _PICK_MIN_PTS = 12      # measured saddles needed for the surface fit (#190)
@@ -378,14 +439,17 @@ _PICK_RMS2 = 0.07       # the fit must be this good (RMS, module sizes); the loo
 _PICK_RATIO2 = 1.1      # ... and this much better, when there is no `_meas`
 _PICK_RATIO3 = 1.3      # ... and this much better, when `_meas` is there but stale (G2)
 _PICK_BLUR2 = 0.5       # blur limit when there is no `_meas` (G1)
+_BEND_RMS = 0.025       # the cylinder fit of `Detection.pose` must be this good (RMS, in module sizes) ...
+_BEND_RATIO = 2.0       # ... and the plane through the same points this many times worse (a sheet seen to be bent only)
 _PICK_STALE = 0.15      # measure again when `_meas` is this far (RMS, module sizes) from the final `H` (G2)
 
 
-def _curved_fit(xy, pn, f, size, Rs, ts, iters=3):
+def _curved_fit(xy, pn, f, size, Rs, ts, iters=3, coef=False):
     """Levenberg-Marquardt for pose + a quadratic surface z = (a x^2 + b x y + c y^2) / size (mean removed) on the tag
     plane, to the normalised image points `pn`, from each of several starts at once (`Rs`, `ts`: lists of rotation
     matrices and translations). Analytic Jacobian; the rotation is updated on the left, R <- exp(dw) R.
-    Returns (rotation matrices, RMS in px) of the fits."""
+    Returns (rotation matrices, RMS in px) of the fits; with `coef`, also the coefficients `p` (B, 1, 3) of the surface
+    (`_bend` starts from them)."""
     B, n = len(Rs), len(xy)
     q = np.c_[xy[:, 0] ** 2, xy[:, 0] * xy[:, 1], xy[:, 1] ** 2] / size
     q = q - q.mean(0)
@@ -435,7 +499,7 @@ def _curved_fit(xy, pn, f, size, Rs, ts, iters=3):
             c0 = np.where(ok, c2, c0)
         if (small | (lam[:, 0, 0] > 1e4)).all():
             break
-    return R, np.sqrt(c0 / n)
+    return (R, np.sqrt(c0 / n), p) if coef else (R, np.sqrt(c0 / n))
 
 
 def _vertex_index(cnt, approx):
@@ -628,6 +692,11 @@ def _join_late(out, late):
     return out + _dedupe(add)
 
 
+class _WavePlane(np.ndarray):
+    """`_plane` of a tag whose `corners` come from the waving-sheet read (`_curved._wave`). The cylinder fit of `pose()` is
+    not used on it: a waving sheet is not a cylinder, and its corners say nothing of a bend. Kept in `_shift` and `lens`."""
+
+
 def _curved_corners(gray, dets):
     """Measure the corners of the detections on the edge of the sheet (#214). Only a sheet seen to be bent changes
     `corners`; `H`, `saddles` and `_meas` stay, and `_plane` keeps the corners of `H`. A detection that has `_plane`
@@ -640,6 +709,9 @@ def _curved_corners(gray, dets):
         if meas is not None:
             c = _curved.corners(gray, d.H, *meas, max(map(abs, d.blur[:2])) if d.blur else 0.)
             if c is not None:
+                if isinstance(c, _curved.WaveCorners):
+                    d._plane = d._plane.view(_WavePlane)
+                    c = np.asarray(c)         # `corners` stay a plain array
                 d.corners = c
 
 
@@ -3057,17 +3129,18 @@ class Tracker:
                 old = self._rs[d.id]
                 rh = [(old[0][0], dt)] + ([(old[1][0], old[0][1])] if len(old) > 1 else [])   # gap now-prev, then prev-prev2
                 e = _rs_corrected(d, rh, r, h)
-            sols, ev = e._poses_ev(self.K, self.dist, self.size)
+            bent = []
+            sols, ev = e._poses_ev(self.K, self.dist, self.size, bent)
             if len(sols) < 2 or count[d.id] > 1:     # one solution, or the same ID twice in this frame: no memory
                 self._mem.pop(d.id, None)
-                self._pose[id(d)] = (sols[0][0], sols[0][1])
+                self._pose[id(d)] = bent[0] if bent else (sols[0][0], sols[0][1])
                 self._cov_src[id(d)] = (e, sols, 0)
                 continue
             prev, hist = self._mem.get(d.id, (None, []))
             k, prev, hist = _vote_step(prev, hist, [s[0] for s in sols], [s[2] for s in sols], ev)
             self._mem[d.id] = (prev, hist)
-            self._pose[id(d)] = (sols[k][0], sols[k][1])
-            self._cov_src[id(d)] = (e, sols, k)
+            self._pose[id(d)] = bent[0] if bent else (sols[k][0], sols[k][1])    # a fitted surface goes before the vote
+            self._cov_src[id(d)] = (e, sols, 0 if bent else k)    # a fitted surface: the plane solution `poses()` puts first
         for i in set(self._mem) - {d.id for d in out}:
             del self._mem[i]
         if r != 0.0:
@@ -3085,6 +3158,8 @@ class Tracker:
         not all: four or more frames of a plane that fits the other solution well can still outweigh it.
         The first frame of an ID (no memory) gives the first IPPE solution, the same
         pose as `d.pose(K, dist, size)`; so does an ID that appears twice in one frame, and its memory is dropped.
+        Where `d.pose()` is the pose of a fitted cylinder (#231) that pose is returned in every frame, whatever the vote says
+        (the vote still runs on the two plane solutions); the value can jump when that use starts or stops.
         With `rolling_shutter` it is the pose at the time the row of the tag's centre was read, from the corrected saddles (see the class).
         Raises ValueError without `K` and `size`, or when `d` is not from the last `update()`."""
         if self.K is None or self.size is None:
@@ -3096,8 +3171,9 @@ class Tracker:
     def pose_cov(self, d):
         """`(cov, ambiguous)` of the pose `pose(d)` returns (after the vote and the `rolling_shutter` correction), as
         `Detection.pose_cov` (a 6x6 covariance of a small rotation from the left and a shift, in camera axes). `ambiguous`
-        looks at this frame only: it can be True when the vote has settled the tilt. Computed when called. Raises ValueError
-        as `pose()` does."""
+        looks at this frame only: it can be True when the vote has settled the tilt. In a frame that returned the pose of a
+        fitted surface (#231) it is around the plane solution nearer to that pose (`Detection.poses()[0]`). Computed when
+        called. Raises ValueError as `pose()` does."""
         self.pose(d)
         from ._cov import pose_cov
         e, sols, k = self._cov_src[id(d)]

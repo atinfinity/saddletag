@@ -218,7 +218,7 @@ def _back(lens, v, d, sad, cor):
     plane = getattr(d, "_plane", None)
     if plane is not None:
         p2 = to_image(lens, v, plane)          # the corners of the plane, kept apart from the measured edge (#214)
-        d._plane = p2 if np.isfinite(p2).all() else cor
+        d._plane = np.asarray(p2 if np.isfinite(p2).all() else cor).view(type(plane))
     meas = getattr(d, "_meas", None)
     rem = getattr(d, "_remeas", None)
     m = to_image(lens, v, meas[1]) if meas is not None else None

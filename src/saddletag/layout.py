@@ -209,15 +209,19 @@ class Layout:
     def _single(self, d, K, dist, rejected, extra=()):
         """The pose of one tag, moved to the layout frame (`Detection.pose()`, not refitted)."""
         Rb, tb, size = self._tags[d.id]
-        (r, t), sols = d._pose_sols(K, dist, size)
+        (r, t), sols, bent = d._pose_sols(K, dist, size)
         r, t = np.asarray(r, np.float64).reshape(3, 1), np.asarray(t, np.float64).reshape(3, 1)
         obj = np.c_[(d.obj_modules - M / 2.0) * (size / M), np.zeros(len(d.obj_modules))]
-        p = cv2.projectPoints(obj, r, t, K, dist)[0].reshape(-1, 2)
+        # `rms` and `cov` are those of the plane solution nearer to `pose()` (`sols[0]`): the pose of a fitted surface (`bent`) is not a pose
+        # of the flat tag. For a tag whose order differs from main they differ from main's values.
+        rp, tp = (np.asarray(sols[0][0], np.float64).reshape(3, 1), np.asarray(sols[0][1], np.float64).reshape(3, 1)) if bent else (r, t)
+        p = cv2.projectPoints(obj, rp, tp, K, dist)[0].reshape(-1, 2)
         rms = float(np.sqrt(((p - d.saddles) ** 2).sum(1).mean()))
         Rc = cv2.Rodrigues(r)[0] @ Rb.T
         cov, amb = pose_cov(d, K, dist, size, sols)
+        Rcp = cv2.Rodrigues(rp)[0] @ Rb.T       # `cov` is that of the plane solution
         return LayoutPose(cv2.Rodrigues(Rc)[0].reshape(3, 1), (t.ravel() - Rc @ tb).reshape(3, 1), (d.id,),
-                          tuple(sorted(set(rejected) | set(extra))), rms, 1.0, to_layout_frame(cov, Rc, tb), amb)
+                          tuple(sorted(set(rejected) | set(extra))), rms, 1.0, to_layout_frame(cov, Rcp, tb), amb)
 
     def _multi(self, use, K, dist, dup):
         T = len(use)
