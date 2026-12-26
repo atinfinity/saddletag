@@ -22,6 +22,7 @@ TID = 5
 
 def _scene(occ=None, tilt=20, bg=None, size=0.1, dist=0.5):
     bg = np.full((480, 640), 120, np.uint8) if bg is None else bg
+    cv2.setRNGSeed(0)       # the noise of render() comes from OpenCV's global generator
     R, t = rd.pose_from(dist, tilt, 30, 10)
     img, Hc = rd.render(st.module_matrix(TID), size, K, R, t, bg, np.random.default_rng(0), occ=occ)
     return img, ef.corners_of(Hc), R, t
@@ -61,10 +62,10 @@ def test_true_quad_reaches_decoding_and_hidden_frame_stops_at_c1():
     img, gt, _, _ = _scene()
     assert ef.run_one(img, TID, gt, {}, upper=True)["lab"] == "D"
     # the black frame hidden along most of one edge: the real outline shrinks (the quad is off, A3), but with the true
-    # quad the frame check is what fails
+    # quad the frame check is what fails (without the rescue of #215, which reads it under some noise)
     hidden, gt, _, _ = _scene(occ=[0.3, -0.02, 0.8, 0.12, 235])
-    assert ef.run_one(hidden, TID, gt, {})["lab"] == "A3"
-    up = ef.run_one(hidden, TID, gt, {}, upper=True)
+    assert ef.run_one(hidden, TID, gt, dict(occluded=False))["lab"] == "A3"
+    up = ef.run_one(hidden, TID, gt, dict(occluded=False), upper=True)
     assert (up["hit"], up["lab"]) == (0, "C1")
 
 

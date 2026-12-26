@@ -268,9 +268,17 @@ def relook(gray, dets, lens, work_size=None, late=None, **kw):
                 p2 = to_image(lens, v, plane)          # the corners of the plane, kept apart from the measured edge (#214)
                 d._plane = p2 if np.isfinite(p2).all() else cor
             meas = getattr(d, "_meas", None)
+            rem = getattr(d, "_remeas", None)
+            m = to_image(lens, v, meas[1]) if meas is not None else None
+            m_ok = m is not None and np.isfinite(m).all()
+            r = to_image(lens, v, rem[1]) if rem is not None else None
+            r_ok = r is not None and np.isfinite(r).all()
+            if meas is not None and rem is not None and not (m_ok and r_ok):
+                m_ok = r_ok = False      # a stale `_meas` and its `_remeas` go together: when one is lost, keep neither
             if meas is not None:
-                m = to_image(lens, v, meas[1])
-                d._meas = (meas[0], m) if np.isfinite(m).all() else None
+                d._meas = (meas[0], m) if m_ok else None
+            if rem is not None:
+                d._remeas = (rem[0], r) if r_ok else None
             if any(o.id == d.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o) for o in sink):
                 continue
             sink.append(d)

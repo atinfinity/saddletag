@@ -1,5 +1,6 @@
 """Occlusion benchmark: a uniform gray rectangle covers part of the tag.
-"SaddleTag" is the default detect(); "SaddleTag occluded" is detect(..., occluded=True) on the same image."""
+"SaddleTag" is the default detect() (occluded=None, automatic); "SaddleTag off" is detect(..., occluded=False)
+and "SaddleTag occluded" is detect(..., occluded=True), both on the same image."""
 import json, sys
 import numpy as np, cv2
 from pathlib import Path
@@ -41,7 +42,8 @@ def main(N):
                 occ = occluder(rng, mode, frac)
                 sid = int(rng.integers(0, len(st.CODES))); aid = int(rng.integers(0, 250))
                 img, Hc = rd.render(st.module_matrix(sid), B.SIZE, B.K, R, t, bg, rng, occ=occ)
-                res = {"SaddleTag": B.run_saddle(img, sid, Hc, 640),
+                res = {"SaddleTag off": B.run_saddle(img, sid, Hc, 640, occluded=False),
+                       "SaddleTag": B.run_saddle(img, sid, Hc, 640),
                        "SaddleTag occluded": B.run_saddle(img, sid, Hc, 640, occluded=True)}
                 img, Hc = rd.render(B.mods(B.AR_DICT, aid), B.SIZE, B.K, R, t, bg, rng, occ=occ)
                 res["ArUco"] = B.run_aruco(img, aid, Hc)
@@ -52,7 +54,7 @@ def main(N):
                     row[m] = None if r is None else float(np.linalg.norm(r[1].ravel() - t) * 1000)
                 rows.append(row)
             s = {}
-            for m in ("SaddleTag", "SaddleTag occluded", "ArUco", "AprilTag"):
+            for m in ("SaddleTag off", "SaddleTag", "SaddleTag occluded", "ArUco", "AprilTag"):
                 ok = np.array([r[m] for r in rows if r[m] is not None])
                 s[m] = {"rate": len(ok) / N, "t_med": float(np.median(ok)) if len(ok) else None,
                         "t_p95": float(np.percentile(ok, 95)) if len(ok) else None}

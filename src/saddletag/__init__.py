@@ -251,14 +251,18 @@ class Detection:
     as `hamming` 0, and so gets the looser `MIN_SCORE[0]`; its ID was chosen by correlation, not by bit distance.
     The same holds for one read by the disc/Gaussian templates (`_diskdec`; frame check passed, strong disc defocus, #145),
     which must also reach `_DISKDEC_MIN_SCORE`."""
-    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak", "_meas", "_plane")
+    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak", "_meas", "_remeas", "_plane")
+
+    def __init__(self):
+        self._remeas = None      # set by `_refine` only; an old pickle or a hand-built Detection may lack it (`getattr` everywhere)
 
     def pose(self, K, dist, size):
         """Returns rvec, tvec (tag frame: origin at centre, x right, y down, z into the tag).
         For a sharp tag the choice between the two IPPE solutions also looks at the saddles as they were measured
         (see `poses`); the value returned is always one of the two."""
         meas = getattr(self, "_meas", None)      # absent on a hand-built or old pickled Detection
-        if meas is not None and len(meas[0]) >= _PICK_MIN_PTS:
+        rem = getattr(self, "_remeas", None)
+        if (meas is not None and len(meas[0]) >= _PICK_MIN_PTS) or (rem is not None and len(rem[0]) >= _PICK_MIN_PTS):
             sols = self.poses(K, dist, size)
             return sols[0][0], sols[0][1]
         obj = np.c_[(self.obj_modules - M / 2.0) * (size / M), np.zeros(len(self.obj_modules))]
@@ -273,7 +277,9 @@ class Detection:
         when the two rms values are close, the direction of the tilt is not determined by this image (#45).
         On a curved sheet the saddles rebuilt from the plane fit carry no trace of the bend, and the wrong one of the two can
         fit as well as the right one (#190). When a sharp tag's measured saddles (`_meas`) are fitted clearly better by
-        a pose plus a quadratic surface from the second solution, the two are swapped. Nothing else changes: the values
+        a pose plus a quadratic surface from the second solution, the two are swapped.
+        When `_meas` gives no answer, a small tag's saddles measured again at the final `H` (`_remeas`) are asked the same
+        way (#217). Nothing else changes: the values
         returned are the same two plane solutions, and `saddles`, `H`, `corners` are untouched."""
         return self._poses_ev(K, dist, size)[0]
 
@@ -292,20 +298,31 @@ class Detection:
         meas = getattr(self, "_meas", None)
         v = None
         if len(out) == 2 and meas is not None and len(meas[0]) >= _PICK_MIN_PTS:
-            v = self._pick(K, dist, size, out)
+            v = self._pick(K, dist, size, out, meas, _PICK_RMS, _PICK_RATIO, _PICK_BLUR)
+        rem = getattr(self, "_remeas", None)
+        if v is None and len(out) == 2 and rem is not None and len(rem[0]) >= _PICK_MIN_PTS:
+            # second ask (#217): the saddles measured again at the final `H`, only when `_meas` gave no answer.
+            # No `_meas` = the first group (looser ratio and blur); a stale `_meas` = the second (stricter)
+            first = meas is None
+            v = self._pick(K, dist, size, out, rem, _PICK_RMS2, _PICK_RATIO2 if first else _PICK_RATIO3,
+                           _PICK_BLUR2 if first else _PICK_BLUR)
         if v == 1:
             out = out[::-1]
         return out, v is not None
 
-    def _pick(self, K, dist, size, sols):
+    def _pick(self, K, dist, size, sols, meas=None, rms_max=None, ratio_min=None, blur_max=None):
         """None when the surface fit gives no clear answer (#190); else 0 / 1: the plane solution (index in `sols`) the
         better surface fit supports, and which should come first. Fits pose + z = (a x^2 + b x y + c y^2) / size
         to the measured saddles from each solution; it supports the solution nearer in rotation to the better fit, when
         that fit is under `_PICK_RMS` of a module and `_PICK_RATIO` times better than the other fit; no answer when the
-        dense fit found the tag blurred by `_PICK_BLUR` modules or more."""
-        mod, pts = self._meas
+        dense fit found the tag blurred by `blur_max` modules or more. `meas` = (modules, points) to fit (default `_meas`);
+        the limits default to `_PICK_RMS`, `_PICK_RATIO`, `_PICK_BLUR`."""
+        mod, pts = self._meas if meas is None else meas
+        rms_max = _PICK_RMS if rms_max is None else rms_max
+        ratio_min = _PICK_RATIO if ratio_min is None else ratio_min
+        blur_max = _PICK_BLUR if blur_max is None else blur_max
         mpx = _geom(self.H)[1]
-        if self.blur is not None and self.blur[0] ** 2 + self.blur[1] ** 2 / 12.0 >= (_PICK_BLUR * mpx) ** 2:
+        if self.blur is not None and self.blur[0] ** 2 + self.blur[1] ** 2 / 12.0 >= (blur_max * mpx) ** 2:
             return None         # a blurred tag: its saddles are pulled toward the middle by the blur, and a surface soaks that up
         xy = (mod - M / 2.0) * (size / M)
         pn = cv2.undistortPoints(pts.reshape(-1, 1, 2), K, dist).reshape(-1, 2) if dist is not None else \
@@ -314,7 +331,7 @@ class Detection:
         Rs = [cv2.Rodrigues(np.asarray(r, np.float64))[0] for r, _, _ in sols]
         Rf, rms = _curved_fit(xy, pn, f, size, Rs, [np.ravel(t) for _, t, _ in sols])
         b = int(rms[1] < rms[0])
-        if not rms[1 - b] >= _PICK_RATIO * rms[b] or not rms[b] < _PICK_RMS * mpx:
+        if not rms[1 - b] >= ratio_min * rms[b] or not rms[b] < rms_max * mpx:
             return None
         near = [float(np.trace(Rs[j].T @ Rf[b])) for j in (0, 1)]       # larger trace = nearer rotation
         return int(near[1] > near[0])
@@ -324,6 +341,12 @@ _PICK_MIN_PTS = 12      # measured saddles needed for the surface fit (#190)
 _PICK_RMS = 0.03        # the surface fit must be this good (RMS, in module sizes)
 _PICK_RATIO = 1.1       # ... and this much better than the fit from the other plane solution
 _PICK_BLUR = 0.35       # no pick when the blur (std, in module sizes) is at least this (sharp curved tags measure up to 0.24)
+# second ask, on the saddles measured again at the final `H` (`_remeas`, #217); only when `_meas` gave no answer
+_PICK_RMS2 = 0.07       # the fit must be this good (RMS, module sizes); the looser limit is for a tag measured once only at the end
+_PICK_RATIO2 = 1.1      # ... and this much better, when there is no `_meas`
+_PICK_RATIO3 = 1.3      # ... and this much better, when `_meas` is there but stale (G2)
+_PICK_BLUR2 = 0.5       # blur limit when there is no `_meas` (G1)
+_PICK_STALE = 0.15      # measure again when `_meas` is this far (RMS, module sizes) from the final `H` (G2)
 
 
 def _curved_fit(xy, pn, f, size, Rs, ts, iters=3):
@@ -590,6 +613,9 @@ def _shift(d, x0, y0):
     meas = getattr(d, "_meas", None)
     if meas is not None:
         d._meas = (meas[0], meas[1] + (x0, y0))
+    rem = getattr(d, "_remeas", None)
+    if rem is not None:
+        d._remeas = (rem[0], rem[1] + (x0, y0))
     d.corners = d.corners + (x0, y0)
     plane = getattr(d, "_plane", None)
     if plane is not None:
@@ -833,6 +859,15 @@ _RESCUE_U_SIDE = (0.35, 2.5)   # side run length / base run length
 _RESCUE_U_ANG = (40.0, 140.0)  # turn at both visible corners
 _RESCUE_U_DMIN = 6.0      # shortest run (work px) that gives the direction of the 4th line
 _RESCUE_GATE_CROSS = 16   # fewest black/white changes along the 4 lines through the outline's box (#148; 0.8 x the lowest of 440 rescued outlines)
+# occluded=None (_occl_cands): which outlines without four corners are tried. All fixed from the 69 hits of the tuning
+# set (seed 777) and 7870 outlines of 192 indoor photos, before the check set was looked at; not tuned afterwards.
+OCCL_AUTO_SIDE = 24      # shortest side of the outline's box (work px)
+OCCL_AUTO_ASP = 1.8      # longest / shortest side of the box
+OCCL_AUTO_HULL = 0.45    # convex hull area / box area
+OCCL_AUTO_SOLID = 0.25   # outline area / convex hull area
+OCCL_AUTO_BOX = 0.2      # outline area / box area (cheaper than the hull, same idea as the two above)
+OCCL_AUTO_CROSS = (21, 130)   # black/white changes along the 4 lines through the box
+OCCL_AUTO_MAX = 8        # outlines tried per frame, largest box first (+2.3 ms at the 95th percentile of photos)
 _RESCUE_U_MAX = 4         # base runs tried per outline (longest first); at most 3 candidates each
 
 
@@ -1043,6 +1078,20 @@ def _rescue_gate(binary, cnt):
     return _crossings(binary, *cv2.boundingRect(cnt)) >= _RESCUE_GATE_CROSS
 
 
+def _occl_cands(cnts, binary):
+    """occluded=None: the outlines (of those with no four corners) that may be the frame of a tag with a part hidden."""
+    keep = []
+    for cnt in cnts:
+        w, h = cv2.boundingRect(cnt)[2:]
+        if min(w, h) < OCCL_AUTO_SIDE or max(w, h) > OCCL_AUTO_ASP * min(w, h): continue
+        area = -cv2.contourArea(cnt, True)            # > 0: the outer outline of a dark blob
+        if area < OCCL_AUTO_BOX * w * h: continue               # (solid * hull fill of the box: cheaper than the hull)
+        hull = cv2.contourArea(cv2.convexHull(cnt))
+        if hull < OCCL_AUTO_HULL * w * h or area < OCCL_AUTO_SOLID * hull: continue
+        if OCCL_AUTO_CROSS[0] <= _crossings(binary, *cv2.boundingRect(cnt)) <= OCCL_AUTO_CROSS[1]: keep.append((w * h, len(keep), cnt))
+    return [c for _, _, c in sorted(keep, reverse=True)[:OCCL_AUTO_MAX]]
+
+
 def _rescue_modules(q, gray, fx, fy):
     """Sample the 8x8 module grid (and its quiet-zone ring) under the quad q (work px)."""
     quad = q[::-1].copy() if cv2.contourArea(q.reshape(4, 1, 2), True) < 0 else q.copy()   # clockwise
@@ -1098,7 +1147,7 @@ def auto_work_size(h, w):
     return max(float(WORK_MIN), L / math.ceil(L / WORK_MAX))
 
 
-def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=False, lens=None, tilted=None, strong_blur=None, backlight=None, _quads=None, far_tags=None, _fine=True, curved=None, _top=True):
+def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=None, lens=None, tilted=None, strong_blur=None, backlight=None, _quads=None, far_tags=None, _fine=True, curved=None, _top=True):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
 
     small_tags controls the second look at small quad-like blobs that did not decode in the
@@ -1110,10 +1159,20 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
                    four lines through the box (holes: SMALL_CROSS_HOLE; plain letters are skipped)
       "thorough" - every such region; for scenes with many small tags, slower in clutter
 
-    occluded=True also tries to rebuild the frame of a tag that a finger or object cuts into
-    (the outline is rebuilt from its long straight edges; needs refine=True). It accepts such a
-    tag only if every readable bit matches, at most one bit is unreadable, and the frame and score
-    checks pass. Costs about +1.9 ms per frame (720p: 4.3 ms with or without a tag, vs 2.4 / 2.3 ms by default); off by default.
+    occluded: the frame of a tag that a finger or object cuts into is rebuilt from its long straight edges (needs
+    refine=True). Such a tag is accepted only if every readable bit matches, at most one bit is unreadable, and the
+    frame and score checks pass. Default None (automatic): only a frame in which nothing at all was found gets this
+    look, for at most OCCL_AUTO_MAX outlines of dark blobs that have no four corners and look like a frame (_occl_cands).
+    It is the last of the automatic looks, after those of strong_blur, backlight, small quadrilaterals and the fine texture
+    and after the look through `lens` (what it reads is then looked at through `lens` too). As with
+    `tilted`, nothing is automatic with tilted=True or False, with small_tags="off" or refine=False, nor in nested
+    calls. A tag in a backlit frame is not looked for this way.
+    What this look finds with None, True finds too (same ID, same corners; checked on synthetic images, fakes and photos;
+    with `lens` the corners can differ by some hundredths of a pixel). The corners of
+    a tag rebuilt from three sides are less exact than the others. A frame in which nothing is found takes about 1 ms longer
+    with None (720p: 4.4 to 5.4-5.7 ms); a frame with a tag read is not slower. True: the same look in every frame, for
+    every outline (about +1.9 ms per frame at 720p: 4.2 ms with a tag and 6.1 ms without one, vs 2.2 and 4.3 ms at
+    False). False: never; the results and the speed are those before #215.
 
     With refine=True, a candidate that fails the frame check and has no exact dictionary word is also
     tried against templates of the 128 words under straight blur (strong motion blur, about 2 modules
@@ -1128,8 +1187,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     other until one finds a tag: strong blur (with refine=True), backlight, and the small quadrilaterals of the full-resolution image (the last look of
     far_tags=True below; the other two looks of far_tags are not made). A frame with a detection is unchanged. As with `tilted`,
     nothing is automatic with tilted=True or False or with small_tags="off", nor in nested calls. True: the look as described
-    below, in every frame it applies to. False: never; with all three False the results and the speed are those of the plain
-    call before #212. Cost: a frame without any tag takes about twice as long (see docs/user/limitations.md).
+    below, in every frame it applies to. False: never; with all three and `occluded` False the results and the speed are
+    those of the plain call before #212. Cost: a frame without any tag takes about twice as long (see docs/user/limitations.md).
 
     strong_blur=True (needs refine=True): a frame in which nothing at all was found gets one more look for strong
     straight blur (about 2 modules long or more): the dark side of the binary image is thickened once (3x3), which closes the
@@ -1274,6 +1333,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     small = []                                   # (compactness, bounding box) of undecoded small blobs
     tilt = []                                    # (hull area, bounding box) of thin blobs (tilted=True)
     second = small_tags != "off" and f > 0.5
+    hidden = [] if auto and occluded is None and refine else None      # outlines with no four corners (occluded=None)
     strict = small_tags == "auto"                # "auto": a busy pattern is required (holes need more changes)
     lo, hi = 4 * M, 4 * M * SMALL_BELOW
     curve = []
@@ -1306,6 +1366,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
             resc = (_rescue_pick(cnt, gray, fx, fy, min_contrast)
                     if (occluded and refine and n >= _RESCUE_MIN_N and _rescue_gate(binary, cnt)) else None)
             if resc is None:
+                if hidden is not None and n >= _RESCUE_MIN_N:
+                    hidden.append(cnt)
                 if tilted and n >= 4 * M and not is_small:
                     _tilt_candidate(cnt, small_img, min_std, tilt)
                 continue
@@ -1432,7 +1494,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         out += _second_pass(gray, tex, out, fx, fy, f, TILT_AUTO_MAX, kc,
                              grow=1.1, up=2.0, rect=True, min2=SMALL_MIN_SCORE2)
 
-    def blur_and_glare(out, blur, glare):
+    def auto_looks(out, blur, glare):
         if blur and refine and not out:
             out = _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy)
         if glare and (backlight or not out) and _has_glare(small_img):
@@ -1442,7 +1504,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
 
     if _quads is None and _k is None:
         now = auto and lens is None       # with a lens the automatic looks wait: a tag may be read through it
-        out = blur_and_glare(out, strong_blur or now and strong_blur is None, backlight or now and backlight is None)
+        out = auto_looks(out, strong_blur or now and strong_blur is None, backlight or now and backlight is None)
     if far_tags and second and _k is None and tilted is None and _quads is None:
         far_small = _far_small(contours, binary, small_img, min_std)
         if far_small:
@@ -1452,10 +1514,10 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         # readings `late` are looked at as candidates of their own after those, and what comes out of the crops is added
         # to `late` (`relook` does it): nothing here depends on them, as with curved=False.
         from .lens import relook
-        kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=occluded, strong_blur=bool(strong_blur), curved=curved)
+        kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=bool(occluded), strong_blur=bool(strong_blur), curved=curved)
         out = relook(gray, _dedupe(out), lens, late=late, **kw)
         if auto and not out:
-            out = blur_and_glare(out, strong_blur is None, backlight is None)
+            out = auto_looks(out, strong_blur is None, backlight is None)
             if out:
                 late2 = []          # the second readings already looked at stay as they are; what this look adds is joined
                 out = relook(gray, _dedupe(out), lens, late=late2, **kw)
@@ -1465,6 +1527,15 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         found = outlines(need)       # waits also when they are not needed: no thread goes on after the return
         if need:
             out += _aside(_fine_look(gray, out, found, curved, late), late)       # after the look through `lens`: its reads are not re-looked, only added
+    if hidden and not out:                  # occluded=None: the last look, when every other one found nothing (#215); `late` does not count (#214)
+        c = _occl_cands(hidden, binary)
+        if c:
+            out = detect(gray, work_size=work_size, small_tags="off", tilted=False, occluded=True, _k=kc,
+                         _quads=(c, small_img, fx, fy, binary), curved=False, _top=False)
+            if out and lens is not None:
+                late2 = []
+                out = relook(gray, _dedupe(out), lens, late=late2, **kw)
+                late += late2
     out = _join_late(_dedupe(out), late)
     if _top and refine and curved and lens is None:
         _curved_corners(gray, out)     # a call inside another one (crop, look) leaves it to the call that made it
@@ -2431,6 +2502,27 @@ def _saddle_fit(gray, obj, H):
     return H, pts, keep
 
 
+def _remeasure(gray, d, obj, meas):
+    """Saddles measured once more at the final `H`, kept in `d._remeas` for `Detection.pose()` to ask when `_meas` gives
+    no answer (#217). Only after the dense fit: when there is no `_meas` (first group) and the tag is blurred by less
+    than `_PICK_BLUR2` modules, or when `_meas` lies `_PICK_STALE` modules or more from the final `H` (the saddles
+    were measured before the dense fit moved `H`) and the blur is under `_PICK_BLUR`. Fewer than `_PICK_MIN_PTS` found: none.
+    `_meas` and everything else stay as they were."""
+    _, mpx, _ = _geom(d.H)
+    bl = 0.0 if d.blur is None else float(np.sqrt(d.blur[0] ** 2 + d.blur[1] ** 2 / 12.0)) / mpx
+    if meas is None:
+        if not bl < _PICK_BLUR2:
+            return
+    else:
+        mod, pt = meas
+        pr = cv2.perspectiveTransform(mod.reshape(-1, 1, 2).astype(np.float64), d.H).reshape(-1, 2)
+        if not (float(np.sqrt(((pt - pr) ** 2).sum(1).mean())) / mpx >= _PICK_STALE and bl < _PICK_BLUR):
+            return
+    pts, keep = _measure(gray, d.H, obj)
+    if keep.sum() >= _PICK_MIN_PTS:
+        d._remeas = (d.obj_modules[keep], pts[keep].reshape(-1, 2).astype(np.float64))
+
+
 def _refine(gray, d):
     """Sub-pixel refinement at full resolution: two saddle passes with outlier rejection, then,
     only if the tag is strongly blurred relative to its module size, dense model alignment.
@@ -2443,6 +2535,7 @@ def _refine(gray, d):
         if Hd is not None:
             d.saddles = cv2.perspectiveTransform(obj, Hd).reshape(-1, 2)
             d.H = Hd
+            _remeasure(gray, d, obj, None)
             return
     H, pts, keep = _saddle_fit(gray, obj, H)
     if pts is None or keep.sum() < 6:        # fall back to the coarse quad
@@ -2467,6 +2560,7 @@ def _refine(gray, d):
             d.H = Hd
             if measured:        # keep what was measured: `pose()` uses it to tell the two plane solutions apart (#190)
                 d._meas = (d.obj_modules[keep], pts[keep].reshape(-1, 2).astype(np.float64))
+            _remeasure(gray, d, obj, d._meas)
             return
     d.saddles = pts[keep].reshape(-1, 2).astype(np.float64)
     d.obj_modules = d.obj_modules[keep]
@@ -2573,7 +2667,9 @@ class Tracker:
     `detect(..., occluded=True)` before falling back to a full-frame detection. This is the default
     (`occluded=None`, same as `True`); `occluded=False` turns it off
     (if the rescue succeeds, a finger over the frame no longer costs the track; if it fails, the tag is
-    lost as before and a full-frame detection follows; full-frame detections never use `occluded`).
+    lost as before and a full-frame detection follows). The full-frame detections use the automatic look of
+    `detect(..., occluded=None)` (a tag that is hidden from the start is found in a frame in which nothing else is;
+    while nothing is tracked, in every 4th frame, as for `far_tags`); with `occluded=False` they do not.
     When a full-frame detection runs anyway (periodic, or for another lost tag) and misses a tracked tag,
     that tag's crop is looked at in the same way and what it gives is kept.
 
@@ -2600,7 +2696,7 @@ class Tracker:
         self.far_tags = far_tags is None or bool(far_tags)     # small far tags next to a read tag (#195); False: never
         self.predicted = predicted is None or bool(predicted)  # last look at the predicted outline (#176); False: never
         self._step = {}                       # id -> how far each corner moved in the last frame
-        self.occluded = occluded is None or bool(occluded)     # second look in the crop (#171); False: never
+        self.occluded = occluded is None or bool(occluded)     # second look in the crop (#171), automatic look in full frames (#215); False: neither
         self.backlight = backlight
         self.strong_blur = strong_blur
         self.K, self.dist, self.size = K, dist, size
@@ -2658,7 +2754,8 @@ class Tracker:
             if fine:
                 self._fine_n = self.n
             out = detect(gray, self.work_size, small_tags=self.small_tags, strong_blur=self.strong_blur,
-                         backlight=self.backlight, far_tags=self.far_tags, _fine=fine, curved=self.curved)
+                         backlight=self.backlight, far_tags=self.far_tags, _fine=fine,
+                         occluded=None if self.occluded else False, curved=self.curved)
             if self.occluded or self.predicted:     # a tracked tag the full frame misses may still be found in its crop (#171, #176)
                 seen = {d.id for d in out}
                 for i, p in enumerate(self.tracks):
@@ -2704,7 +2801,7 @@ class Tracker:
     def pose(self, d):
         """(rvec, tvec) of `d`, a detection returned by the last `update()`: the solution the vote over
         the last 5 frames prefers. Each frame's vote is the plane's log(rms ratio) of the two solutions; a sharp
-        frame whose surface fit clearly supports one of them (the same test `pose()` uses, #190) adds a fixed `_VOTE_CURVED`
+        frame whose surface fit clearly supports one of them (the same test `pose()` uses, #190, #217) adds a fixed `_VOTE_CURVED`
         for it, until the frame leaves the window (#193). One vote is worth several frames of the plane's log(rms ratio), but
         not all: four or more frames of a plane that fits the other solution well can still outweigh it.
         The first frame of an ID (no memory) gives the first IPPE solution, the same

@@ -71,7 +71,11 @@ def test_few_second_looks_without_a_tag(monkeypatch):
     calls.clear()
     for img in imgs:
         assert orig(img, strong_blur=False, backlight=False, far_tags=False) == []
-    assert len(calls) <= len(imgs) * (1 + st.TILT_AUTO_MAX)    # #142: at most TILT_AUTO_MAX more on a frame with no detection
+    assert len(calls) <= len(imgs) * (1 + st.TILT_AUTO_MAX + 1)    # #142: TILT_AUTO_MAX more on a frame with no detection; #215: and 1 nested look
+    calls.clear()
+    for img in imgs:
+        assert orig(img, strong_blur=False, backlight=False, far_tags=False, occluded=False) == []
+    assert len(calls) <= len(imgs) * (1 + st.TILT_AUTO_MAX)    # without the automatic rescue the limit of #142 holds
 
 
 def test_thorough_contains_auto():
