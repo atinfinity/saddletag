@@ -151,7 +151,7 @@ def time_pass(args):
     out = {}
     for seed in args.seeds:
         for fn in sorted(glob.glob(str(Path(args.out) / f"dets_{seed}_*.pkl"))):
-            for k, d, K in pickle.load(open(fn, "rb"))["dets"]:
+            for k, d, K in _Loader(open(fn, "rb")).load()["dets"]:
                 d.pose(K, None, S)
                 best = 1e9
                 for _ in range(3):
@@ -161,6 +161,17 @@ def time_pass(args):
                 out[k] = best
     pickle.dump(dict(label=args.label, seeds=list(args.seeds), src=st.__file__, ms=out), open(Path(args.out) / f"time_{args.label}_{args.pass_id}.pkl", "wb"))
     print(args.label, args.pass_id, len(out), "median %.3f ms" % np.median(list(out.values())), flush=True)
+
+
+class _Loader(pickle.Unpickler):
+    """A source without `_WavePlane` (the one of `main`) reads the same detections: the mark is only an ndarray there."""
+    def find_class(self, module, name):
+        if name == "_WavePlane":
+            try:
+                return super().find_class(module, name)
+            except AttributeError:
+                return np.ndarray
+        return super().find_class(module, name)
 
 
 # ------------------------------------------------------------------ agg
@@ -225,7 +236,7 @@ def med(v):
     return float(np.median(v)) if len(v) else float("nan")
 
 
-def judge(M, N, T, seeds):
+def judge(M, N, T, seeds, P=None):
     """M, N: main / new の行（同じ順）。T: {'main': {key: ms}, 'new': ...} か None。戻り: (結果の表の行, 詳細の行)。"""
     res, info = [], []
     n = len(N)
@@ -334,6 +345,13 @@ def judge(M, N, T, seeds):
     for sd in seeds:
         w = np.array([r["seed"] == sd for r in N])
         info.append(f"  乱数 {sd}: N={int(w.sum())} 悪化>.5={int((d[w] > .5).sum())} 改善>.5={int((d[w] < -.5).sum())} 2度超の悪化={int((d[w] > 2).sum())}")
+    if P is not None:       # P: PR-B より前の main の行。PR-B で新しく corners が動いたタグ
+        nw = np.array([(not p["bent"]) and b for p, b in zip(P, bent)])
+        info.append(f"PR-B で新しく corners が動いたタグ {int(nw.sum())} 枚: 使用 {int(used[nw].sum())}、悪化>.5 {int((d[nw] > .5).sum())}、悪化>2 {int((d[nw] > 2).sum())}、"
+                    f"改善>.5 {int((d[nw] < -.5).sum())}、使用したうち悪化>.5 {int(((d > .5) & used & nw).sum())}")
+        for s_ in dict.fromkeys(spec[nw]):
+            w = nw & (spec == s_)
+            info.append(f"  PR-B で新しく動いた {s_:>16}: {int(w.sum())} 枚、使用 {int(used[w].sum())}")
     return res, info
 
 
@@ -344,7 +362,12 @@ def agg(args):
         if [key(r) for r in M] != [key(r) for r in N]:
             raise DataError("main and new do not have the same images")
         T = load_time(args.out, args.seeds, args.skip_time)
-        res, info = judge(M, N, T, args.seeds)
+        P = None
+        if args.pre:
+            P = load_gen(args.pre, "main", args.seeds)
+            if [key(r) for r in P] != [key(r) for r in M]:
+                raise DataError("--pre does not have the same images")
+        res, info = judge(M, N, T, args.seeds, P)
     except DataError as e:
         print("DATA ERROR:", e, file=sys.stderr)
         return 2
@@ -372,6 +395,7 @@ def main(argv=None):
             p.add_argument("--pass-id", type=int, required=True)
         if nm == "agg":
             p.add_argument("--skip-time", action="store_true")
+            p.add_argument("--pre", help="PR-B より前の main の gen の置き場所 (PR-B で動いたタグを別に数える)")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "agg":

@@ -359,3 +359,41 @@ def test_the_script_exits_with_2_on_missing_empty_or_wrong_data(tmp_path):
     pickle.dump(dict(meta=dict(label="main", seed=778, size=48, tilt=0), rows=[]),
                 open(tmp_path / "gen_main_778_48_0.pkl", "wb"))
     assert ev.main(["agg", "--seeds", "777", "--out", str(tmp_path), "--skip-time"]) == 2           # another seed mixed in
+
+
+# ---- a waving sheet is not a cylinder ---------------------------------------------------------------------------------
+
+def test_corners_of_the_waving_sheet_read_do_not_count_as_a_bend():
+    n = used = 0
+    for i in range(25):
+        d, Km, _ = _bent(777, 48, 0, "wave0.02/1@0", i)
+        n += _used(d, Km)                                           # plane corners moved by a smooth read: the fit may run
+        d._plane = d._plane.view(st._WavePlane)
+        used += _used(d, Km)
+    assert n >= 3 and used == 0
+
+
+def test_detect_marks_the_plane_of_a_waving_sheet_and_the_fit_is_not_used(monkeypatch):
+    sys.path.insert(0, str(_B))
+    try:
+        spec = importlib.util.spec_from_file_location("eval_curved_wave", _B / "eval_curved_wave.py")
+        ew = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ew)
+    finally:
+        sys.path.remove(str(_B))
+
+    def boom(*a, **k):
+        raise AssertionError("the cylinder fit ran on a waving sheet")
+    monkeypatch.setattr(_bend, "fit", boom)
+    marked = 0
+    for i in range(8):
+        img, geo, tid = ew.make_image(777, ("wave0.02/0.5@45", "", 96, 0), i)
+        for d in st.detect(img):
+            if d.id == tid and np.linalg.norm(np.asarray(d.corners).mean(0) - geo["center"]) < 0.3 * 96:
+                marked += isinstance(d._plane, st._WavePlane)
+                d.pose(Km_of(geo), None, SIZE)
+    assert marked >= 5
+
+
+def Km_of(geo):
+    return np.array([[800.0, 0, 640], [0, 800.0, 360], [0, 0, 1]])

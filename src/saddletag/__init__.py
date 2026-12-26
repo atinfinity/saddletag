@@ -393,12 +393,12 @@ class Detection:
         """None, or `(first, rvec, tvec)`: the pose of a cylinder fitted to the measured saddles `meas`, for a sheet seen to
         be bent. `first` (0 / 1): the plane solution of `sols` nearer in rotation to it. The rotation is that of the plane
         fitted best to the surface, `tvec` is the tag centre on the surface (camera frame, unit of `size`). Used only when
-        `corners` differ from the plane's (`_plane`), 12 or more saddles were measured, and the cylinder fits under
+        `corners` differ from the plane's (`_plane`) by a smooth displacement (not the waving-sheet read), 12 or more saddles were measured, and the cylinder fits under
         `_BEND_RMS` of a module and `_BEND_RATIO` times better than the best plane through the same points. `dist` is
         removed from the points first (None: the points are used as they are). `pq`: the surface coefficients of `_pick`'s fit on
         the same points, when it made one (else they are fitted here). None also for a result that is not finite."""
         plane = getattr(self, "_plane", None)
-        if plane is None or len(meas[0]) < _PICK_MIN_PTS or np.allclose(self.corners, plane):
+        if plane is None or isinstance(plane, _WavePlane) or len(meas[0]) < _PICK_MIN_PTS or np.allclose(self.corners, plane):
             return None
         mod_px = float(np.linalg.norm(np.roll(plane, -1, 0) - plane, axis=1).mean()) / M
         m = np.asarray(meas[0], np.float64)
@@ -690,6 +690,11 @@ def _join_late(out, late):
     return out + _dedupe(add)
 
 
+class _WavePlane(np.ndarray):
+    """`_plane` of a tag whose `corners` come from the waving-sheet read (`_curved._wave`). The cylinder fit of `pose()` is
+    not used on it: a waving sheet is not a cylinder, and its corners say nothing of a bend. Kept in `_shift` and `lens`."""
+
+
 def _curved_corners(gray, dets):
     """Measure the corners of the detections on the edge of the sheet (#214). Only a sheet seen to be bent changes
     `corners`; `H`, `saddles` and `_meas` stay, and `_plane` keeps the corners of `H`. A detection that has `_plane`
@@ -700,8 +705,11 @@ def _curved_corners(gray, dets):
         d._plane = d.corners
         meas = getattr(d, "_meas", None)
         if meas is not None:
-            c = _curved.corners(gray, d.H, *meas, max(map(abs, d.blur[:2])) if d.blur else 0.)
+            wave = []
+            c = _curved.corners(gray, d.H, *meas, max(map(abs, d.blur[:2])) if d.blur else 0., wave)
             if c is not None:
+                if wave:
+                    d._plane = d._plane.view(_WavePlane)
                 d.corners = c
 
 
