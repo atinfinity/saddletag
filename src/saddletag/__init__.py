@@ -1209,7 +1209,7 @@ def auto_work_size(h, w):
     return max(float(WORK_MIN), L / math.ceil(L / WORK_MAX))
 
 
-def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=None, lens=None, tilted=None, strong_blur=None, backlight=None, _quads=None, far_tags=None, _fine=True, curved=None, _top=True):
+def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded=None, lens=None, tilted=None, strong_blur=None, backlight=None, _quads=None, far_tags=None, _fine=True, curved=None, _top=True, _exact=False):
     """Detect tags in an 8-bit grayscale image. Returns a list of Detection.
 
     gray: 2-D uint8 array (height, width); pixel centres are at integer coordinates.
@@ -1275,6 +1275,21 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     second look in a crop that a virtual pinhole camera, looking along the candidate's ray, sees through the
     lens; the points found there are mapped back to the original pixels (see `saddletag.lens.relook`).
     Default None: no second look, results unchanged.
+
+    tilted="steep": everything that True does, and, after every other look, one more: a tag seen at a very flat angle (about 80 degrees from the camera axis; a square module is then
+    less than about 1.6 px wide in its thin direction) is a sliver whose outline is cut by the texture around it or whose
+    black frame is lost. Up to STEEP_MAX thin blobs of dense fine texture (not on a tag already read) of the
+    full-resolution image each get a crop in which the thin direction is stretched to the length of the long one; it is
+    read as a normal tag (without the decodings for blurred and defocused frames, which read wrong words under the
+    crop's one-way blur) and, when that finds nothing, at STEEP_LEVELS of a threshold between its dark and its bright
+    grey level. What it reads must be thin in the image (the long axis of the quadrilateral at least STEEP_MIN_ASPECT
+    times the short axis: a small tag seen from the front is not added, far_tags=False is not broken) and correlate at
+    least STEEP_MIN_SCORE0 with the pattern (STEEP_MIN_SCORE2 with corrected bits). It only adds: what True reads
+    stays as it is. Not made with refine=False, small_tags="off", `lens` or in nested calls (and `Tracker` does not
+    take it). It can read a grid that is not a tag (1 of 1000 random grids, on top of the 2 that True reads). Cost: a
+    frame takes longer by a median of 5.2 ms (95%: 7.4 ms) at a 1280 px long side and 7.7 ms (11.3 ms) at 1920 px,
+    with or without a tag. Any other string raises ValueError. The results and the speed of None, False and True do
+    not change. Detection rates: docs/user/limitations.md.
 
     tilted=True: a tag seen at a very flat angle (about 70 degrees or more from the camera axis) is a thin
     sliver whose outline the first pass cannot turn into a quad. Up to TILT_MAX of the outlines that did not
@@ -1360,6 +1375,11 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
 
     work_size: long side (px) of the work image. Default None: `auto_work_size(h, w)`.
     """
+    steep = isinstance(tilted, str)          # "steep": True, and the stretched look last (#231)
+    if steep and tilted != "steep":
+        raise ValueError('tilted must be None, False, True or "steep"')
+    if steep:
+        tilted = True
     curved = (CURVED if curved is None else bool(curved)) and refine     # nothing is measured with refine=False (#214)
     small_tags = SMALL_TAGS if small_tags is None else small_tags
     if small_tags not in ("off", "auto", "thorough"):
@@ -1488,7 +1508,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         word = _to_word(v > 0)
         tid, k = _decode(word, np.abs(v) < ERASED_BELOW * (white - black))
         blurdec = False
-        if weak and resc is None and (tid < 0 or int(_POP[word ^ _ROTS[tid][k]]) > 0):
+        if weak and resc is None and not _exact and (tid < 0 or int(_POP[word ^ _ROTS[tid][k]]) > 0):
             # frame check failed and no exact word: under strong straight blur the bits are still there, so try
             # templates of the blurred words; the dense fit below must then agree (d.fit)
             t2, k2 = _blurdec(modq)
@@ -1499,7 +1519,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         if resc is None and not blurdec and not weak and refine:
             kcorr = _kcheck_corr(modq)
             kok = tid >= 0 and _kernel_check(modq, tid, kcorr)
-            if not kok:
+            if not kok and not _exact:
                 t2, k2 = _diskdec(modq, kcorr)
                 if t2 >= 0:
                     tid, k, diskdec = t2, k2, True
@@ -1621,6 +1641,13 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         # dim tag against a strong backlight (#216): the last look, after every other one; `late` does not count (#214)
         out += _dim_pass(gray, small_img, work_size, fx, fy, bool(occluded), refine, tilted)
     out = _join_late(_dedupe(out), late)
+    if steep and _top is True and _k is None and _quads is None and refine and small_tags != "off" and lens is None:
+        # tilted="steep" (#231): the last look, after the second readings `late` are in; every read above stays as it is
+        from . import _stretch
+        quads = [_plane_corners(d) for d in out]
+        new = _stretch.look(gray, detect, kc, quads, STEEP_MAX, STEEP_LEVELS, STEEP_MIN_SCORE0,
+                            STEEP_MIN_SCORE2, STEEP_MIN_ASPECT)
+        out += [d for d in _dedupe(new) if not _stretch.on_tag(d.corners.mean(0), quads, 4)]
     if _top and refine and curved and lens is None:
         _curved_corners(gray, out)     # (_top=False in a crop around one blob, None in a Tracker crop) a call inside another one (crop, look) leaves it to the call that made it
     return out
@@ -1726,6 +1753,11 @@ def _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy):
 
 PART_BAD = (10, 11)    # frame check failed: still accepted with at most this many bad ring (of 36) / quiet-zone (of 44) modules
 PART_MIN_SCORE = 0.90  # ... an exact word and at least this pattern/image correlation
+STEEP_MAX = 4          # tilted="steep": at most this many thin blobs of fine texture get a stretched look per frame (#231)
+STEEP_LEVELS = (0.65,)  # ... and, when the crop reads nothing, this many thresholds (fractions between its dark and bright level)
+STEEP_MIN_SCORE0 = 0.84  # ... an exact read needs at least this pattern/image correlation (a random grid that hits a word reads below it)
+STEEP_MIN_SCORE2 = 0.92  # ... a read with corrected bits needs at least this pattern/image correlation
+STEEP_MIN_ASPECT = 2.0   # ... and a read must be thin in the image: long / short axis of its quadrilateral at least this (a tilt of about 60 degrees)
 TILT_MAX = 4           # tilted=True: at most this many thin blobs get a second look per frame
 TILT_ASPECT = 1.8      # ... whose long side is at least this many times the short side
 TILT_SHORT = (4, M * SMALL_BELOW)   # ... and whose short side (work px) lies in this range

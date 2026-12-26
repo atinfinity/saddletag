@@ -149,7 +149,7 @@ st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=None, len
 | `small_tags` | str または None | `None` | 小さい四角形らしい領域の見直し。`"off"`、`"auto"`、`"thorough"`。`None` は `st.SMALL_TAGS`（[small_tags](usage.md#small_tags)） |
 | `occluded` | bool または None | `None` | 指や物で黒枠が欠けたタグの探し直し。`None` は検出が 1 つもないフレームだけ、`True` は毎フレーム、`False` は行わない（[occluded](usage.md#occluded)） |
 | `lens` | レンズモデルまたは None | `None` | 補正していない魚眼・広角画像用の `st.lens.Fisheye` か `st.lens.Brown`（[st.lens](#stlens)） |
-| `tilted` | bool または None | `None` | 大きく傾いた細長いタグの探し直し。`None` は検出が 1 つもないフレームだけ軽く、`True` は毎フレーム広く、`False` は行わない（[tilted](usage.md#tilted)） |
+| `tilted` | bool、`"steep"` または None | `None` | 大きく傾いた細長いタグの探し直し。`None` は検出が 1 つもないフレームだけ軽く、`True` は毎フレーム広く、`False` は行わない。`"steep"` は `True` に加えて 80° 前後の細いタグを引き伸ばして読む（[tilted](usage.md#tilted)） |
 | `strong_blur` | bool または None | `None` | 強い直線ブレのタグの探し直し。`None` は検出が 1 つもないフレームだけ、`False` は行わない（[strong_blur](usage.md#strong_blur)） |
 | `backlight` | bool または None | `None` | 逆光で暗く写ったタグの探し直し。`None` は検出が 1 つもないフレームだけ、`False` は行わない（[backlight](usage.md#backlight)） |
 | `far_tags` | bool または None | `None` | 遠くの小さいタグの探し直し。`True` は大きいタグが読めたフレームでも探し、`False` は探さない（[far_tags](usage.md#far_tags)） |
@@ -448,6 +448,11 @@ st.set_gamma(None)                                # 元に戻す
 | `st.SMALL_CROSS_HOLE` | `18` | 同上（穴の輪郭） |
 | `st.CURVED` | `True` | `curved` の既定値 |
 | `st.TILT_MAX` | `4` | `tilted=True` で見直す塊の数の上限 |
+| `st.STEEP_MAX` | `4` | `tilted="steep"` で引き伸ばして読む塊の数の上限 |
+| `st.STEEP_LEVELS` | `(0.65,)` | `tilted="steep"` の切り抜きで、しきい値を試す位置（暗い側と明るい側の間の割合） |
+| `st.STEEP_MIN_SCORE0` | `0.84` | `tilted="steep"` で足す、訂正ビットのない読みの相関の下限 |
+| `st.STEEP_MIN_SCORE2` | `0.92` | `tilted="steep"` で足す、訂正ビットのある読みの相関の下限 |
+| `st.STEEP_MIN_ASPECT` | `2.0` | `tilted="steep"` で足す読みの四隅の主軸の比の下限（約 60°） |
 | `st.TILT_ASPECT` | `1.8` | 細長いとみなす長辺と短辺の比 |
 | `st.TILT_TEX_MAX` | `4` | `tilted=True` の模様からの切り出し位置の上限 |
 | `st.TILT_TEX_T` | `9` | その模様の濃さの下限（階調） |
