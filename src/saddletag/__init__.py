@@ -2986,3 +2986,4 @@ class Tracker:
 # Make st.lens.Fisheye / st.lens.Brown work after `import saddletag as st`. Importing the submodule sets the
 # package attribute without binding the name `lens` here (detect has a parameter of that name).
 importlib.import_module(".lens", __name__)
+from .layout import Layout, LayoutPose  # noqa: F401
