@@ -79,7 +79,7 @@ def test_corners_follow_the_paper_edge(sheet):
     on = _tag(st.detect(img), tid, geo, 96)
     assert _err(off, geo) > 1.5 and _err(on, geo) < 0.3
     assert np.array_equal(on.saddles, off.saddles) and np.array_equal(on.H, off.H)
-    assert np.array_equal(on.pose(Km, None, 0.1)[0], off.pose(Km, None, 0.1)[0])
+    assert any(np.array_equal(on.poses(Km, None, 0.1)[0][0], q[0]) for q in off.poses(Km, None, 0.1))  # pose() may be the cylinder (#231)
     plane = cv2.perspectiveTransform(st._SRC_SQ.reshape(-1, 1, 2).astype(np.float64), on.H).reshape(4, 2)
     assert np.allclose(on._plane, plane) and np.abs(on._plane - on.corners).max() > 1.0
     assert off._plane is None or np.allclose(off._plane, off.corners)
@@ -254,8 +254,10 @@ def test_what_the_plane_reads_is_not_changed(args):
         n = n[0]
         assert np.array_equal(n.H, b.H) and n.hamming == b.hamming and n.score == b.score
         assert np.array_equal(st._plane_corners(n), b.corners)
-        for x, y in zip(n.pose(K, None, 0.1), b.pose(K, None, 0.1)):
-            assert np.array_equal(x, y)
+        # pose() may now be the fitted cylinder's (#231); the two plane solutions stay the same, only their order may differ
+        ps, qs = n.poses(K, None, 0.1), b.poses(K, None, 0.1)
+        for p_ in ps:
+            assert any(all(np.array_equal(x, y) for x, y in zip(p_, q_)) for q_ in qs)
 
 
 def _quad(c, side, id_=1):
@@ -417,8 +419,10 @@ def test_lens_keeps_the_plane_reading_of_curved_false():
         assert len(n) == 1
         n = n[0]
         assert np.array_equal(n.H, b.H) and np.array_equal(n.saddles, b.saddles) and n.score == b.score
-        for x, y in zip(n.pose(K, None, 0.1), b.pose(K, None, 0.1)):
-            assert np.array_equal(x, y)
+        # pose() may now be the fitted cylinder's (#231); the two plane solutions stay the same, only their order may differ
+        ps, qs = n.poses(K, None, 0.1), b.poses(K, None, 0.1)
+        for p_ in ps:
+            assert any(all(np.array_equal(x, y) for x, y in zip(p_, q_)) for q_ in qs)
 
 
 def test_relook_puts_the_second_readings_of_a_crop_in_late():

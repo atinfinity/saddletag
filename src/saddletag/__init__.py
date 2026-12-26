@@ -3144,6 +3144,8 @@ class Tracker:
         not all: four or more frames of a plane that fits the other solution well can still outweigh it.
         The first frame of an ID (no memory) gives the first IPPE solution, the same
         pose as `d.pose(K, dist, size)`; so does an ID that appears twice in one frame, and its memory is dropped.
+        Where `d.pose()` is the pose of a fitted cylinder (#231) that pose is returned in every frame, whatever the vote says
+        (the vote still runs on the two plane solutions); the value can jump when that use starts or stops.
         With `rolling_shutter` it is the pose at the time the row of the tag's centre was read, from the corrected saddles (see the class).
         Raises ValueError without `K` and `size`, or when `d` is not from the last `update()`."""
         if self.K is None or self.size is None:
