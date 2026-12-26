@@ -154,6 +154,7 @@ flowchart TD
 | `MAX_CANDIDATES`, `HULL_MIN` | 8, 0.7 | `lens.py` | 読み直す塊の数、凸さの下限 |
 | `CROP_SCALE`, `CROP_MIN`, `CROP_MAX` | 2.2, 32, 512 | `lens.py` | 切り出しの大きさ |
 | `MAX_HAMMING` | 1 | `lens.py` | 読み直しで採る訂正ビット数の上限 |
+| `STEEP_CROPS`, `STEEP_PLACES` | 3, 1 | `lens.py` | `tilted="steep"` で引き伸ばして読む切り出しの数、その中の塊の数 |
 | `SS`, `PPM`, `QUIET` | 4, 48, 2 | `render.py` | レンダラの超標本化、1 モジュールの画素、余白 |
 
 `_` で始まる定数の多くは、測る前に決めて固定したものです（コードのコメントにあります）。変えるときは、[開発](development.md#ベンチマーク) の測定をやり直してください。

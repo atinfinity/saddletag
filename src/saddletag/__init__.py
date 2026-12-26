@@ -1306,10 +1306,15 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     grey level. What it reads must be thin in the image (the long axis of the quadrilateral at least STEEP_MIN_ASPECT
     times the short axis: a small tag seen from the front is not added, far_tags=False is not broken) and correlate at
     least STEEP_MIN_SCORE0 with the pattern (STEEP_MIN_SCORE2 with corrected bits). It only adds: what True reads
-    stays as it is. Not made with refine=False, small_tags="off", `lens` or in nested calls (and `Tracker` does not
-    take it). It can read a grid that is not a tag (1 of 1000 random grids, on top of the 2 that True reads). Cost: a
-    frame takes longer by a median of 5.2 ms (95%: 7.4 ms) at a 1280 px long side and 7.7 ms (11.3 ms) at 1920 px,
-    with or without a tag. Any other string raises ValueError. The results and the speed of None, False and True do
+    stays as it is. Not made with refine=False, small_tags="off" or in nested calls (and `Tracker` does not
+    take it). With `lens` it is made in the looks through `lens` (see `saddletag.lens.relook`): the thin places of fine texture that no
+    detection covers (at most `saddletag.lens.STEEP_CROPS`) get a view of their own, except where a crop of the look through `lens`
+    read something, and what is read there has the same conditions and `lens.MAX_HAMMING`. What it reads is added after every other look
+    and the second readings of `curved`, at the end, only where no tag is read and with no ID twice at one place; what `lens`
+    reads stays as it is, in the same order. It can read a grid that is not a tag (1 of 1000 random grids, on top of the 2 that True
+    reads). Cost without `lens`: a frame takes longer by a median of 5.2 ms (95%: 7.4 ms) at a 1280 px long side and 7.7 ms (11.3 ms) at
+    1920 px, with or without a tag; with `lens` it is a median of 10 to 13 ms over `lens` alone with a tag in the frame and 6 ms without (95%: 12 to 18 ms,
+    in the synthetic 1280x720 fisheye frames of benchmarks/eval_steep_lens.py). Any other string raises ValueError. The results and the speed of None, False and True do
     not change. Detection rates: docs/user/limitations.md.
 
     tilted=True: a tag seen at a very flat angle (about 70 degrees or more from the camera axis) is a thin
@@ -1630,13 +1635,15 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         far_small = _far_small(contours, binary, small_img, min_std)
         if far_small:
             out += _second_pass(gray, far_small, out, fx, fy, f, FAR_SMALL_MAX, kc, up=2.0, min2=SMALL_MIN_SCORE2)
+    steep_found = None
     if lens is not None:
         # The plane readings alone decide what is looked at through the lens and what is looked at again; the second
         # readings `late` are looked at as candidates of their own after those, and what comes out of the crops is added
         # to `late` (`relook` does it): nothing here depends on them, as with curved=False.
         from .lens import relook
         kw = dict(work_size=work_size, refine=refine, small_tags=small_tags, occluded=bool(occluded), strong_blur=bool(strong_blur), curved=curved)
-        out = relook(gray, _dedupe(out), lens, late=late, **kw)
+        steep_found = [] if steep and _top is True and _k is None and _quads is None and refine and small_tags != "off" else None
+        out = relook(gray, _dedupe(out), lens, late=late, steep=steep_found, **kw)
         if auto and not out:
             out = auto_looks(out, strong_blur is None, backlight is None)
             if out:
@@ -1662,6 +1669,11 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
         # dim tag against a strong backlight (#216): the last look, after every other one; `late` does not count (#214)
         out += _dim_pass(gray, small_img, work_size, fx, fy, bool(occluded), refine, tilted)
     out = _join_late(_dedupe(out), late)
+    if steep_found:
+        # tilted="steep" through a lens (#231): what the stretched look read in the views is only added, after every other look and
+        # the second readings, so that what `lens=` with True reads is the same list in the same order
+        from .lens import _add_steep
+        out += _add_steep(out, steep_found)
     if steep and _top is True and _k is None and _quads is None and refine and small_tags != "off" and lens is None:
         # tilted="steep" (#231): the last look, after the second readings `late` are in; every read above stays as it is
         from . import _stretch
