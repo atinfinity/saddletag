@@ -124,13 +124,42 @@ def _drive(imgs, Km, center, size):
     return trk, got
 
 
+@pytest.fixture(params=["bend", "plane"])
+def mode(request, monkeypatch):
+    """Runs a test with the fitted cylinder (`bend`) and without it (`plane`, `_BEND_RMS` 0: the plane vote of #193 alone).
+    Returns the list `(surface pose used, ev)` of the `Tracker`'s `_poses_ev` calls."""
+    if request.param == "plane":
+        monkeypatch.setattr(st, "_BEND_RMS", 0.0)
+    calls = []
+    real = st.Detection._poses_ev
+
+    def spy(self, K, dist, size, bent=None):
+        out, ev = real(self, K, dist, size, bent)
+        if bent is not None:                              # `Tracker` passes the list; `pose()` and `poses()` do not
+            calls.append((bool(bent), ev))
+        return out, ev
+    monkeypatch.setattr(st.Detection, "_poses_ev", spy)
+    return request.param, calls
+
+
+def _check_mode(mode, n):
+    name, calls = mode
+    calls = calls[:n]
+    assert len(calls) == n
+    if name == "bend":
+        assert all(used for used, _ in calls)            # every frame had the surface fitted and used
+    else:
+        assert all(ev is True and not used for used, ev in calls)
+
+
 @pytest.mark.parametrize("i", [0, 2])
-def test_the_sixth_frame_of_a_curved_sheet_is_the_curved_pose(streams, i):
+def test_the_sixth_frame_of_a_curved_sheet_is_the_curved_pose(streams, i, mode):
     imgs, Km, center, size = streams[i]
     _, got = _drive(imgs, Km, center, size)
     r_trk, r_pose, d = got[-1]
     assert np.array_equal(r_trk, r_pose)
     assert d._meas is not None
+    _check_mode(mode, 6)
 
 
 @pytest.mark.parametrize("i", [0, 2])
@@ -142,7 +171,7 @@ def test_without_the_curved_vote_main_would_miss(streams, i, monkeypatch):
     assert not np.array_equal(got[-1][0], got[-1][1])      # the plane vote alone follows the wrong solution here
 
 
-def test_the_first_frame_is_the_curved_pose_and_a_lost_tag_starts_again(streams):
+def test_the_first_frame_is_the_curved_pose_and_a_lost_tag_starts_again(streams, mode):
     imgs, Km, center, size = streams[0]
     trk = st.Tracker(K=Km, dist=None, size=SIZE)
     d = _mine(trk, imgs[0], center, size)

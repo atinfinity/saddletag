@@ -79,7 +79,8 @@ def test_corners_follow_the_paper_edge(sheet):
     on = _tag(st.detect(img), tid, geo, 96)
     assert _err(off, geo) > 1.5 and _err(on, geo) < 0.3
     assert np.array_equal(on.saddles, off.saddles) and np.array_equal(on.H, off.H)
-    assert any(np.array_equal(on.poses(Km, None, 0.1)[0][0], q[0]) for q in off.poses(Km, None, 0.1))  # pose() may be the cylinder (#231)
+    key = lambda q: sorted(tuple(np.round(np.r_[np.ravel(s[0]), np.ravel(s[1]), s[2]], 10)) for s in q)   # the order may differ (#231)
+    assert key(on.poses(Km, None, 0.1)) == key(off.poses(Km, None, 0.1))       # the same two plane solutions, rvec, tvec and rms
     plane = cv2.perspectiveTransform(st._SRC_SQ.reshape(-1, 1, 2).astype(np.float64), on.H).reshape(4, 2)
     assert np.allclose(on._plane, plane) and np.abs(on._plane - on.corners).max() > 1.0
     assert off._plane is None or np.allclose(off._plane, off.corners)

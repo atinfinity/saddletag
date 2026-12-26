@@ -32,6 +32,7 @@ import saddletag as st  # noqa: E402
 
 cv2.setNumThreads(1)
 TUNING_SEEDS = (777, 778, 246801)
+FINAL_SEEDS = (204983, 371029)     # 最終確認用。agg の --final では両方がそろっているときだけ判定する
 SIZES, TILTS, N_PER = (48, 96), (0, 45), 25
 SPECS = ("none", "none+P:blur1", "cyl-0.4@45", "cyl+0.4@0", "cyl-0.8@45", "cyl+0.2@0", "wave0.02/0.5@0", "wave0.02/1@0",
          "lift0.05@0", "wave0.02/0.5@45", "cyl-0.8@0")
@@ -62,6 +63,24 @@ def check_seeds(seeds, final):
         raise DataError("--seeds is empty")
     if not final and any(s not in TUNING_SEEDS for s in seeds):
         raise DataError(f"seeds {sorted(set(seeds) - set(TUNING_SEEDS))} are not tuning seeds {TUNING_SEEDS}: pass --final")
+
+
+def check_final(seeds, final):
+    """agg: --final は最終確認用の 2 つの乱数の両方がそろっているときだけ（片方だけでは判定しない）。"""
+    if final and not set(FINAL_SEEDS) <= set(seeds):
+        raise DataError(f"--final needs both {FINAL_SEEDS}, got {sorted(set(seeds))}")
+
+
+def gen_srcs(out, label, seeds):
+    """gen の pkl が記録した `saddletag` の場所の集合（1 つでなければ混ざっている）。"""
+    got = set()
+    for seed in seeds:
+        for size in SIZES:
+            for tilt in TILTS:
+                got.add(pickle.load(open(Path(out) / f"gen_{label}_{seed}_{size}_{tilt}.pkl", "rb"))["meta"].get("src"))
+    if len(got) != 1 or None in got:
+        raise DataError(f"the gen files of {label} are not from one source tree: {sorted(map(str, got))}")
+    return got.pop()
 
 
 def cond_of(pc, cid):
@@ -218,6 +237,9 @@ def load_time(out, seeds, skip):
     if skip:
         return None
     T = {}
+    src = {lab: gen_srcs(out, lab, seeds) for lab in ("main", "new")}
+    if src["main"] == src["new"]:
+        raise DataError("main and new were generated from the same source tree")
     for label in ("main", "new"):
         fs = sorted(glob.glob(str(Path(out) / f"time_{label}_*.pkl")))
         if len(fs) < 3:
@@ -225,6 +247,8 @@ def load_time(out, seeds, skip):
         zs = [pickle.load(open(f, "rb")) for f in fs]
         if any(sorted(z["seeds"]) != sorted(seeds) or z["label"] != label for z in zs):
             raise DataError(f"time passes of {label} are for other seeds")
+        if any(z.get("src") != src[label] for z in zs):
+            raise DataError(f"time passes of {label} were not run with the source tree gen used for {label}")
         ks = [set(z["ms"]) for z in zs]
         if any(k != ks[0] or not k for k in ks):
             raise DataError(f"time passes of {label} differ in their images or are empty")
@@ -356,8 +380,9 @@ def judge(M, N, T, seeds, P=None):
 
 
 def agg(args):
-    check_seeds(args.seeds, args.final)
     try:
+        check_seeds(args.seeds, args.final)
+        check_final(args.seeds, args.final)
         M, N = load_gen(args.out, "main", args.seeds), load_gen(args.out, "new", args.seeds)
         if [key(r) for r in M] != [key(r) for r in N]:
             raise DataError("main and new do not have the same images")

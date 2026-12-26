@@ -276,6 +276,70 @@ def test_pose_cov_and_layout_run_the_fit_once(monkeypatch):
     assert np.allclose(lp2.cov, lo.to_layout_frame(cov0, Rplane, np.array(tb)), rtol=1e-9, atol=0)
 
 
+def _used_tag(size=96, cid="cyl-0.8@0", tilt=0):
+    return next(x for x in (_bent(777, size, tilt, cid, i) for i in range(12)) if _used(x[0], x[1]))
+
+
+def test_pose_cov_of_a_used_tag_is_that_of_the_first_plane_solution_of_poses():
+    from saddletag import _cov
+    for size, cid, tilt in ((96, "cyl-0.8@0", 0), (48, "cyl-0.8@45", 45)):
+        d, Km, _ = _used_tag(size, cid, tilt)
+        cov, amb = d.pose_cov(Km, None, SIZE)
+        c2, a2 = _cov.pose_cov(d, Km, None, SIZE, d.poses(Km, None, SIZE))
+        assert np.array_equal(cov, c2) and amb is a2
+
+
+def _flipped_order_tag(monkeypatch):
+    """A used tag whose first plane solution differs from main's (`_BEND_RMS` 0), made so by what `_pick` says."""
+    for i in range(12):
+        d, Km, _ = _bent(777, 48, 45, "cyl-0.8@45", i)
+        if not _used(d, Km):
+            continue
+        for v in (0, 1):
+            monkeypatch.setattr(st.Detection, "_pick", lambda self, *a, v=v: v)
+            sols = d._poses_ev(Km, None, SIZE)[0]
+            with monkeypatch.context() as m:
+                m.setattr(st, "_BEND_RMS", 0.0)
+                main = d._poses_ev(Km, None, SIZE)[0]
+            if not np.array_equal(main[0][0], sols[0][0]):
+                assert np.array_equal(main[1][0], sols[0][0])
+                return d, Km, sols, main
+    raise AssertionError("no tag with the other order")
+
+
+def test_pose_cov_and_layout_of_a_tag_with_the_order_unlike_main_are_those_of_the_nearer_plane_solution(monkeypatch):
+    from saddletag import _cov
+    from saddletag import layout as lo
+    d, Km, sols, main = _flipped_order_tag(monkeypatch)
+    cov, amb = d.pose_cov(Km, None, SIZE)
+    c1, a1 = _cov.pose_cov(d, Km, None, SIZE, main, 1)           # main's list, the solution that is `poses()[0]` now
+    assert np.array_equal(cov, c1) and amb is a1
+    c0, _ = _cov.pose_cov(d, Km, None, SIZE, main, 0)
+    assert not np.allclose(cov, c0)                              # and not the solution main's order puts first
+    tb = (0.05, 0.02, 0.0)
+    lp = st.Layout({d.id: (None, tb, SIZE)}).pose([d], Km)
+    assert lp.rms == main[1][2] and lp.ambiguous is a1
+    Rp = cv2.Rodrigues(np.asarray(sols[0][0], float))[0]
+    assert np.allclose(lp.cov, lo.to_layout_frame(c1, Rp, np.array(tb)), rtol=1e-9, atol=0)
+
+
+def _tracker_vote_one(monkeypatch):
+    d, Km, _ = _used_tag()
+    monkeypatch.setattr(st, "_vote_step", lambda prev, hist, rv, rms, ev=False: (1, [rv[0], rv[1]], [0.0]))
+    trk = st.Tracker(K=Km, dist=None, size=SIZE)
+    trk.tracks = [d]
+    trk._update_poses([d])
+    return trk, d, Km
+
+
+def test_tracker_pose_cov_of_a_surface_pose_is_around_the_first_plane_solution_whatever_the_vote_says(monkeypatch):
+    trk, d, Km = _tracker_vote_one(monkeypatch)
+    assert np.array_equal(trk.pose(d)[0], d.pose(Km, None, SIZE)[0])        # the surface pose goes before the vote
+    cov, amb = trk.pose_cov(d)
+    c0, a0 = d.pose_cov(Km, None, SIZE)
+    assert np.array_equal(cov, c0) and amb is a0
+
+
 def test_the_same_id_twice_in_a_frame_still_gets_the_surface_pose():
     d, Km, _ = next(x for x in (_bent(777, 96, 0, "cyl-0.8@0", i) for i in range(10)) if _used(x[0], x[1]))
     e = st.Detection()
@@ -359,6 +423,40 @@ def test_the_script_exits_with_2_on_missing_empty_or_wrong_data(tmp_path):
     pickle.dump(dict(meta=dict(label="main", seed=778, size=48, tilt=0), rows=[]),
                 open(tmp_path / "gen_main_778_48_0.pkl", "wb"))
     assert ev.main(["agg", "--seeds", "777", "--out", str(tmp_path), "--skip-time"]) == 2           # another seed mixed in
+
+
+def test_final_needs_both_final_seeds_and_the_time_passes_come_from_the_trees_gen_used(tmp_path):
+    ev = _ev()
+    assert ev.main(["agg", "--seeds", "204983", "--out", str(tmp_path), "--skip-time", "--final"]) == 2     # one of the two
+    assert ev.main(["agg", "--seeds", "204983", "777", "--out", str(tmp_path), "--skip-time", "--final"]) == 2
+    assert ev.main(["agg", "--seeds", "204983", "371029", "--out", str(tmp_path), "--skip-time", "--final"]) == 2   # both, but no data
+    for lab, src in (("main", "/m/src"), ("new", "/n/src")):
+        for size in ev.SIZES:
+            for tilt in ev.TILTS:
+                meta = dict(label=lab, seed=777, size=size, tilt=tilt, src=src)
+                pickle.dump(dict(meta=meta, rows=[]), open(tmp_path / f"gen_{lab}_777_{size}_{tilt}.pkl", "wb"))
+        for n in range(3):
+            pickle.dump(dict(label=lab, seeds=[777], src=src, ms={("k",): 1.0}), open(tmp_path / f"time_{lab}_{n}.pkl", "wb"))
+    T = ev.load_time(tmp_path, [777], False)
+    assert set(T) == {"main", "new"}
+    pickle.dump(dict(label="new", seeds=[777], src="/m/src", ms={("k",): 1.0}), open(tmp_path / "time_new_1.pkl", "wb"))
+    with pytest.raises(ev.DataError):
+        ev.load_time(tmp_path, [777], False)                      # a pass of `new` run with main's tree
+
+
+def test_the_jump_script_takes_tuning_seeds_only_and_summarizes(tmp_path, capsys):
+    spec = importlib.util.spec_from_file_location("eval_bend_jump", _B / "eval_bend_jump.py")
+    sys.path.insert(0, str(_B))
+    try:
+        jm = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(jm)
+    finally:
+        sys.path.remove(str(_B))
+    assert jm.main(["gen", "--seeds", "204983", "--out", str(tmp_path)]) == 2
+    assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) == 2                    # no data
+    assert jm.main(["gen", "--seeds", "777", "--scenes", "1", "--frames", "3", "--out", str(tmp_path)]) == 0
+    assert jm.main(["sum", "--seeds", "777", "--out", str(tmp_path)]) == 0
+    assert "全体" in capsys.readouterr().out
 
 
 # ---- a waving sheet is not a cylinder ---------------------------------------------------------------------------------

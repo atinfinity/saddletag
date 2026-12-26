@@ -328,7 +328,9 @@ class Detection:
         uses it so that one surface fit per tag and frame serves both the order and the vote (#193). When `ev` is true,
         the solution the surface fit supports is `out[0]`. When the cylinder fit is used (`_bend_pose`) the solution nearer
         to the fitted surface is put first (over what `_pick` said; `ev` is still `_pick`'s) and, if `bent` is a list,
-        the pose of the fitted surface `(rvec, tvec)` is appended to it."""
+        the pose of the fitted surface `(rvec, tvec)` is appended to it. When `ev` is true and the cylinder is used, the
+        vote goes to the solution the cylinder chose (`out[0]`); if its direction disagrees with `_pick`'s, it is not the solution
+        `_pick` chose."""
         obj = np.c_[(self.obj_modules - M / 2.0) * (size / M), np.zeros(len(self.obj_modules))]
         img = self.saddles.reshape(-1, 1, 2)
         _, rvecs, tvecs, _ = cv2.solvePnPGeneric(obj, img, K, dist, flags=cv2.SOLVEPNP_IPPE)
@@ -3126,7 +3128,7 @@ class Tracker:
             k, prev, hist = _vote_step(prev, hist, [s[0] for s in sols], [s[2] for s in sols], ev)
             self._mem[d.id] = (prev, hist)
             self._pose[id(d)] = bent[0] if bent else (sols[k][0], sols[k][1])    # a fitted surface goes before the vote
-            self._cov_src[id(d)] = (e, sols, k)
+            self._cov_src[id(d)] = (e, sols, 0 if bent else k)    # a fitted surface: the plane solution `poses()` puts first
         for i in set(self._mem) - {d.id for d in out}:
             del self._mem[i]
         if r != 0.0:
@@ -3157,8 +3159,9 @@ class Tracker:
     def pose_cov(self, d):
         """`(cov, ambiguous)` of the pose `pose(d)` returns (after the vote and the `rolling_shutter` correction), as
         `Detection.pose_cov` (a 6x6 covariance of a small rotation from the left and a shift, in camera axes). `ambiguous`
-        looks at this frame only: it can be True when the vote has settled the tilt. Computed when called. Raises ValueError
-        as `pose()` does."""
+        looks at this frame only: it can be True when the vote has settled the tilt. In a frame that returned the pose of a
+        fitted surface (#231) it is around the plane solution nearer to that pose (`Detection.poses()[0]`). Computed when
+        called. Raises ValueError as `pose()` does."""
         self.pose(d)
         from ._cov import pose_cov
         e, sols, k = self._cov_src[id(d)]
