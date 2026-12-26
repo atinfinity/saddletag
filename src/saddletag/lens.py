@@ -298,11 +298,13 @@ def relook(gray, dets, lens, work_size=None, late=None, steep=None, **kw):
             extra.append((c, dg))
     new, again = [], []
     readat = []
+    fill = None                                         # the median of gray, the same for every crop: measured once
     for n, (c, dg) in enumerate(cands + blobs + extra):
         v = view(lens, c, dg)
         if v is None:
             continue
-        crop = render_view(gray, lens, v)
+        fill = float(np.median(gray)) if fill is None else fill
+        crop = render_view(gray, lens, v, fill)
         # the second readings of the crop come apart from the plane readings before the corners are measured
         got = st.detect(crop, work_size=max(crop.shape), tilted=False, _top=False, **kw)
         second = []
@@ -335,7 +337,8 @@ def relook(gray, dets, lens, work_size=None, late=None, steep=None, **kw):
             dg = float(np.hypot(*sides))
             v = None if any(np.linalg.norm(c - c2) < 0.25 * max(dg, d2) for c2, d2 in readat) else view(lens, c, dg)
             if v is not None:
-                _stretch_in_crop(lens, v, render_view(gray, lens, v), c, dg, steep)
+                fill = float(np.median(gray)) if fill is None else fill
+                _stretch_in_crop(lens, v, render_view(gray, lens, v, fill), c, dg, steep)
     keep = [o for o in dets if not any(d.id == o.id and np.linalg.norm(_center(o) - _center(d)) < 0.25 * _diag(o)
                                        for d in new)]
     if late is not None:
