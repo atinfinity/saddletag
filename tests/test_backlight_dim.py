@@ -3,6 +3,7 @@ last look, made only when nothing was found, takes the unlit threshold again wit
 import importlib.util
 import pathlib
 
+import cv2
 import numpy as np
 import pytest
 
@@ -15,6 +16,7 @@ _spec.loader.exec_module(eb)
 
 
 def _dim(i, level="EV-6", size=96, tilt=0, layout="behind"):
+    cv2.setRNGSeed(216 + i)                  # the noise of the render comes from OpenCV's global generator
     r = np.random.default_rng(np.random.SeedSequence([216, size, tilt, i]))
     sc = eb.scene(r, eb.W0, eb.H0, size, tilt, layout)
     tid = int(r.integers(0, len(st.CODES)))
@@ -82,6 +84,7 @@ def test_it_runs_only_in_a_frame_with_nothing_found(dim_calls):
     assert dim_calls == []
     # a frame that is read by the plain call: no dim look
     from test_backlight_unlit import _backlit
+    cv2.setRNGSeed(2160)
     img2, tid2 = _backlit(0, level="EV-2")
     assert [d.id for d in st.detect(img2, backlight=False)] == [tid2]
     st.detect(img2)
@@ -124,3 +127,25 @@ def test_the_tracker_looks_in_one_of_4_frames_while_nothing_is_tracked(dim_calls
     for _ in range(5):
         trk.update(img)
     assert dim_calls == []
+
+
+def test_the_gate_does_not_depend_on_the_level_of_the_look(monkeypatch):
+    img, _, _ = _dim(0)
+    assert st._dim_gate(img) and st.DIM_BRIGHT == 100
+    monkeypatch.setattr(st, "DIM_LEVELS", (200,))
+    assert st._dim_gate(img)
+    half = np.full((720, 1280), 20, np.uint8)
+    half[:, :60] = 99                                                           # nothing at DIM_BRIGHT
+    assert not st._dim_gate(half)
+    half[:, :60] = 100
+    assert st._dim_gate(half)
+
+
+def test_a_read_that_is_too_dim_is_dropped(monkeypatch):
+    """EV-8 Rw256, one fixed scene: the tag is read without the check, with corners that are off; with it nothing is returned."""
+    img, tid, sc = _dim(0, level="EV-8 Rw256")
+    assert st.detect(img) == []
+    with monkeypatch.context() as m:
+        m.setattr(st, "DIM_MIN_SCORE", 0.0)
+        m.setattr(st, "DIM_MIN_CONTRAST", -1e9)
+        assert [d.id for d in st.detect(img)] == [tid]

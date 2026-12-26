@@ -442,12 +442,15 @@ def _shift(d, x0, y0):
 SAT_LEVEL = 245       # gray level from which a pixel counts as saturated (a window, a lamp, the sky)
 SAT_FRAC = 0.02       # share of saturated pixels from which the second look at the unlit threshold is taken
 MASK_LEVELS = (245, 160)   # the second look is taken once per level: pixels at or above it stay out of the local mean
-DIM_LEVELS = (100, 50)     # dim look (#216): once per level, pixels at or above it stay out of the local mean
-DIM_BRIGHT_FRAC = 0.02     # ... taken when at least this share of the sample is at DIM_LEVELS[0] or more
+DIM_LEVELS = (64,)         # dim look (#216): once per level, pixels at or above it stay out of the local mean
+DIM_BRIGHT = 100           # ... taken when at least DIM_BRIGHT_FRAC of the sample is at this level or more
+DIM_BRIGHT_FRAC = 0.02
 DIM_DARK = (50, 0.5)       # ... and at least DIM_DARK[1] of it is below DIM_DARK[0]
 DIM_C = 2.0                # offset of the local threshold (ADAPT_C_MIN): the tag is dim, its contrast small
 DIM_K = 0.3                # contrast scale of the nested decoding (floors of the thresholds)
 DIM_BLOCK_DIV = 4          # window of the local mean: a quarter of the short side of the work image
+DIM_MIN_SCORE = 0.85       # a read of the dim look needs at least this pattern/image correlation (when refined) ...
+DIM_MIN_CONTRAST = 10.0    # ... and this white - black difference (grey levels): a dimmer read has corners that are off
 
 
 def _has_glare(img):
@@ -486,12 +489,23 @@ def _unlit_pass(gray, src, blk, adapt_c, small_img, work_size, kc, fx, fy, occlu
 
 
 def _dim_gate(small_img):
-    """True when a coarse sample of the work image has both a large bright part (a window, DIM_BRIGHT_FRAC at DIM_LEVELS[0]
+    """True when a coarse sample of the work image has both a large bright part (a window, DIM_BRIGHT_FRAC at DIM_BRIGHT
     or more) and a large dark part (DIM_DARK[1] below DIM_DARK[0]): a dim tag against a strong backlight."""
     sub = small_img[::4, ::4]
-    if cv2.countNonZero(cv2.threshold(sub, DIM_LEVELS[0] - 1, 255, cv2.THRESH_BINARY)[1]) < DIM_BRIGHT_FRAC * sub.size:
+    if cv2.countNonZero(cv2.threshold(sub, DIM_BRIGHT - 1, 255, cv2.THRESH_BINARY)[1]) < DIM_BRIGHT_FRAC * sub.size:
         return False
     return cv2.countNonZero(cv2.threshold(sub, DIM_DARK[0] - 1, 255, cv2.THRESH_BINARY_INV)[1]) >= DIM_DARK[1] * sub.size
+
+
+def _dim_contrast(gray, d):
+    """White - black of a read, sampled through its homography as in `detect`."""
+    patch = cv2.warpPerspective(gray, d.H @ _CAN, (_MQ * _Q, _MQ * _Q),
+                                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+    mod = patch.reshape(_MQ, _Q, _MQ, _Q)[:, 1:3, :, 1:3].astype(np.float32).mean((1, 3))[1:-1, 1:-1]
+    inner = mod[1:-1, 1:-1].reshape(N, 2, N, 2)
+    diag = inner[:, 0, :, 0] + inner[:, 1, :, 1]
+    anti = inner[:, 0, :, 1] + inner[:, 1, :, 0]
+    return float((np.maximum(diag, anti).mean() - np.minimum(diag, anti).mean()) * 0.5)
 
 
 def _dim_pass(gray, small_img, work_size, fx, fy, occluded, refine, tilted):
@@ -507,7 +521,8 @@ def _dim_pass(gray, small_img, work_size, fx, fy, occluded, refine, tilted):
         contours = cv2.findContours(binary, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]
         out += detect(gray, work_size=work_size, small_tags="auto", tilted=tilted, occluded=occluded, refine=refine,
                       _k=DIM_K, _quads=(contours, small_img, fx, fy, binary))
-    return out
+    # a dim read whose pattern fits the image badly or whose white and black are close has corners that are off by a pixel or more
+    return [d for d in out if (d.score is None or d.score >= DIM_MIN_SCORE) and _dim_contrast(gray, d) >= DIM_MIN_CONTRAST]
 
 
 def _contrast_scale(img):
@@ -1081,10 +1096,12 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     18 % of them, see docs/user/limitations.md). `lens=` re-looks and `Tracker` crops do not use it.
 
     A frame that is mostly dark with a large bright part (a dim tag against a strong backlight: at least DIM_BRIGHT_FRAC of
-    the sample at DIM_LEVELS[0] or more and at least DIM_DARK[1] of it below DIM_DARK[0], #216) gets one more look, the last
-    one: the same second look, once for each of DIM_LEVELS, with the offset DIM_C and a window of a quarter of the short side
+    the sample at DIM_BRIGHT or more and at least DIM_DARK[1] of it below DIM_DARK[0], #216) gets one more look, the last
+    one: the same second look, once at the level DIM_LEVELS, with the offset DIM_C and a window of a quarter of the short side
     of the work image, on the work image without smoothing. Only the binary image is made again; reading, refining and the
-    score use the original image. With the default (automatic) it is made only when nothing at all was found, after the
+    score use the original image. A read of this look is kept only with a score of at least DIM_MIN_SCORE and a white - black
+    difference of at least DIM_MIN_CONTRAST: a tag that dim (about EV-8 behind a window) is not read, because its corners are
+    off by more than a pixel. With the default (automatic) the look is made only when nothing at all was found, after the
     other looks; True: in every frame it applies to, also one with a detection. False: never.
 
     work_size: long side (px) of the work image. Default None: `auto_work_size(h, w)`.
