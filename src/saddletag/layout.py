@@ -18,6 +18,7 @@ import cv2
 import numpy as np
 
 from . import M, _geom, CODES
+from ._cov import AMB_T as AMBIGUOUS_T, CHI2_95, _err6, _sigmas, layout_cov, pose_cov, to_layout_frame
 
 CAND_TAGS = 3          # candidates come from this many tags (the largest in the image)
 CAND_ROT_DEG = 3.0     # two candidates closer than this in rotation ...
@@ -63,11 +64,18 @@ class LayoutPose:
             from the pixel residuals.
         scale: the fitted factor on the tag sizes (1.0 for a single tag). A value more than about 2% from 1
             suggests that the sizes or the spacing of the layout differ from the printed board.
+        cov: (6, 6) float64 covariance of the error of the pose, as for `Detection.pose_cov` (a small rotation from the
+            left in camera axes, then a shift in the camera frame, in the unit of the layout). For several tags it is
+            the covariance of the fit with the scale free, the error of each tag being as for one tag; for one tag it is
+            the `Detection.pose_cov` of that tag moved to the layout frame.
+        ambiguous: True when another candidate pose of the layout (at least 3 degrees away in rotation, from the other
+            plane solution of a tag) is outside the 95% range of `cov` and its residual does not rule it out.
     """
-    __slots__ = ("rvec", "tvec", "ids", "rejected", "rms", "scale")
+    __slots__ = ("rvec", "tvec", "ids", "rejected", "rms", "scale", "cov", "ambiguous")
 
-    def __init__(self, rvec, tvec, ids, rejected, rms, scale):
+    def __init__(self, rvec, tvec, ids, rejected, rms, scale, cov=None, ambiguous=False):
         self.rvec, self.tvec, self.ids, self.rejected, self.rms, self.scale = rvec, tvec, ids, rejected, rms, scale
+        self.cov, self.ambiguous = cov, ambiguous
 
     def __repr__(self):
         return (f"LayoutPose(ids={self.ids}, rejected={self.rejected}, rms={self.rms:.3f}, scale={self.scale:.4f}, "
@@ -201,14 +209,15 @@ class Layout:
     def _single(self, d, K, dist, rejected, extra=()):
         """The pose of one tag, moved to the layout frame (`Detection.pose()`, not refitted)."""
         Rb, tb, size = self._tags[d.id]
-        r, t = d.pose(K, dist, size)
+        (r, t), sols = d._pose_sols(K, dist, size)
         r, t = np.asarray(r, np.float64).reshape(3, 1), np.asarray(t, np.float64).reshape(3, 1)
         obj = np.c_[(d.obj_modules - M / 2.0) * (size / M), np.zeros(len(d.obj_modules))]
         p = cv2.projectPoints(obj, r, t, K, dist)[0].reshape(-1, 2)
         rms = float(np.sqrt(((p - d.saddles) ** 2).sum(1).mean()))
         Rc = cv2.Rodrigues(r)[0] @ Rb.T
+        cov, amb = pose_cov(d, K, dist, size, sols)
         return LayoutPose(cv2.Rodrigues(Rc)[0].reshape(3, 1), (t.ravel() - Rc @ tb).reshape(3, 1), (d.id,),
-                          tuple(sorted(set(rejected) | set(extra))), rms, 1.0)
+                          tuple(sorted(set(rejected) | set(extra))), rms, 1.0, to_layout_frame(cov, Rc, tb), amb)
 
     def _multi(self, use, K, dist, dup):
         T = len(use)
@@ -335,4 +344,22 @@ class Layout:
         rms_all = float(np.sqrt(ssb[0][used].sum() / used.sum()))
         ids = tuple(u.id for u, k in zip(use, kb) if k)
         rej = tuple(sorted(set(dup) | {u.id for u, k in zip(use, kb) if not k}))
-        return LayoutPose(cv2.Rodrigues(R[b])[0].reshape(3, 1), t[b].reshape(3, 1).copy(), ids, rej, rms_all, float(s[b]))
+        sig = np.zeros((T, 3))
+        for i in np.flatnonzero(kb):
+            sig[i] = _sigmas(use[i], float(rms[b][i]), int(ns[i]))
+        cov = layout_cov(R[b], t[b], s[b], C, D, f, ti, kb, sig)
+        amb = False
+        si = float(np.sqrt((ns[kb] * sig[kb, 0] ** 2).sum() / ns[kb].sum()))
+        for j in np.argsort(cost):                    # the best other candidate that is a different tilt
+            if j == b or not np.isfinite(cost[j]):
+                continue
+            if np.degrees(np.arccos(np.clip((np.trace(R[j].T @ R[b]) - 1) / 2, -1, 1))) < CAND_ROT_DEG:
+                continue
+            ssj = tag_ss(R[j:j + 1], t[j:j + 1], s[j:j + 1])[0][0][used]
+            rj = float(np.sqrt(ssj.sum() / used.sum()))
+            if (rj - rms_all) * np.sqrt(used.sum()) / si < AMBIGUOUS_T:
+                e = _err6(cv2.Rodrigues(R[j])[0], t[j], R[b], t[b])
+                amb = bool(e @ np.linalg.solve(cov, e) > CHI2_95)
+            break
+        return LayoutPose(cv2.Rodrigues(R[b])[0].reshape(3, 1), t[b].reshape(3, 1).copy(), ids, rej, rms_all, float(s[b]),
+                          cov, amb)

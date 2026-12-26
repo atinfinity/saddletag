@@ -11,7 +11,7 @@
 | [`st.object_points`](#stobject_points) | サドル点の 3 次元座標（z = 0） |
 | [`st.detect`](#stdetect) | 画像からタグを検出する |
 | [`st.auto_work_size`](#stauto_work_size) | `detect` が自動で選ぶ作業画像の長辺 |
-| [`st.Detection`](#stdetection) | 検出 1 件（`pose`、`poses` を含む） |
+| [`st.Detection`](#stdetection) | 検出 1 件（`pose`、`poses`、`pose_cov` を含む） |
 | [`st.Tracker`](#sttracker) | 動画で、前のフレームの周辺だけを探す |
 | [`st.Layout`](#stlayout) | 板や箱に並べたタグの配置から、1 つの姿勢を求める（`LayoutPose` を含む） |
 | [`st.set_gamma`](#stset_gamma) | 画像の階調（ガンマ）の指定 |
@@ -252,6 +252,25 @@ sols = d.poses(K, None, 0.10)
 
 詳しい説明: [姿勢 pose と poses](usage.md#姿勢-pose-と-poses)、[既知の弱点](limitations.md#小さいタグの姿勢の外れ2-解の取り違え)。
 
+### Detection.pose_cov
+
+```python
+Detection.pose_cov(K, dist, size)
+```
+
+引数は `Detection.pose` と同じです。
+
+戻り値: `(cov, ambiguous)`。`cov` は姿勢の誤差の共分散で、形は (6, 6) の `float64`、対称で正定値です。並びは `[回転 3 成分, 並進 3 成分]` で、回転はカメラの軸まわりの小さな回転 [rad]（`R = exp([δθ]×)·R̂`）、並進はカメラ座標系での `tvec` のずれ（`size` と同じ単位）です。`ambiguous` は、平面のもう 1 つの解（傾きの向きが逆）が `cov` の 95% の範囲の外にあるのに、再投影誤差では退けられないときの `True` です。そのとき `cov` は返した解のまわりの誤差だけで、もう 1 つの解は覆っていません。`poses()` が解を返さないとき（`pose()` が NaN を返す場合）は、`cov` は NaN の (6, 6) で `ambiguous` は `False` です。`pose` と `poses` の値は変えません。
+
+例外: `Detection.pose` と同じ。
+
+```python
+cov, ambiguous = d.pose_cov(K, None, 0.10)
+sd_deg = np.degrees(np.sqrt(np.trace(cov[:3, :3])))   # 回転の誤差の大きさ [度]
+```
+
+詳しい説明: [姿勢の誤差 pose_cov](usage.md#姿勢の誤差-pose_cov)、[既知の弱点](limitations.md#誤差の見積もりが合わない条件)。
+
 ## st.Tracker
 
 ```python
@@ -319,6 +338,20 @@ Tracker.pose(d)
 戻り値: `(rvec, tvec)`。直近 5 フレームの投票で、平面の 2 解のうち選ばれたほうです。記憶のない最初のフレームは `Detection.pose` と同じです。
 
 例外: `K` と `size` なしで作った `Tracker` や、`d` が直前の `update` の戻り値でないときは `ValueError`。
+
+### Tracker.pose_cov
+
+```python
+Tracker.pose_cov(d)
+```
+
+| 引数 | 型 | 既定 | 意味 |
+|---|---|---|---|
+| `d` | Detection | 必須 | 直前の `update` が返した検出 |
+
+戻り値: `(cov, ambiguous)`。`Detection.pose_cov` と同じ約束で、`Tracker.pose(d)` が返す姿勢に対する誤差です（投票で選ばれた解、`rolling_shutter` の補正後）。
+
+例外: `Tracker.pose` と同じ。
 
 ## st.Layout
 
@@ -397,6 +430,8 @@ print(p.ids, p.rvec.shape)                        # (3,) (3, 1)
 | `ids` | タプル | 使ったタグの ID（昇順） |
 | `rejected` | タプル | 見えたが使わなかった配置内の ID（昇順）。同じ ID が 2 枚あったタグと、ほかと合わなかったタグ |
 | `rms` | float | 使った点の再投影誤差の RMS [px]。`dist` ありでは、補正後の正規化座標に焦点距離を掛けた値で測るので、歪みが強いと画素の値と少し違う |
+| `cov` | (6, 6) の配列 | 姿勢の誤差の共分散。並びと単位は `Detection.pose_cov` と同じで、並進は配置の原点の位置（配置と同じ単位）。使ったタグが 1 枚のときは、その `pose_cov` を配置の座標系へ移した値 |
+| `ambiguous` | bool | 別の姿勢の候補（回転が 3° 以上違うもの）が `cov` の 95% の範囲の外にあるのに、再投影誤差では退けられないとき `True`。`cov` はその候補を覆っていない |
 | `scale` | float | 合わせたタグの大きさの倍率。1 枚のときは 1.0。1 から 2% 以上離れていたら、`size` や寸法を疑う目安 |
 
 ## st.set_gamma

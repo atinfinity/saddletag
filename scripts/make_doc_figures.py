@@ -1462,6 +1462,54 @@ def fig_rate_chart():
     return fig, {"values": vals}
 
 
+def fig_pose_cov():
+    """Estimated spread of the pose (`pose_cov`) against the real error, 400 synthetic scenes (seed 246801, one of the seeds the constants were fitted on)."""
+    import eval_pose_cov as ev
+    rows = []
+    for i in range(400):
+        img, tid, R0, t0, _ = ev.single_scene(246801, i, "single")
+        ds = [d for d in st.detect(img) if d.id == tid]
+        if len(ds) != 1:
+            continue
+        d = ds[0]
+        c, amb = d.pose_cov(ev.K, None, ev.SIZE)
+        s0 = d.poses(ev.K, None, ev.SIZE)[0]
+        e = ev.err6(s0[0], s0[1], R0, t0)
+        rows.append((np.degrees(np.sqrt(np.trace(c[:3, :3]))), np.degrees(np.linalg.norm(e[:3])),
+                     100 * np.sqrt(np.trace(c[3:, 3:])) / np.linalg.norm(t0), 100 * np.linalg.norm(e[3:]) / np.linalg.norm(t0), amb))
+    R = np.array(rows, float)
+    Wp, Hp, x0, y0, side = 1000, 560, 70, 40, 400
+    img = np.full((Hp, Wp, 3), 255, np.uint8)
+    inside = {}
+    for pi, (name, a, b, lo, hi, unit) in enumerate((("rotation", 0, 1, 0.003, 30.0, "deg"), ("position", 2, 3, 0.0003, 3.0, "% of distance"))):
+        ox = x0 + pi * (side + 90)
+
+        def XY(u, v, ox=ox, lo=lo, hi=hi):
+            f = lambda q: (np.log10(np.clip(q, lo, hi)) - np.log10(lo)) / (np.log10(hi) - np.log10(lo))
+            return int(ox + f(u) * side), int(y0 + side - f(v) * side)
+        cv2.rectangle(img, (ox, y0), (ox + side, y0 + side), (200, 200, 200), 1)
+        e = int(np.floor(np.log10(lo))) + 1
+        while 10.0 ** e < hi:
+            xx, yy = XY(10.0 ** e, 10.0 ** e)
+            cv2.line(img, (xx, y0), (xx, y0 + side), (232, 232, 232), 1)
+            cv2.line(img, (ox, yy), (ox + side, yy), (232, 232, 232), 1)
+            put(img, f"{10.0 ** e:g}", (xx, y0 + side + 18), 0.4, center=True)
+            put(img, f"{10.0 ** e:g}", (ox - 8, yy + 4), 0.4)
+            e += 1
+        for k, col, lab in ((1.0, (150, 150, 150), "y = x"), (1.61, ORANGE, "95% range")):
+            p0, p1 = XY(lo, lo * k), XY(hi, hi * k)
+            cv2.line(img, p0, p1, col, 2, cv2.LINE_AA)
+        for r in R:
+            cv2.circle(img, XY(r[a], r[b]), 4 if r[4] else 3, (150, 150, 150) if r[4] else (200, 110, 30), 1 if r[4] else -1, cv2.LINE_AA)
+        ok = R[R[:, 4] == 0]
+        inside[name] = float(np.mean(ok[:, b] <= 1.61 * ok[:, a]))
+        put(img, f"{name}: estimated size ({unit}), sqrt of trace", (ox + side // 2, y0 + side + 42), 0.5, center=True)
+        put(img, f"real error ({unit})", (ox, y0 - 12), 0.5)
+    put(img, "orange line: 95% range of an isotropic 3-D error. blue: not ambiguous, gray ring: ambiguous", (x0, Hp - 54), 0.45)
+    img = caption(img, "Synthetic images (seed 246801, 640x480, f=600, tag 20-200 px), not a real camera.", scale=0.45, h=22)
+    return img, {"n": len(R), "inside": inside, "ambiguous": int(R[:, 4].sum())}
+
+
 FIGURES = {
     "algo_marker_structure": fig_marker_layout,
     "candidates": fig_candidates,
@@ -1485,6 +1533,7 @@ FIGURES = {
     "threshold_free": fig_threshold_free,
     "error_chart": fig_error_chart,
     "rate_chart": fig_rate_chart,
+    "pose_cov": fig_pose_cov,
 }
 
 
