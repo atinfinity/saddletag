@@ -1164,7 +1164,9 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     score use the original image. A read of this look is kept only with a score of at least DIM_MIN_SCORE and a white - black
     difference of at least DIM_MIN_CONTRAST: a tag that dim (about EV-8 behind a window) is not read, because its corners are
     off by more than a pixel. With the default (automatic) the look is made only when nothing at all was found, after the
-    other looks; True: in every frame it applies to, also one with a detection. False: never.
+    other looks; True: in every frame it applies to, also one with a detection. False: never. This look always uses
+    `small_tags="auto"`, whatever is passed. Its reads are only added: with `lens=` they are not looked at again through the
+    lens. `Tracker` crops do not use it.
 
     work_size: long side (px) of the work image. Default None: `auto_work_size(h, w)`.
     """

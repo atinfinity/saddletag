@@ -8,7 +8,7 @@ eval_defocus.py のものを使う（SaddleTag の既定、ArUco、AprilTag 3）
   uv run --group bench python benchmarks/eval_backlight.py run   --out OUT.jsonl [--baselines] [--n 30] [--nfree 50] [--workers 3] [--only SUBSTR]
   uv run --group bench python benchmarks/eval_backlight.py table OUT.jsonl [--write]    # 集計して results/backlight.json にも書く
 
-列は SaddleTag（見直しなし: `strong_blur`・`backlight`・`far_tags` を False。#212 より前の既定と同じ）、SaddleTag default（同じ画像を引数なしの `detect(img)` で読む。#212 の自動の見直しと、強い逆光の暗いタグの見直し #216 を含む今の既定）、SaddleTag backlight=True（同じ画像を `detect(backlight=True)` で読む、#165。#216 の見直しは検出があるフレームにも走る）、ArUco、AprilTag。
+列は SaddleTag（見直しなし: `strong_blur`・`backlight`・`far_tags`・`occluded` を False。#212 より前の既定と同じ）、SaddleTag default（同じ画像を引数なしの `detect(img)` で読む。#212 の自動の見直しと、強い逆光の暗いタグの見直し #216 を含む今の既定）、SaddleTag backlight=True（同じ画像を `detect(backlight=True)` で読む、#165。#216 の見直しは検出があるフレームにも走る）、ArUco、AprilTag。
 `run` は何度でも再開できる（OUT.jsonl に終わった条件を足していく）。画像は検出器にもオプションにも依らない
 （`hits` は画像ごとの 0/1 で、ブランチ間で 1 枚ずつ比べられる）。時間は測らない。
 """
@@ -208,7 +208,7 @@ def detect_corners(method, img):
         import saddletag as st
         if method == DEFAULT:
             return [(int(d.id), np.asarray(d.corners, float)) for d in st.detect(img)]
-        return [(int(d.id), np.asarray(d.corners, float)) for d in st.detect(img, strong_blur=False, backlight=method == BACKLIGHT, far_tags=False)]
+        return [(int(d.id), np.asarray(d.corners, float)) for d in st.detect(img, strong_blur=False, backlight=method == BACKLIGHT, far_tags=False, occluded=False)]
     ds = ed.detectors()
     if method == "ArUco":
         cs, ids, _ = ds["aruco"].detectMarkers(img)

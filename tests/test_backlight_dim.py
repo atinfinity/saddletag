@@ -149,3 +149,25 @@ def test_a_read_that_is_too_dim_is_dropped(monkeypatch):
         m.setattr(st, "DIM_MIN_SCORE", 0.0)
         m.setattr(st, "DIM_MIN_CONTRAST", -1e9)
         assert [d.id for d in st.detect(img)] == [tid]
+
+
+@pytest.mark.parametrize("scale", [0.8, 1 / 1.6, 1.25])
+def test_other_sizes_of_the_work_image(scale):
+    """The work image is not a whole fraction of the image, or is larger: the dim tag is read, at the right place."""
+    ok = 0
+    for i in range(4):
+        img, tid, sc = _dim(i)
+        out = st.detect(img, work_size=int(eb.W0 * scale))
+        assert all(d.id == tid and _corner_err(d, sc) < 1 for d in out) and len(out) <= 1
+        ok += len(out)
+    assert ok >= 2
+
+
+def test_with_a_lens_the_read_is_added(dim_calls):
+    from saddletag import lens
+    img, tid, sc = _read_scene()
+    f = float(eb.W0)
+    K = np.array([[f, 0, eb.W0 / 2 - 0.5], [0, f, eb.H0 / 2 - 0.5], [0, 0, 1]])
+    dim_calls.clear()
+    (d,) = st.detect(img, lens=lens.Brown(K, np.array([-0.05, 0.01, 0, 0, 0])))
+    assert d.id == tid and _corner_err(d, sc) < 1 and dim_calls == [1]

@@ -55,6 +55,25 @@ def test_the_dim_look_is_the_last_and_needs_a_dark_frame(looks):
     assert looks == ["blur", "fine"]
 
 
+def test_the_dim_look_runs_after_the_covered_frame_look_that_reads_nothing(looks, monkeypatch):
+    """The look for a covered tag (#215) has a candidate, reads nothing, and the dim look still runs, after it."""
+    img = np.full((720, 1280), 20, np.uint8)
+    img[:, 900:] = 255
+    cv2.putText(img, "E", (1000, 400), cv2.FONT_HERSHEY_SIMPLEX, 6, 0, 30)          # a dark outline without four corners
+    real, found = st._occl_cands, []
+
+    def cands(cnts, binary):
+        looks.append("covered")
+        found.extend(real(cnts, binary) or cnts[:1])
+        return found
+    monkeypatch.setattr(st, "_occl_cands", cands)
+    assert st.detect(img) == []
+    assert found and looks[-2:] == ["covered", "dim"]
+    looks.clear()
+    st.detect(img, occluded=False)
+    assert "covered" not in looks and looks[-1] == "dim"
+
+
 def test_it_stops_at_the_first_look_that_finds_a_tag(looks):
     img, _ = _blurred(7, 20, 40, 5, 90, L=24.0, seed=0)
     assert st.detect(img, **OFF) == []
