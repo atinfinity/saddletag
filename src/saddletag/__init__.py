@@ -1313,7 +1313,7 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     and the second readings of `curved`, at the end, only where no tag is read and with no ID twice at one place; what `lens`
     reads stays as it is, in the same order. It can read a grid that is not a tag (1 of 1000 random grids, on top of the 2 that True
     reads). Cost without `lens`: a frame takes longer by a median of 5.2 ms (95%: 7.4 ms) at a 1280 px long side and 7.7 ms (11.3 ms) at
-    1920 px, with or without a tag; with `lens` the look is more (a median of about 19 to 21 ms with a tag in the frame and 9.5 ms without, 95%: 15 to 32 ms,
+    1920 px, with or without a tag; with `lens` it is a median of 10 to 13 ms over `lens` alone with a tag in the frame and 6 ms without (95%: 12 to 18 ms,
     in the synthetic 1280x720 fisheye frames of benchmarks/eval_steep_lens.py). Any other string raises ValueError. The results and the speed of None, False and True do
     not change. Detection rates: docs/user/limitations.md.
 

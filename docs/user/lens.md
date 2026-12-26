@@ -75,7 +75,7 @@ for d in st.detect(gray, lens=L):
 ```
 
 - `Fisheye(K)` は `K[0, 0]`（焦点距離）と主点だけを使います。`Brown(K, dist)` の `dist` は `cv2.projectPoints` と同じ形式（4、5、8、12、14 個）で、`None` なら歪みなしです。
-- 魚眼の端で、実際の見込み角（視線とタグの法線の角度）が 80° 前後になるタグは、`detect(gray, lens=L, tilted="steep")` で、`lens=` だけより多く読めます。魚眼 180°・端で〔A2:L1L2〕。時間は `lens=` だけから 1 フレームあたり〔A2:L5〕増えます（[tilted](detect-options.md#tilted)）。
+- 魚眼の端で、実際の見込み角（視線とタグの法線の角度）が 80° 前後になるタグは、`detect(gray, lens=L, tilted="steep")` で、`lens=` だけより多く読めます。魚眼 180°・端では、一辺 60 px が 56% から 82% に、一辺 120 px が 74% から 90% に上がります（合成画像）。時間は `lens=` だけから 1 フレームあたり中央値 6〜13 ms（95% 点 12〜18 ms、1280×720 の合成画像）増えます（[tilted](detect-options.md#tilted)）。
 - `lens=` を渡さないときの `saddles` は、1 つの射影変換に乗せ直した点なので、魚眼の端では回転の誤差が 0.3〜0.4° 残ります。レンズの校正があるなら、`lens=` を渡すのが正しい直し方です（`lens=` ありは 0.01〜0.05°）。
 - どちらのモデルも `project(P)`（カメラ座標の点 → 画素）、`unproject(uv)`（画素 → 正規化座標 x/z, y/z）、`undistort(uv)`（画素 → 歪みのないカメラ `K` の画素）を持ちます。`undistort` の結果は `cv2.solvePnP(..., K, None)` にそのまま渡せます。
 - 光軸から 85° を超える方向（`st.lens.MAX_THETA`）は使いません（`NaN` になります）。
