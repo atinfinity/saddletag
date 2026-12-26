@@ -2154,15 +2154,22 @@ def _line_kernel(length, theta, presmooth):
         m = 4 * int(np.ceil(length)) + 1
     else:                                   # long: sample spacing up to 2 sigma
         m = int(np.ceil(length / float(np.clip(2.0 * presmooth, 1.0, 4.0)))) + 1
-    o = (np.arange(m) + 0.5) / m * length - length / 2.0
-    x, y = o * np.cos(theta), o * np.sin(theta)
-    x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
-    fx, fy = x - x0, y - y0
-    taps = {}
-    for ox, oy, wgt in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
-        for a, b, c in zip((y0 + oy).tolist(), (x0 + ox).tolist(), wgt.tolist()):
+    ct, sn = float(np.cos(theta)), float(np.sin(theta))
+    corners = ({}, {}, {}, {})              # the four bilinear corners of every sample, summed corner by corner
+    for i in range(m):
+        o = (i + 0.5) / m * length - length / 2.0
+        x, y = o * ct, o * sn
+        b, a = math.floor(x), math.floor(y)
+        fx, fy = x - b, y - a
+        for t, key, c in ((corners[0], (a, b), (1 - fx) * (1 - fy)), (corners[1], (a, b + 1), fx * (1 - fy)),
+                          (corners[2], (a + 1, b), (1 - fx) * fy), (corners[3], (a + 1, b + 1), fx * fy)):
             if c > 1e-9:
-                taps[(a, b)] = taps.get((a, b), 0.0) + c
+                t.setdefault(key, []).append(c)
+    taps = {}
+    for t in corners:
+        for key, cs in t.items():
+            for c in cs:
+                taps[key] = taps.get(key, 0.0) + c
     total = sum(taps.values())
     taps = tuple((a, b, c / total) for (a, b), c in taps.items())
     amin, amax = min(t[0] for t in taps), max(t[0] for t in taps)
@@ -2258,10 +2265,10 @@ class _Model:
         self.mask = np.zeros(real.shape, np.uint8)
         cv2.fillConvexPoly(self.mask, np.round(cc).astype(np.int32), 255)
         m = self.mask.astype(bool)
-        self.n = int(m.sum())
+        self.n = cv2.countNonZero(self.mask)
         if self.n < 60:
             return
-        self.clipped = float(sat[m].mean()) > 0.01                  # over-exposed: model the clipping too
+        self.clipped = np.count_nonzero(sat & m) / self.n > 0.01                  # over-exposed: model the clipping too
         if self.clipped and float(real[m & ~sat].std()) < CLIP_MIN_STD:
             self.clipped = False    # e.g. an exact 0/255 image: the unsaturated pixels are all black, no gain to fit
         self.unsat = (m & ~sat).ravel() if self.clipped else None
@@ -2310,12 +2317,18 @@ class _Model:
             v.setflags(write=False)
             self._lbase = (sb, self.L, self.theta, v)
 
+    @functools.cached_property
+    def maskf(self):
+        return (self.mask > 0).astype(np.float32)
+
     def score(self, sigma, L=None, theta=None):
         v = self._model(sigma, L, theta)
-        _, sd = cv2.meanStdDev(v, mask=self.mask)
-        if float(sd[0, 0]) < MODEL_MIN_STD:        # a flat model correlates with anything (division by ~0)
+        w = cv2.multiply(v, self.maskf).ravel()     # the std inside the mask from dot products (cheaper than meanStdDev)
+        mean = float(w.sum()) / self.n
+        sd = math.sqrt(max(float(w @ w) / self.n - mean * mean, 0.0))
+        if sd < MODEL_MIN_STD:                     # a flat model correlates with anything (division by ~0)
             return 0.0
-        return float((v.ravel() @ self.r0) / (self.rn * float(sd[0, 0]) * np.sqrt(self.n) + 1e-6))
+        return float(v.ravel() @ self.r0) / (self.rn * sd * math.sqrt(self.n) + 1e-6)
 
     def blur_sigma(self, lo, hi, n=4, known=None):
         """Blur sigma that makes the model correlate best with the image: coarse log-spaced scan,
@@ -2400,13 +2413,15 @@ def _ic_align(tmpl, real, mask, iters=10):
     is one warp of the crop plus a few dot products. Brightness and contrast are normalised inside
     the mask at each iteration. Returns P with real(P x) ~ tmpl(x), or None."""
     h, w = tmpl.shape
-    idx = np.flatnonzero(mask.ravel())
+    idx = np.flatnonzero(mask.ravel() > 0)
     n = len(idx)
     if n < 50:
         return None
-    ys, xs = np.divmod(idx, w)
     cx, cy, s = (w - 1) / 2.0, (h - 1) / 2.0, max(w, h) / 2.0
-    x, y = ((xs - cx) / s).astype(np.float32), ((ys - cy) / s).astype(np.float32)
+    ys = idx.astype(np.int32) // np.int32(w)
+    xs = idx.astype(np.int32) - ys * np.int32(w)
+    x = ((np.arange(w) - cx) / s).astype(np.float32)[xs]       # the coordinates from a table per column and per row
+    y = ((np.arange(h) - cy) / s).astype(np.float32)[ys]
     gx = cv2.Sobel(tmpl, cv2.CV_32F, 1, 0, ksize=3).ravel()[idx] * np.float32(s / 8.0)   # d/d(normalised coords)
     gy = cv2.Sobel(tmpl, cv2.CV_32F, 0, 1, ksize=3).ravel()[idx] * np.float32(s / 8.0)
     q = -(gx * x + gy * y)
@@ -2421,7 +2436,7 @@ def _ic_align(tmpl, real, mask, iters=10):
     tmean = tsum / n
     tstd = float(np.sqrt(max(float(t0 @ t0) / n - tmean * tmean, 1e-12)))
     Jt0 = J @ t0
-    Jsum = J.sum(1)
+    Jsum = J @ np.ones(n, np.float32)
     Nm = np.array([[1 / s, 0, -cx / s], [0, 1 / s, -cy / s], [0, 0, 1]])
     Ni = np.array([[s, 0, cx], [0, s, cy], [0, 0, 1]])
     P = np.eye(3)

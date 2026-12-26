@@ -29,6 +29,7 @@ MAX = 6                      # outlines per detect call that go on to the full r
 MIN_BEND = 0.008             # corners: rms (modules) by which the measured saddles leave a plane to look for a bend
 MIN_EDGE = 0.012             # corners: rms (modules) of the edge offsets from the plane to look for a bend
 EDGE_RMS = 0.01              # corners: largest rms (modules) of the edge residual of an accepted fit
+GIVE_UP = 0.55               # corners: given up when no quartic explains more than this share of the edge offsets' rms
 SADDLE_RMS = 0.02            # corners: largest rms (modules) of the saddle residual of an accepted fit
 
 _T = np.arange(.25, M, .5)
@@ -147,6 +148,8 @@ def _nrows(A):
 _NE = {d: _nrows(_ME[d]) for d in (3, 4)}
 _NQ = np.linalg.svd(_NE[3], full_matrices=False)
 _NQ = _NQ[0][:, _NQ[1] > 1e-9 * _NQ[1][0]]       # orthonormal basis of the edge offsets that a cubic displacement can give
+_NQ4 = np.linalg.svd(_NE[4], full_matrices=False)
+_NQ4 = _NQ4[0][:, _NQ4[1] > 1e-9 * _NQ4[1][0]]     # the same for a quartic displacement
 _NN = {d: (_NE[d].T * np.ones(4 * _nt)) @ _NE[d] for d in (3, 4)}        # the first pass of `_fit` when every place was seen
 
 
@@ -326,6 +329,12 @@ def corners(gray, H, mod, pts):
         return None
     ev = float(np.sqrt(np.mean(o ** 2)))
     if ev < MIN_EDGE:
+        return None
+    # What no quartic displacement can explain of the first edge measurement is a lower bound of the residual of the fits
+    # below (as `ev < 4 * er` at the end): a blurred tag, whose edge scatters, is given up here, before they are done
+    e = o[ok]
+    Nq = _NQ4 if ok.all() else np.linalg.qr(_NQ4[ok])[0]
+    if ((e - Nq @ (Nq.T @ e)) ** 2).mean() > max(GIVE_UP * ev, EDGE_RMS) ** 2:
         return None
     res = {}
     for deg in (3, 4):
