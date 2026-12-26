@@ -1286,9 +1286,10 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     times the short axis: a small tag seen from the front is not added, far_tags=False is not broken) and correlate at
     least STEEP_MIN_SCORE0 with the pattern (STEEP_MIN_SCORE2 with corrected bits). It only adds: what True reads
     stays as it is. Not made with refine=False, small_tags="off", `lens` or in nested calls (and `Tracker` does not
-    take it). Cost: a frame takes longer by a median of 5.4 ms (95%: 9.1 ms) at a 1280 px long side and 8.4 ms (12.6
-    ms) at 1920 px, with or without a tag. Any other string raises ValueError. The results and the speed of None,
-    False and True do not change. (Final values: see docs/user/limitations.md; to be filled in.)
+    take it). It can read a grid that is not a tag (1 of 1000 random grids, on top of the 2 that True reads). Cost: a
+    frame takes longer by a median of 5.2 ms (95%: 7.4 ms) at a 1280 px long side and 7.7 ms (11.3 ms) at 1920 px,
+    with or without a tag. Any other string raises ValueError. The results and the speed of None, False and True do
+    not change. Detection rates: docs/user/limitations.md.
 
     tilted=True: a tag seen at a very flat angle (about 70 degrees or more from the camera axis) is a thin
     sliver whose outline the first pass cannot turn into a quad. Up to TILT_MAX of the outlines that did not
