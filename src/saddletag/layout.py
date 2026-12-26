@@ -267,20 +267,23 @@ class Layout:
         keep = rms < tau2
         keep = np.where((keep.sum(1) >= 2)[:, None], keep, rms < tau)
         keep[~keep.any(1)] = True
+        todo = np.arange(B)                           # candidates whose tags changed: only these are fitted again
         for rd in range(ROUNDS + 1):
-            w = keep[:, ti].astype(np.float64)
-            free = keep.sum(1) >= 2
+            w_all = keep[:, ti].astype(np.float64)
+            free_all = keep.sum(1) >= 2
+            act = todo                                # of these, the ones still moving
             for _ in range(ITERS):
-                Rt = R.transpose(0, 2, 1)
-                a = (C + s[:, None, None] * D) @ Rt
+                w, free = w_all[act], free_all[act]
+                Rt = R[act].transpose(0, 2, 1)
+                a = (C + s[act, None, None] * D) @ Rt
                 G = D @ Rt
-                Xc = a + t[:, None, :]
+                Xc = a + t[act, None, :]
                 front = Xc[..., 2] > 1e-9
                 iz = np.where(front, 1.0 / np.where(front, Xc[..., 2], 1.0), 0.0)
                 wf = w * front
                 u0, u1 = Xc[..., 0] * iz, Xc[..., 1] * iz
                 a0, a1, a2 = a[..., 0], a[..., 1], a[..., 2]
-                J = np.empty((B, len(X), 2, 7))
+                J = np.empty((len(act), len(X), 2, 7))
                 wx, wy = wf * (fx * iz), wf * (fy * iz)
                 J[..., 0, 0], J[..., 0, 1], J[..., 0, 2] = -u0 * a1, a2 + u0 * a0, -a1
                 J[..., 1, 0], J[..., 1, 1], J[..., 1, 2] = -a2 - u1 * a1, u1 * a0, a0
@@ -291,9 +294,9 @@ class Layout:
                 J[:, :, 0] *= wx[..., None]
                 J[:, :, 1] *= wy[..., None]
                 e = np.stack([(u0 - Pn[:, 0]) * (fx * wf), (u1 - Pn[:, 1]) * (fy * wf)], 2)
-                Jm = J.reshape(B, -1, 7)
+                Jm = J.reshape(len(act), -1, 7)
                 A = Jm.transpose(0, 2, 1) @ Jm
-                g = Jm.transpose(0, 2, 1) @ e.reshape(B, -1, 1)
+                g = Jm.transpose(0, 2, 1) @ e.reshape(len(act), -1, 1)
                 dg = A.diagonal(axis1=1, axis2=2)
                 A[:, range(7), range(7)] += 1e-10 * dg.max(1)[:, None] + 1e-30
                 fz = ~free
@@ -303,16 +306,19 @@ class Layout:
                     A[fz, 6, 6] = 1.0
                     g[fz, 6] = 0.0
                 dx = np.linalg.solve(A, -g)[..., 0]
-                R = _rot_batch(dx[:, :3]) @ R
-                t = t + dx[:, 3:6]
-                s = s + dx[:, 6]
-                if (np.abs(dx[:, :3]).max() < STEP_EPS and (np.abs(dx[:, 3:6]).max(1) < STEP_EPS * np.linalg.norm(t, axis=1)).all()
-                        and np.abs(dx[:, 6]).max() < STEP_EPS):
+                R[act] = _rot_batch(dx[:, :3]) @ R[act]
+                t[act] += dx[:, 3:6]
+                s[act] += dx[:, 6]
+                done = ((np.abs(dx[:, :3]).max(1) < STEP_EPS) & (np.abs(dx[:, 6]) < STEP_EPS)
+                        & (np.abs(dx[:, 3:6]).max(1) < STEP_EPS * np.linalg.norm(t[act], axis=1)))
+                act = act[~done]
+                if not len(act):
                     break
             rms = tag_rms(R, t, s)
             k2 = rms < tau2
             k2[~k2.any(1)] = keep[~k2.any(1)]
-            if (k2 == keep).all() or rd == ROUNDS:
+            todo = np.flatnonzero((k2 != keep).any(1))
+            if not len(todo) or rd == ROUNDS:
                 break
             keep = k2
         # in units of the tag's own limit: one big wrong tag must not outweigh several small right ones
