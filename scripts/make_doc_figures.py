@@ -927,6 +927,70 @@ def fig_layout_pose(px=18, tilt=20, seed=1):
     return hcat([a, b]), dict(errs=[round(x, 2) for x in errs], layout=round(e, 3), used=p.ids)
 
 
+def fig_layout_a4(seed=1):
+    """Tags in the four corners of an A4 sheet: the placement in mm, and the pose of the sheet with one tag covered."""
+    size, ppm = 40.0, 8
+    pos = {0: (-75.0, -118.5), 1: (75.0, -118.5), 2: (-75.0, 118.5), 3: (75.0, 118.5)}
+    lay = st.Layout({i: (None, (x, y, 0.0), size) for i, (x, y) in pos.items()})
+    sheet = np.full((297 * ppm, 210 * ppm), 255, np.uint8)
+    n = int(size * ppm)
+    for i, (x, y) in pos.items():
+        u, v = int((x + 105 - size / 2) * ppm), int((y + 148.5 - size / 2) * ppm)
+        sheet[v:v + n, u:u + n] = cv2.resize(st.module_matrix(i) * np.uint8(255), (n, n), interpolation=cv2.INTER_NEAREST)
+
+    # left: the sheet with its dimensions, 1.6 px per mm
+    k, ox, oy = 1.6, 92, 14
+    left = np.full((504, 480, 3), 245, np.uint8)
+    small = cv2.resize(sheet, (int(210 * k), int(297 * k)), interpolation=cv2.INTER_AREA)
+    left[oy:oy + small.shape[0], ox:ox + small.shape[1]] = small[:, :, None]
+    cv2.rectangle(left, (ox, oy), (ox + small.shape[1], oy + small.shape[0]), GRAY, 1)
+    c = np.array([ox + 105 * k, oy + 148.5 * k])
+    arrow(left, c, c + [60, 0], RED, 2, 9.0)
+    arrow(left, c, c + [0, 60], GREEN_AX, 2, 9.0)
+    put(left, "x", c + [66, 5])
+    put(left, "y", c + [-4, 78])
+    put(left, "origin (0, 0)", c + [0, -10], 0.45, center=True)
+    for i, (x, y) in pos.items():
+        q = c + np.array([x, y]) * k
+        put(left, f"{i}: ({x:g}, {y:g})", q + [0, 48 if y < 0 else -40], 0.42, center=True)
+    x0, ya, yb = 40, c[1] - 118.5 * k, c[1] + 118.5 * k           # distances between the tag centres
+    for y in (ya, yb):
+        cv2.line(left, (x0 - 8, round(y)), (round(c[0] - 75 * k), round(y)), ORANGE, 1, cv2.LINE_AA)
+    arrow(left, (x0, c[1]), (x0, ya), DARK, 1, 7.0)
+    arrow(left, (x0, c[1]), (x0, yb), DARK, 1, 7.0)
+    cv2.rectangle(left, (8, int(c[1]) - 12), (72, int(c[1]) + 8), (245, 245, 245), -1)
+    put(left, "237 mm", (x0, c[1] + 4), 0.45, center=True)
+    cv2.line(left, (round(c[0] - 75 * k), round(ya)), (round(c[0] + 75 * k), round(ya)), ORANGE, 1, cv2.LINE_AA)
+    put(left, "150 mm", (c[0], ya - 8), 0.45, center=True)
+
+    # right: a synthetic view of it, tag 0 under a gray patch
+    Kc = np.array([[620.0, 0, 319.5], [0, 620.0, 251.5], [0, 0, 1]])
+    R, t = cv2.Rodrigues(np.array([-0.55, 0.3, 0.12]))[0], np.array([0.0, 0.0, 470.0])
+    A = np.array([[1 / ppm, 0, 0.5 / ppm - 105], [0, 1 / ppm, 0.5 / ppm - 148.5], [0, 0, 1.0]])
+    Hs = Kc @ np.column_stack([R[:, 0], R[:, 1], t]) @ A
+    cov = sheet.copy()
+    cov[:int(58 * ppm), :int(58 * ppm)] = 120
+    ss = 3                                                        # drawn 3 times as fine, then averaged
+    S = np.array([[ss, 0, (ss - 1) / 2], [0, ss, (ss - 1) / 2], [0, 0, 1.0]])
+    img = cv2.warpPerspective(cov, S @ Hs, (640 * ss, 504 * ss), flags=cv2.INTER_LINEAR, borderValue=90)
+    img = cv2.GaussianBlur(cv2.resize(img, (640, 504), interpolation=cv2.INTER_AREA), (0, 0), 0.6).astype(np.float64)
+    img = np.clip(img * 0.85 + 15 + np.random.default_rng(seed).normal(0, 2, img.shape), 0, 255).astype(np.uint8)
+    dets = st.detect(img)
+    p = lay.pose(dets, Kc)
+    right = bgr(img)
+    for d in dets:
+        poly(right, d.corners, GREEN, 2)
+    P = cv2.projectPoints(np.float64([[0, 0, 0], [60, 0, 0], [0, 60, 0], [0, 0, -60]]), p.rvec, p.tvec, Kc, None)[0].reshape(-1, 2)
+    for q, col in zip(P[1:], (RED, GREEN_AX, BLUE)):
+        arrow(right, P[0], q, col, 2, 10.0)
+    e = float(np.degrees(np.linalg.norm(cv2.Rodrigues(cv2.Rodrigues(p.rvec)[0] @ R.T)[0])))
+    et = float(np.linalg.norm(p.tvec.ravel() - t))
+    a = caption(titled(left, "A4 sheet: tag centres in mm"), ["size = 40 mm (outer edge of the black frame)", "10 mm from the edges of the paper"])
+    b = caption(titled(right, "Layout.pose(): the centre of the sheet"), [f"tag 0 is covered; the pose comes from tags {', '.join(map(str, p.ids))}",
+                                                                        f"rotation error {e:.3f} deg, position error {et:.3f} mm (synthetic image)"])
+    return hcat([a, b]), dict(used=p.ids, rot=round(e, 3), pos=round(et, 3))
+
+
 # ------------------------------------------------------------------ 11. Tracker ROI (algorithm.md 11)
 def fig_tracker_roi():
     Kc = K
@@ -1408,6 +1472,7 @@ FIGURES = {
     "dense_fit": fig_dense_fit,
     "lens_view": fig_lens_view,
     "layout_pose": fig_layout_pose,
+    "layout_a4": fig_layout_a4,
     "tracker_roi": fig_tracker_roi,
     "detection_fields": fig_detection_fields,
     "coords": fig_coords,
