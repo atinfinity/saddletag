@@ -399,9 +399,9 @@ ArUco と AprilTag 3（同じ書き方）:
 - 窓の輝度が 256 倍（範囲外）では、EV-6 で SaddleTag が `backlight=True` で 40.6%（既定 28.3%）、ArUco 15.0%、AprilTag 3 40.3% で、EV-8 は 3 方式とも 0〜0.6% です。「落ちるまで水準を足す」ことはしていません。
 - 一辺の差: 一辺 48 px と 96 px で、SaddleTag は `backlight=True` で EV-2 が 89% と 96%、EV-4 が 81% と 93% です（ArUco は EV-4 で 69% と 90%）。既定は EV-4 で 49% と 51% と差がなく、タグの小ささよりも窓との位置関係で決まっていました。
 - control（窓なし、EV 0）は SaddleTag 95.6%（既定と `backlight=True` で同じ）、ArUco 96.9%、AprilTag 3 87.8% です。AprilTag 3 は、一辺 48 px で 79%（96 px は 97%）と小さいタグが落ち（`quad_decimate=2.0` で測っています）、生成の確認に置いた基準の 90% を下回りました。水準は動かしていません。四隅の誤差の中央値は 3 方式とも 1 px 未満（SaddleTag 0.10、ArUco 0.65、AprilTag 3 0.49 px）です。
-- 四隅の誤差: 3 px を超えた検出は、全体で SaddleTag 3 件、ArUco 1 件（JSON の `loose`。既定も `backlight=True` も同数）です。
-- 別の ID と誤検出: 別の ID と遠方の誤検出は、全強さ・4 列（`backlight=True` を含む）とも 0 件です。タグのない画像（強さごとに 50 枚、計 550 枚）の検出も 4 列とも 0 件です。
-- 出典: `uv run --group bench python benchmarks/eval_backlight.py run --out OUT.jsonl --baselines`、続けて `table OUT.jsonl --write` → `benchmarks/results/backlight.json`（`hits` は画像ごとの 0/1 で、ブランチ間で 1 枚ずつ比べられます）。SaddleTag の 2 列は `work_size` なしで、既定と `backlight=True`、AprilTag 3 は hamming ≤ 1。時間は測っていません（`backlight=True` の時間は [既知の弱点](limitations.md#逆光紙のタグ)）。
+- 四隅の誤差: 3 px を超えた検出は、全体で SaddleTag 0 件（3 列とも）、ArUco 1 件（JSON の `loose`）です。
+- 別の ID と誤検出: 別の ID と遠方の誤検出は、全強さ・5 列とも 0 件です。タグのない画像（強さごとに 50 枚、計 550 枚）の検出も 5 列とも 0 件です。
+- 出典: `uv run --group bench python benchmarks/eval_backlight.py run --out OUT.jsonl --baselines`、続けて `table OUT.jsonl --write` → `benchmarks/results/backlight.json`（`hits` は画像ごとの 0/1 で、ブランチ間で 1 枚ずつ比べられます）。SaddleTag の 3 列は `work_size` なしで、見直しなし（`strong_blur`、`backlight`、`far_tags`、`occluded` がどれも `False`）、今の既定、`backlight=True` です。AprilTag 3 は hamming ≤ 1。時間は測っていません（`backlight=True` の時間は [既知の弱点](limitations.md#逆光紙のタグ)）。
 
 | 強さ | 窓 / タグの白 | かぶり | SaddleTag 見直しなし | SaddleTag 今の既定 | SaddleTag backlight=True | AprilTag 3 | ArUco |
 |---|---|---|---|---|---|---|---|

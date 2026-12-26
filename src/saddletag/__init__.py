@@ -1153,8 +1153,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     the binarisation above the whole tag, so paper and frame merge into one blob and no quad comes out. A frame in
     which at least SAT_FRAC of the (sampled) work image is saturated (SAT_LEVEL or more) then gets a second look: the
     binary image is made again with the bright pixels left out of the local mean (once for each of MASK_LEVELS), and
-    its outlines go through the normal decoding; a tag found twice is merged. Frames without that much saturation are
-    unchanged. Cost: a frame with a bright area takes longer (median 4.4 to 11.2 ms on indoor photographs; about
+    its outlines go through the normal decoding; a tag found twice is merged. Frames without that much saturation get
+    only the dim look below. Cost: a frame with a bright area takes longer (median 4.4 to 11.2 ms on indoor photographs; about
     18 % of them, see docs/user/limitations.md). `lens=` re-looks and `Tracker` crops do not use it.
 
     A frame that is mostly dark with a large bright part (a dim tag against a strong backlight: at least DIM_BRIGHT_FRAC of
