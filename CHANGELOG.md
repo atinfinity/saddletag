@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.8.0](https://github.com/atinfinity/saddletag/compare/v0.7.0...v0.8.0) (2026-12-26)
+
+
+### Features
+
+* 80° 前後に傾いたタグを引き伸ばして読む tilted="steep" を足す ([#238](https://github.com/atinfinity/saddletag/issues/238)) ([e03627f](https://github.com/atinfinity/saddletag/commit/e03627f089e5225600aa7b66238307a7c9248bd6))
+* 姿勢の誤差の見積もり pose_cov を足す ([#239](https://github.com/atinfinity/saddletag/issues/239)) ([e631919](https://github.com/atinfinity/saddletag/commit/e6319194c6a0cc2f735c55138d7492eba207c4fc))
+* 曲がった紙のタグで、pose() が曲がった面から求めた姿勢を返す ([#244](https://github.com/atinfinity/saddletag/issues/244)) ([398684f](https://github.com/atinfinity/saddletag/commit/398684f557beaf0417aa36d8588dbd0fe2367135))
+* 波打った紙の四隅を、縁の端だけの 2 次式で直す ([#243](https://github.com/atinfinity/saddletag/issues/243)) ([35cfe09](https://github.com/atinfinity/saddletag/commit/35cfe09bceaf5c1d5c51fe2d9110a8cc82dee4b6))
+* 複数のタグの配置から 1 つの姿勢を求める Layout を足す ([#234](https://github.com/atinfinity/saddletag/issues/234)) ([b7c8fc8](https://github.com/atinfinity/saddletag/commit/b7c8fc8709e30bbcccfcf2f8801ca10a6df9aa9e))
+* 魚眼の端で細くつぶれたタグを、lens= と tilted="steep" で読む ([#242](https://github.com/atinfinity/saddletag/issues/242)) ([daa5195](https://github.com/atinfinity/saddletag/commit/daa51959a70351b454d74875320146bb60fe3d5f))
+
+
+### Performance Improvements
+
+* 直線ブレのある画像の検出を速くする ([#235](https://github.com/atinfinity/saddletag/issues/235)) ([3a9a209](https://github.com/atinfinity/saddletag/commit/3a9a20932389f669cc55f5cc93e19882930335e1))
+
 ## [0.7.0](https://github.com/atinfinity/saddletag/compare/v0.6.0...v0.7.0) (2026-12-26)
 
 
