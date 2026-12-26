@@ -28,7 +28,7 @@ def _glare():
 def looks(monkeypatch):
     """The looks that ran, in order."""
     ran = []
-    for name, key in (("_strong_motion", "blur"), ("_unlit_pass", "backlight"), ("_fine_look", "fine")):
+    for name, key in (("_strong_motion", "blur"), ("_unlit_pass", "backlight"), ("_fine_look", "fine"), ("_dim_pass", "dim")):
         real = getattr(st, name)
         monkeypatch.setattr(st, name, lambda *a, _r=real, _k=key, **k: ran.append(_k) or _r(*a, **k))
     return ran
@@ -43,6 +43,16 @@ def test_all_three_run_in_order_on_an_empty_frame(looks):
 def test_false_turns_one_off(looks, name, key):
     st.detect(_glare(), **{name: False})
     assert looks == [k for k in ("blur", "backlight", "fine") if k != key]
+
+
+def test_the_dim_look_is_the_last_and_needs_a_dark_frame(looks):
+    img = np.full((720, 1280), 20, np.uint8)
+    img[:, 900:] = 255
+    assert st.detect(img) == []
+    assert looks == ["blur", "backlight", "fine", "dim"]
+    looks.clear()
+    st.detect(img, backlight=False)
+    assert looks == ["blur", "fine"]
 
 
 def test_it_stops_at_the_first_look_that_finds_a_tag(looks):

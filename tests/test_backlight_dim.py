@@ -1,0 +1,126 @@
+"""#216: a dim tag against a strong backlight (a paper tag in front of a window, EV-6) is read by the default call: the
+last look, made only when nothing was found, takes the unlit threshold again with a lower mask level and offset."""
+import importlib.util
+import pathlib
+
+import numpy as np
+import pytest
+
+import saddletag as st
+
+_spec = importlib.util.spec_from_file_location(
+    "eval_backlight", pathlib.Path(__file__).resolve().parents[1] / "benchmarks" / "eval_backlight.py")
+eb = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(eb)
+
+
+def _dim(i, level="EV-6", size=96, tilt=0, layout="behind"):
+    r = np.random.default_rng(np.random.SeedSequence([216, size, tilt, i]))
+    sc = eb.scene(r, eb.W0, eb.H0, size, tilt, layout)
+    tid = int(r.integers(0, len(st.CODES)))
+    img = eb.make_image(sc, st.module_matrix(tid), eb.LEVEL[level], np.random.default_rng(i))
+    return img, tid, sc
+
+
+def _corner_err(d, sc):
+    gt = np.asarray(sc["corners"], float)
+    return min(float(np.sqrt(((np.roll(d.corners, k, 0) - gt) ** 2).sum(1).mean())) for k in range(4))
+
+
+@pytest.fixture
+def dim_calls(monkeypatch):
+    calls = []
+    real = st._dim_pass
+    monkeypatch.setattr(st, "_dim_pass", lambda *a, **k: calls.append(1) or real(*a, **k))
+    return calls
+
+
+def _read_scene():
+    for i in range(10):
+        img, tid, sc = _dim(i)
+        if [d.id for d in st.detect(img)] == [tid]:
+            return img, tid, sc
+    raise AssertionError("no EV-6 scene was read")
+
+
+def test_the_default_call_reads_a_dim_tag_and_false_does_not():
+    n = ok = 0
+    for i in range(6):
+        img, tid, sc = _dim(i)
+        ids = [d.id for d in st.detect(img)]
+        assert all(x == tid for x in ids)
+        assert st.detect(img, backlight=False) == []
+        ok += ids == [tid]
+    assert ok >= 4
+    img, tid, sc = _read_scene()
+    (d,) = st.detect(img)
+    assert _corner_err(d, sc) < 0.5
+
+
+def test_the_gate_wants_a_bright_part_and_a_large_dark_part():
+    img, _, _ = _dim(0)
+    assert st._dim_gate(img)
+    assert not st._dim_gate(np.full((720, 1280), 128, np.uint8))                 # bright all over
+    assert not st._dim_gate(np.full((720, 1280), 20, np.uint8))                  # dark, no bright part
+    half = np.full((720, 1280), 20, np.uint8)
+    half[:, :700] = 200
+    assert not st._dim_gate(half)                                                # the dark part is under half
+    half[:, 500:] = 20
+    assert st._dim_gate(half)
+
+
+def test_it_runs_only_in_a_frame_with_nothing_found(dim_calls):
+    img, tid, _ = _read_scene()
+    dim_calls.clear()
+    st.detect(img)
+    assert dim_calls == [1]
+    dim_calls.clear()
+    st.detect(img, backlight=False)
+    assert dim_calls == []
+    st.detect(np.full((720, 1280), 128, np.uint8))                               # no bright part
+    st.detect(np.full((720, 1280), 20, np.uint8))                                # only dark
+    assert dim_calls == []
+    # a frame that is read by the plain call: no dim look
+    from test_backlight_unlit import _backlit
+    img2, tid2 = _backlit(0, level="EV-2")
+    assert [d.id for d in st.detect(img2, backlight=False)] == [tid2]
+    st.detect(img2)
+    assert dim_calls == []
+
+
+def test_true_also_runs_in_a_frame_with_a_detection_and_adds_nothing_else(dim_calls):
+    n = 0
+    for i in range(12):
+        img, tid, _ = _dim(i, level="EV-3", layout="side")
+        ref = st.detect(img, backlight=False)
+        if not ref:
+            continue
+        n += 1
+        dim_calls.clear()
+        out = st.detect(img, backlight=True)
+        assert [d.id for d in out] == [tid] and len(ref) == 1
+        assert dim_calls == ([1] if st._dim_gate(img) else [])
+    assert n >= 1
+
+
+def test_it_is_not_automatic_in_the_cases_where_nothing_is(dim_calls):
+    img, _, _ = _dim(0)
+    for kw in ({"tilted": False}, {"tilted": True}, {"small_tags": "off"}, {"_fine": False}):
+        st.detect(img, **kw)
+    assert dim_calls == []
+
+
+def test_the_tracker_looks_in_one_of_4_frames_while_nothing_is_tracked(dim_calls):
+    img = np.full((720, 1280), 20, np.uint8)
+    img[:, :400] = 200
+    trk, seen = st.Tracker(), []
+    for _ in range(9):
+        dim_calls.clear()
+        trk.update(img)
+        seen.append(dim_calls == [1])
+    assert seen == [True, False, False, False] * 2 + [True]
+    dim_calls.clear()
+    trk = st.Tracker(backlight=False)
+    for _ in range(5):
+        trk.update(img)
+    assert dim_calls == []
