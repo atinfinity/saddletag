@@ -275,7 +275,9 @@ class Detection:
         when the two rms values are close, the direction of the tilt is not determined by this image (#45).
         On a curved sheet the saddles rebuilt from the plane fit carry no trace of the bend, and the wrong one of the two can
         fit as well as the right one (#190). When a sharp tag's measured saddles (`_meas`) are fitted clearly better by
-        a pose plus a quadratic surface from the second solution, the two are swapped. Nothing else changes: the values
+        a pose plus a quadratic surface from the second solution, the two are swapped.
+        When `_meas` gives no answer, a small tag's saddles measured again at the final `H` (`_remeas`) are asked the same
+        way (#217). Nothing else changes: the values
         returned are the same two plane solutions, and `saddles`, `H`, `corners` are untouched."""
         return self._poses_ev(K, dist, size)[0]
 
@@ -311,8 +313,8 @@ class Detection:
         better surface fit supports, and which should come first. Fits pose + z = (a x^2 + b x y + c y^2) / size
         to the measured saddles from each solution; it supports the solution nearer in rotation to the better fit, when
         that fit is under `_PICK_RMS` of a module and `_PICK_RATIO` times better than the other fit; no answer when the
-        dense fit found the tag blurred by `blur_max` modules or more. `meas` = (modules, points) to fit (default `_meas`); the limits default to `_PICK_RMS`,
-        `_PICK_RATIO`, `_PICK_BLUR`."""
+        dense fit found the tag blurred by `blur_max` modules or more. `meas` = (modules, points) to fit (default `_meas`);
+        the limits default to `_PICK_RMS`, `_PICK_RATIO`, `_PICK_BLUR`."""
         mod, pts = self._meas if meas is None else meas
         rms_max = _PICK_RMS if rms_max is None else rms_max
         ratio_min = _PICK_RATIO if ratio_min is None else ratio_min
@@ -2607,7 +2609,7 @@ class Tracker:
     def pose(self, d):
         """(rvec, tvec) of `d`, a detection returned by the last `update()`: the solution the vote over
         the last 5 frames prefers. Each frame's vote is the plane's log(rms ratio) of the two solutions; a sharp
-        frame whose surface fit clearly supports one of them (the same test `pose()` uses, #190) adds a fixed `_VOTE_CURVED`
+        frame whose surface fit clearly supports one of them (the same test `pose()` uses, #190, #217) adds a fixed `_VOTE_CURVED`
         for it, until the frame leaves the window (#193). One vote is worth several frames of the plane's log(rms ratio), but
         not all: four or more frames of a plane that fits the other solution well can still outweigh it.
         The first frame of an ID (no memory) gives the first IPPE solution, the same
