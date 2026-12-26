@@ -407,13 +407,18 @@ def _curved_fit(xy, pn, f, size, Rs, ts, iters=3):
     return R, np.sqrt(c0 / n)
 
 
+def _vertex_index(cnt, approx):
+    """Index in the contour `cnt` (n, 2) of each vertex of a polygon made of contour points (approxPolyDP): the first
+    one where the contour passes a point more than once."""
+    x, y = cnt[:, 0], cnt[:, 1]
+    return [int(((x == a) & (y == b)).argmax()) for a, b in approx.tolist()]
+
+
 def _fit_quad(cnt, approx):
     """Refine a quad by fitting a line to the contour points of each side."""
     n = len(cnt)
-    idx = []
-    for v in approx:
-        d = np.abs(cnt - v).sum(1)
-        idx.append(int(d.argmin()))
+    idx = _vertex_index(cnt, approx)
+    twice = np.concatenate([cnt, cnt]).astype(np.float32)      # a side that runs over the end of the contour is one slice
     lines = []
     for a in range(4):
         i0, i1 = idx[a], idx[(a + 1) % 4]
@@ -421,8 +426,7 @@ def _fit_quad(cnt, approx):
         if ln < 6:
             return None
         t = max(1, int(ln * 0.15))
-        ids = (i0 + np.arange(t, ln - t + 1)) % n
-        vx, vy, x0, y0 = cv2.fitLine(cnt[ids].astype(np.float32), cv2.DIST_L2, 0, 0.01, 0.01).ravel()
+        vx, vy, x0, y0 = cv2.fitLine(twice[i0 + t:i0 + ln - t + 1], cv2.DIST_L2, 0, 0.01, 0.01).ravel()
         lines.append((vx, vy, x0, y0))
     out = np.empty((4, 2), np.float32)
     for a in range(4):
@@ -527,7 +531,7 @@ def _curved_read(gray, cands, out, fx, fy, min_contrast, binary, centred=False):
             continue
         if a < 0:
             ap, c = ap[::-1], c[::-1]
-        idx = [int(np.abs(c - v).sum(1).argmin()) for v in ap]
+        idx = _vertex_index(c, ap)
         sc = np.array([fx, fy])
         full = (c + .5) * sc - .5
         q = ((ap + .5) * sc - .5).astype(np.float32)
