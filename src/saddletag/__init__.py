@@ -249,14 +249,18 @@ class Detection:
     as `hamming` 0, and so gets the looser `MIN_SCORE[0]`; its ID was chosen by correlation, not by bit distance.
     The same holds for one read by the disc/Gaussian templates (`_diskdec`; frame check passed, strong disc defocus, #145),
     which must also reach `_DISKDEC_MIN_SCORE`."""
-    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak", "_meas")
+    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak", "_meas", "_remeas")
+
+    def __init__(self):
+        self._remeas = None      # set by `_refine` only; an old pickle or a hand-built Detection may lack it (`getattr` everywhere)
 
     def pose(self, K, dist, size):
         """Returns rvec, tvec (tag frame: origin at centre, x right, y down, z into the tag).
         For a sharp tag the choice between the two IPPE solutions also looks at the saddles as they were measured
         (see `poses`); the value returned is always one of the two."""
         meas = getattr(self, "_meas", None)      # absent on a hand-built or old pickled Detection
-        if meas is not None and len(meas[0]) >= _PICK_MIN_PTS:
+        rem = getattr(self, "_remeas", None)
+        if (meas is not None and len(meas[0]) >= _PICK_MIN_PTS) or (rem is not None and len(rem[0]) >= _PICK_MIN_PTS):
             sols = self.poses(K, dist, size)
             return sols[0][0], sols[0][1]
         obj = np.c_[(self.obj_modules - M / 2.0) * (size / M), np.zeros(len(self.obj_modules))]
@@ -271,7 +275,9 @@ class Detection:
         when the two rms values are close, the direction of the tilt is not determined by this image (#45).
         On a curved sheet the saddles rebuilt from the plane fit carry no trace of the bend, and the wrong one of the two can
         fit as well as the right one (#190). When a sharp tag's measured saddles (`_meas`) are fitted clearly better by
-        a pose plus a quadratic surface from the second solution, the two are swapped. Nothing else changes: the values
+        a pose plus a quadratic surface from the second solution, the two are swapped.
+        When `_meas` gives no answer, a small tag's saddles measured again at the final `H` (`_remeas`) are asked the same
+        way (#217). Nothing else changes: the values
         returned are the same two plane solutions, and `saddles`, `H`, `corners` are untouched."""
         return self._poses_ev(K, dist, size)[0]
 
@@ -290,20 +296,31 @@ class Detection:
         meas = getattr(self, "_meas", None)
         v = None
         if len(out) == 2 and meas is not None and len(meas[0]) >= _PICK_MIN_PTS:
-            v = self._pick(K, dist, size, out)
+            v = self._pick(K, dist, size, out, meas, _PICK_RMS, _PICK_RATIO, _PICK_BLUR)
+        rem = getattr(self, "_remeas", None)
+        if v is None and len(out) == 2 and rem is not None and len(rem[0]) >= _PICK_MIN_PTS:
+            # second ask (#217): the saddles measured again at the final `H`, only when `_meas` gave no answer.
+            # No `_meas` = the first group (looser ratio and blur); a stale `_meas` = the second (stricter)
+            first = meas is None
+            v = self._pick(K, dist, size, out, rem, _PICK_RMS2, _PICK_RATIO2 if first else _PICK_RATIO3,
+                           _PICK_BLUR2 if first else _PICK_BLUR)
         if v == 1:
             out = out[::-1]
         return out, v is not None
 
-    def _pick(self, K, dist, size, sols):
+    def _pick(self, K, dist, size, sols, meas=None, rms_max=None, ratio_min=None, blur_max=None):
         """None when the surface fit gives no clear answer (#190); else 0 / 1: the plane solution (index in `sols`) the
         better surface fit supports, and which should come first. Fits pose + z = (a x^2 + b x y + c y^2) / size
         to the measured saddles from each solution; it supports the solution nearer in rotation to the better fit, when
         that fit is under `_PICK_RMS` of a module and `_PICK_RATIO` times better than the other fit; no answer when the
-        dense fit found the tag blurred by `_PICK_BLUR` modules or more."""
-        mod, pts = self._meas
+        dense fit found the tag blurred by `blur_max` modules or more. `meas` = (modules, points) to fit (default `_meas`);
+        the limits default to `_PICK_RMS`, `_PICK_RATIO`, `_PICK_BLUR`."""
+        mod, pts = self._meas if meas is None else meas
+        rms_max = _PICK_RMS if rms_max is None else rms_max
+        ratio_min = _PICK_RATIO if ratio_min is None else ratio_min
+        blur_max = _PICK_BLUR if blur_max is None else blur_max
         mpx = _geom(self.H)[1]
-        if self.blur is not None and self.blur[0] ** 2 + self.blur[1] ** 2 / 12.0 >= (_PICK_BLUR * mpx) ** 2:
+        if self.blur is not None and self.blur[0] ** 2 + self.blur[1] ** 2 / 12.0 >= (blur_max * mpx) ** 2:
             return None         # a blurred tag: its saddles are pulled toward the middle by the blur, and a surface soaks that up
         xy = (mod - M / 2.0) * (size / M)
         pn = cv2.undistortPoints(pts.reshape(-1, 1, 2), K, dist).reshape(-1, 2) if dist is not None else \
@@ -312,7 +329,7 @@ class Detection:
         Rs = [cv2.Rodrigues(np.asarray(r, np.float64))[0] for r, _, _ in sols]
         Rf, rms = _curved_fit(xy, pn, f, size, Rs, [np.ravel(t) for _, t, _ in sols])
         b = int(rms[1] < rms[0])
-        if not rms[1 - b] >= _PICK_RATIO * rms[b] or not rms[b] < _PICK_RMS * mpx:
+        if not rms[1 - b] >= ratio_min * rms[b] or not rms[b] < rms_max * mpx:
             return None
         near = [float(np.trace(Rs[j].T @ Rf[b])) for j in (0, 1)]       # larger trace = nearer rotation
         return int(near[1] > near[0])
@@ -322,6 +339,12 @@ _PICK_MIN_PTS = 12      # measured saddles needed for the surface fit (#190)
 _PICK_RMS = 0.03        # the surface fit must be this good (RMS, in module sizes)
 _PICK_RATIO = 1.1       # ... and this much better than the fit from the other plane solution
 _PICK_BLUR = 0.35       # no pick when the blur (std, in module sizes) is at least this (sharp curved tags measure up to 0.24)
+# second ask, on the saddles measured again at the final `H` (`_remeas`, #217); only when `_meas` gave no answer
+_PICK_RMS2 = 0.07       # the fit must be this good (RMS, module sizes); the looser limit is for a tag measured once only at the end
+_PICK_RATIO2 = 1.1      # ... and this much better, when there is no `_meas`
+_PICK_RATIO3 = 1.3      # ... and this much better, when `_meas` is there but stale (G2)
+_PICK_BLUR2 = 0.5       # blur limit when there is no `_meas` (G1)
+_PICK_STALE = 0.15      # measure again when `_meas` is this far (RMS, module sizes) from the final `H` (G2)
 
 
 def _curved_fit(xy, pn, f, size, Rs, ts, iters=3):
@@ -435,6 +458,9 @@ def _shift(d, x0, y0):
     meas = getattr(d, "_meas", None)
     if meas is not None:
         d._meas = (meas[0], meas[1] + (x0, y0))
+    rem = getattr(d, "_remeas", None)
+    if rem is not None:
+        d._remeas = (rem[0], rem[1] + (x0, y0))
     d.corners = d.corners + (x0, y0)
     return d
 
@@ -2290,6 +2316,27 @@ def _saddle_fit(gray, obj, H):
     return H, pts, keep
 
 
+def _remeasure(gray, d, obj, meas):
+    """Saddles measured once more at the final `H`, kept in `d._remeas` for `Detection.pose()` to ask when `_meas` gives
+    no answer (#217). Only after the dense fit: when there is no `_meas` (first group) and the tag is blurred by less
+    than `_PICK_BLUR2` modules, or when `_meas` lies `_PICK_STALE` modules or more from the final `H` (the saddles
+    were measured before the dense fit moved `H`) and the blur is under `_PICK_BLUR`. Fewer than `_PICK_MIN_PTS` found: none.
+    `_meas` and everything else stay as they were."""
+    _, mpx, _ = _geom(d.H)
+    bl = 0.0 if d.blur is None else float(np.sqrt(d.blur[0] ** 2 + d.blur[1] ** 2 / 12.0)) / mpx
+    if meas is None:
+        if not bl < _PICK_BLUR2:
+            return
+    else:
+        mod, pt = meas
+        pr = cv2.perspectiveTransform(mod.reshape(-1, 1, 2).astype(np.float64), d.H).reshape(-1, 2)
+        if not (float(np.sqrt(((pt - pr) ** 2).sum(1).mean())) / mpx >= _PICK_STALE and bl < _PICK_BLUR):
+            return
+    pts, keep = _measure(gray, d.H, obj)
+    if keep.sum() >= _PICK_MIN_PTS:
+        d._remeas = (d.obj_modules[keep], pts[keep].reshape(-1, 2).astype(np.float64))
+
+
 def _refine(gray, d):
     """Sub-pixel refinement at full resolution: two saddle passes with outlier rejection, then,
     only if the tag is strongly blurred relative to its module size, dense model alignment.
@@ -2302,6 +2349,7 @@ def _refine(gray, d):
         if Hd is not None:
             d.saddles = cv2.perspectiveTransform(obj, Hd).reshape(-1, 2)
             d.H = Hd
+            _remeasure(gray, d, obj, None)
             return
     H, pts, keep = _saddle_fit(gray, obj, H)
     if pts is None or keep.sum() < 6:        # fall back to the coarse quad
@@ -2326,6 +2374,7 @@ def _refine(gray, d):
             d.H = Hd
             if measured:        # keep what was measured: `pose()` uses it to tell the two plane solutions apart (#190)
                 d._meas = (d.obj_modules[keep], pts[keep].reshape(-1, 2).astype(np.float64))
+            _remeasure(gray, d, obj, d._meas)
             return
     d.saddles = pts[keep].reshape(-1, 2).astype(np.float64)
     d.obj_modules = d.obj_modules[keep]
@@ -2560,7 +2609,7 @@ class Tracker:
     def pose(self, d):
         """(rvec, tvec) of `d`, a detection returned by the last `update()`: the solution the vote over
         the last 5 frames prefers. Each frame's vote is the plane's log(rms ratio) of the two solutions; a sharp
-        frame whose surface fit clearly supports one of them (the same test `pose()` uses, #190) adds a fixed `_VOTE_CURVED`
+        frame whose surface fit clearly supports one of them (the same test `pose()` uses, #190, #217) adds a fixed `_VOTE_CURVED`
         for it, until the frame leaves the window (#193). One vote is worth several frames of the plane's log(rms ratio), but
         not all: four or more frames of a plane that fits the other solution well can still outweigh it.
         The first frame of an ID (no memory) gives the first IPPE solution, the same
