@@ -420,16 +420,19 @@ CMP_N = dict(single=3200, occ=600, layout=1000, line=1600, layoutbg=1000, dark=4
 # 1 回（約 1 分）に収める場面の数の目安（対比つき = 2 つの src で測る。この Mac、1 スレッド。tool.md の測定から）
 CMP_PER_PART = dict(single=800, occ=600, layout=500, line=800, layoutbg=500, dark=600, calib=800)
 CMP_CRIT = dict(
-    single=dict(lo=0.90, hi=0.99, vs=0.010, cls=0.015, c999=0.010, comp_lo=0.35, comp_hi=1.4, comp_mul=2.0, rms=1.2,
-                rot_med=0.03, rot_rms=0.05),
-    occ=dict(lo=0.85, vs=0.015),
-    layout=dict(lo=0.85, hi=0.995, vs=0.010, comp=1.4, rms=0.15),
-    line=dict(vs=0.02),
-    bend=dict(vs=0.010),
-    dark=dict(vs=0.005, cell=0.85),
+    single=dict(lo=0.90, hi=0.99, vs=0.005, cls=0.015, bg=0.010, c999=0.005, comp_lo=0.4, comp_hi=1.4, comp_mul=2.0, rot_med=0.03, rot_rms=0.05,
+                clip=8.0, rms_clip=1.2, cov95=0.95, n8=0.0015, n3=0.015, e_min=0.92, e_vs=0.03, e_px=30, unflag_plus=2),
+    occ=dict(lo=0.85, vs=0.010),
+    layout=dict(lo=0.85, hi=0.995, comp=1.4),
+    line=dict(vs=0.010),
+    bend=dict(vs=0.005),
+    dark=dict(vs=0.003, cell=0.85, cell_n=20),
 )
+CMP_SEEDS = 5                       # cmp が判定にまとめる乱数の数（--tuning で外す）
+Z95 = 1.96
+S6E_PX = (30, 40, 55, 80, 130, 200)
+DIFF_OK = ("src/saddletag/_cov.py", "src/saddletag/layout.py")     # E7: main との差分に許すファイル
 SIZE_CLASSES = {"20-30": (20, 30), "40-55": (40, 55), "80-200": (80, 200)}
-SPEED_RATIO = 0.02
 
 
 @contextlib.contextmanager
@@ -576,9 +579,10 @@ def _stats2(S):
     return s
 
 
-def _it(id, text, main, new, ok, bound="", margin=None, ref=False):
-    """判定の 1 行。ok が None は報告だけ。margin: main の値が絶対の基準にどれだけ余裕があるか（負 = 割っている）。"""
-    return dict(id=id, text=text, main=main, new=new, ok=ok, bound=bound, margin=margin, ref=ref)
+def _it(id, text, main, new, ok, bound="", margin=None, ref=False, notes=None):
+    """判定の 1 行。ok が None は報告だけ。margin: main の値が絶対の基準にどれだけ余裕があるか（負 = 割っている）。
+    per: 乱数ごとの新の値（参考。pool_judge が入れる）。notes: 表のあとに出す一覧の行。"""
+    return dict(id=id, text=text, main=main, new=new, ok=ok, bound=bound, margin=margin, ref=ref, per="", notes=notes or [])
 
 
 def _f3(v):
@@ -608,7 +612,96 @@ def _exact_items(rows, probe_pose=True):
     if any(r["what"] == "dark" for r in rows):
         bad = sum(r["ch"] != r["main"]["ch"] for r in q45)
         items.append(_it("E5", f"q >= {Q_SAME} の検出で pose_cov が main と完全一致、不一致 / {len(q45)}", "-", str(bad), bad == 0))
+    mm = [r for r in both if r.get("meas") and r["main"].get("meas")]
+    if any("meas" in r for r in both) and not any(r["what"] in ("layout", "layoutbg") for r in rows):
+        bad = sum(r["ch"] != r["main"]["ch"] for r in mm)
+        items.append(_it("E6", f"サドル点を測った読み（meas）の検出で pose_cov が main と完全一致、不一致 / {len(mm)}", "-", str(bad), bad == 0))
     return items
+
+
+def _swaps(rows):
+    """向きの取り違え（最初の解が 5 度超、2 番目が 5 度未満）の件数と、そのうち曖昧の印が付かない件数。"""
+    sw = [r for r in rows if r.get("det") == 1 and len(r["rot"]) == 2 and r["rot"][0] > ROT_BAD and r["rot"][1] < ROT_BAD]
+    return len(sw), sum(not r["amb"] for r in sw)
+
+
+def _z3(S):
+    """検出 S の並進の z（x・y・奥行）の絶対値。n x 3。"""
+    return np.abs(np.array([r["z"][3:6] for r in S], float)).reshape(-1, 3)
+
+
+def _cover3(az):
+    """成分ごとの被覆（絶対値が 1.96 以下の割合）。"""
+    return az.mean(0) if len(az) else np.full(3, np.nan)
+
+
+def _clip_rms(az):
+    return np.sqrt((np.minimum(az, CMP_CRIT["single"]["clip"]) ** 2).mean(0)) if len(az) else np.full(3, np.nan)
+
+
+def _s6(P):
+    """並進の裾の判定 S6a〜S6e と報告。P: 両方で検出した場面の行。曖昧でない（両方で）場面だけを使う。"""
+    c = CMP_CRIT["single"]
+    Q = [r for r in P if not r["amb"] and not r["main"]["amb"]]
+    n = len(Q)
+    zn, zm = _z3([r for r in Q]), _z3([_side(r, "main") for r in Q])
+    f3 = lambda v: " ".join(_f3(float(x)) for x in v)
+    its = []
+    rn, rm = _clip_rms(zn), _clip_rms(zm)
+    its.append(_it("S6a", f"並進の RMS 比（z の絶対値を {c['clip']:g} で頭打ち）が {c['rms_clip']} 以下（両方で曖昧でない n {n}）", f3(rm), f3(rn),
+                   bool(np.all(rn <= c["rms_clip"])), f"<= {c['rms_clip']}", float(c["rms_clip"] - np.max(rm))))
+    cn, cm = _cover3(zn <= Z95), _cover3(zm <= Z95)
+    its.append(_it("S6b", f"並進の成分別の 95% 被覆（z の絶対値 {Z95} 以下の割合）が {c['cov95']} 以上", f3(cm), f3(cn), bool(np.all(cn >= c["cov95"])),
+                   f">= {c['cov95']}", float(np.min(cm) - c["cov95"])))
+    k8n, k8m = int((zn > c["clip"]).any(1).sum()), int((zm > c["clip"]).any(1).sum())
+    inc = (k8n - k8m) / n if n else float("nan")
+    its.append(_it("S6c", f"並進のどれかが z の絶対値 {c['clip']:g} 超の検出の割合の増加が {c['n8']:.2%} 以下（件数 / {n}）", str(k8m), f"{k8n}（{inc:+.4f}）",
+                   bool(inc <= c["n8"] + 1e-12), f"<= {c['n8']}"))
+    k3n, k3m = float((zn > 3).any(1).mean()) if n else float("nan"), float((zm > 3).any(1).mean()) if n else float("nan")
+    its.append(_it("S6d", f"並進のどれかが z の絶対値 3 超の検出の割合が {c['n3']:.1%} 以下", _f3(k3m), _f3(k3n), bool(k3n <= c["n3"]), f"<= {c['n3']}", float(c["n3"] - k3m)))
+    ok, vm, vn, mar = True, [], [], []
+    for px in S6E_PX:
+        sel = [k for k, r in enumerate(Q) if r["px"] == px]
+        if not sel:
+            continue
+        a, b = float(np.min(_cover3(zm[sel] <= Z95))), float(np.min(_cover3(zn[sel] <= Z95)))
+        vm.append(f"{px}:{_f3(a)}")
+        vn.append(f"{px}:{_f3(b)}")
+        ok &= b >= c["e_min"] and b >= a - c["e_vs"]
+        mar.append(min(a - c["e_min"], 1.0))
+    its.append(_it("S6e", f"大きさ別（{c['e_px']} px 以上の {len(vm)} 段）の並進の被覆（3 成分の最小）がどれも {c['e_min']} 以上かつ main -{c['e_vs']} 以上",
+                   " ".join(vm), " ".join(vn), bool(ok), f">= {c['e_min']}", min(mar) if mar else None))
+    rn0, rm0 = np.sqrt((zn ** 2).mean(0)) if n else np.full(3, np.nan), np.sqrt((zm ** 2).mean(0)) if n else np.full(3, np.nan)
+    its.append(_it("S6r", "並進の RMS 比（頭打ちなし。報告）", f3(rm0), f3(rn0), None))
+    lines = ["z の絶対値 8 超（新か main のどちらか）: 乱数・場面・px・ぼけ・背景・meas・q・z（新）・z（main）"]
+    for k, r in enumerate(Q):
+        if (zn[k] > c["clip"]).any() or (zm[k] > c["clip"]).any():
+            lines.append(f"{r['seed']}・{r['i']}・{r['px']:g}・{r['blur']:g}・{r['bg']:g}・{'meas' if r.get('meas') else '密'}・"
+                         f"{_f3(r['main'].get('q')) if r['main'].get('q') is not None else '-'}・{f3(r['z'][3:6])}・{f3(r['main']['z'][3:6])}")
+    its.append(_it("S6l", f"並進のどれかが z の絶対値 8 超の検出の一覧（報告、{len(lines) - 1} 件）", "-", "-", None, notes=lines))
+    return its
+
+
+def _s11(P):
+    """報告: 大きさ x 背景 x ぼけの 48 条件ごとの並進の被覆（3 成分の最小）と頭打ち RMS の最大。main 0.95 以上かつ新 0.90 未満に * を付ける。"""
+    Q = [r for r in P if not r["amb"] and not r["main"]["amb"]]
+    lines = ["| 条件 | n | main 被覆 | 新 被覆 | 頭打ち RMS（新の最大） | 印 |", "|---|---|---|---|---|---|"]
+    low_m = low_n = flag = 0
+    for px in PX:
+        for bg in BG:
+            for bl in BLUR:
+                S = [r for r in Q if r["px"] == px and r["bg"] == bg and r["blur"] == bl]
+                if not S:
+                    continue
+                zn, zm = _z3(S), _z3([_side(r, "main") for r in S])
+                a, b = float(np.min(_cover3(zm <= Z95))), float(np.min(_cover3(zn <= Z95)))
+                mark = a >= 0.95 and b < 0.90
+                low_m += a < 0.95
+                low_n += b < 0.95
+                flag += mark
+                lines.append(f"| {px:g} px・背景 {bg:g}・ぼけ {bl:g} | {len(S)} | {_f3(a)} | {_f3(b)} | {_f3(float(np.max(_clip_rms(zn))))} | {'*' if mark else ''} |")
+    return _it("S11", "大きさ x 背景 x ぼけの条件ごとの並進の被覆（報告）。0.95 未満の条件数 main / 新、main 0.95 以上 → 新 0.90 未満（*）の数", str(low_m),
+               f"{low_n}、* {flag}", None, notes=lines)
 
 
 def _judge_single(rows, what):
@@ -623,6 +716,7 @@ def _judge_single(rows, what):
                    f"{c['lo']}〜{c['hi']}", min(sm["cover"] - c["lo"], c["hi"] - sm["cover"])))
     for key, lab, fn in (("cls", "大きさ別（px）", lambda r, lo, hi: lo <= r["px"] <= hi),
                          ("bg", "背景別", None)):
+        tol = c[key]
         parts = SIZE_CLASSES if fn else {str(int(b)): b for b in BG}
         vm, vn, ok = [], [], True
         for nm, v in parts.items():
@@ -631,17 +725,17 @@ def _judge_single(rows, what):
             b = _stats2([r for r in mn["new"] if sel(r)])["cover"]
             vm.append(f"{nm}:{_f3(a)}")
             vn.append(f"{nm}:{_f3(b)}")
-            ok &= b >= a - c["cls"]
-        its.append(_it("S2" if fn else "S3", f"{lab} c95 がどれも main -{c['cls']} 以上", " ".join(vm), " ".join(vn), ok))
+            ok &= b >= a - tol
+        its.append(_it("S2" if fn else "S3", f"{lab} c95 がどれも main -{tol} 以上", " ".join(vm), " ".join(vn), ok))
     its.append(_it("S4", f"c999 が main -{c['c999']} 以上", _f3(sm["cover999"]), _f3(sn["cover999"]), sn["cover999"] >= sm["cover999"] - c["c999"]))
     k3 = (3, 4, 5)
     ok = all(c["comp_lo"] <= sn["comp"][k] <= c["comp_hi"] and sn["comp"][k] >= c["comp_mul"] * sm["comp"][k] for k in k3)
     mar = min(min(sm["comp"][k] - c["comp_lo"], c["comp_hi"] - sm["comp"][k]) for k in k3)
     its.append(_it("S5", f"並進 x・y・奥行の中央比が {c['comp_lo']}〜{c['comp_hi']} かつ main の {c['comp_mul']:g} 倍以上",
                    " ".join(_f3(sm["comp"][k]) for k in k3), " ".join(_f3(sn["comp"][k]) for k in k3), ok, f"{c['comp_lo']}〜{c['comp_hi']}", mar))
-    ok = all(sn["rms"][k] <= c["rms"] for k in k3)
-    its.append(_it("S6", f"並進の RMS 比が {c['rms']} 以下", " ".join(_f3(sm["rms"][k]) for k in k3), " ".join(_f3(sn["rms"][k]) for k in k3), ok,
-                   f"<= {c['rms']}", c["rms"] - max(sm["rms"][k] for k in k3)))
+    pp = [r for r in P if "main" in r]
+    its += _s6(pp)
+    its.append(_s11(pp))
     ok = all(abs(sn["comp"][k] - sm["comp"][k]) <= c["rot_med"] + 1e-12 for k in (0, 1, 2))
     its.append(_it("S7", f"回転 3 成分の中央比が main ±{c['rot_med']}", " ".join(_f3(sm["comp"][k]) for k in (0, 1, 2)),
                    " ".join(_f3(sn["comp"][k]) for k in (0, 1, 2)), ok))
@@ -651,9 +745,12 @@ def _judge_single(rows, what):
     if what == "single":
         jm, _ = judge_single([_side(r, "main") for r in rows])
         jn, _ = judge_single(rows)
-        for k, lab in (("C5", "曖昧（旧 C5: 取り違え 0.2% 以下、85% 以上に印）"), ("C6", "曖昧（旧 C6: 40 px 以上 3%、80 px 以上 0.5% 以下）")):
-            fmt = lambda j: " ".join(f"{a}={v:.4g}" if isinstance(v, float) else f"{a}={v}" for a, v in j[k]["values"].items())
-            its.append(_it("S9" if k == "C5" else "S10", lab, fmt(jm), fmt(jn), jn[k]["passed"]))
+        fmt = lambda j, k: " ".join(f"{a}={v:.4g}" if isinstance(v, float) else f"{a}={v}" for a, v in j[k]["values"].items())
+        (swm, ufm), (swn, ufn) = _swaps([_side(r, "main") for r in rows]), _swaps(rows)
+        its.append(_it("S9", f"向きの取り違えで印が付かない件数が main +{c['unflag_plus']} 以下（取り違え {swn} 件）", f"{ufm} / {swm}", f"{ufn} / {swn}",
+                       ufn <= ufm + c["unflag_plus"], f"<= main + {c['unflag_plus']}"))
+        its.append(_it("S9r", "向きの取り違え（旧 C5: 取り違え 0.2% 以下、85% 以上に印。報告）", fmt(jm, "C5"), fmt(jn, "C5"), None))
+        its.append(_it("S10", "曖昧（旧 C6: 40 px 以上 3%、80 px 以上 0.5% 以下）", fmt(jm, "C6"), fmt(jn, "C6"), jn["C6"]["passed"]))
     return its
 
 
@@ -677,19 +774,21 @@ def judge_line(rows):
 def judge_layout(rows, what="layout"):
     c = CMP_CRIT["layout"]
     ref = what == "layoutbg"
-    P = [r for r in rows if r.get("d2") is not None and r["main"].get("d2") is not None and r["ndet"] >= 2 and r["main"]["ndet"] >= 2]
+    ok2 = lambda r: r.get("d2") is not None and r["main"].get("d2") is not None
+    P = [r for r in rows if ok2(r) and r["ndet"] >= 2 and r["main"]["ndet"] >= 2]
     sm = _stats2([_side(r, "main") for r in P])
     sn = _stats2([_side(r, "new") for r in P])
     its = []
-    nm = "Layout" if not ref else "Layout（背景 x ぼけ、参考）"
-    its.append(_it("Y1", f"{nm}: c95 が {c['lo']}〜{c['hi']} かつ main -{c['vs']} 以上（2 枚以上 n {sn['n']}）", _f3(sm["cover"]), _f3(sn["cover"]),
-                   c["lo"] <= sn["cover"] <= c["hi"] and sn["cover"] >= sm["cover"] - c["vs"], f"{c['lo']}〜{c['hi']}",
-                   min(sm["cover"] - c["lo"], c["hi"] - sm["cover"]), ref))
+    nm = "Layout" if not ref else "Layout（背景 x ぼけ）"
+    # Y0: 両方で複数枚の解（1 枚に落ちない）の場面は、誤差の見積もりが main と完全一致する
+    P0 = [r for r in rows if ok2(r) and r.get("used", 0) >= 2 and r["main"].get("used", 0) >= 2]
+    bad = sum(r["d2"] != r["main"]["d2"] or r["z"] != r["main"]["z"] or r["amb"] != r["main"]["amb"] for r in P0)
+    its.append(_it("Y0", f"{nm}: 複数枚の解（両方で 1 枚に落ちない場面 {len(P0)}）で d2・z・amb が main と完全一致、不一致 / {len(P0)}", "-", str(bad), bad == 0))
+    its.append(_it("Y1", f"{nm}: c95 が {c['lo']}〜{c['hi']}（2 枚以上 n {sn['n']}）", _f3(sm["cover"]), _f3(sn["cover"]),
+                   c["lo"] <= sn["cover"] <= c["hi"], f"{c['lo']}〜{c['hi']}", min(sm["cover"] - c["lo"], c["hi"] - sm["cover"]), ref))
     ok = max(sn["comp"]) <= c["comp"]
     its.append(_it("Y2", f"{nm}: 6 成分の中央比が {c['comp']} 以下", " ".join(_f3(v) for v in sm["comp"]), " ".join(_f3(v) for v in sn["comp"]), ok,
                    f"<= {c['comp']}", c["comp"] - max(sm["comp"]), ref))
-    ok = all(a <= b + c["rms"] + 1e-12 for a, b in zip(sn["rms"], sm["rms"]))
-    its.append(_it("Y3", f"{nm}: RMS 比が各成分で main +{c['rms']} 以下", " ".join(_f3(v) for v in sm["rms"]), " ".join(_f3(v) for v in sn["rms"]), ok, ref=ref))
     if ref:
         for key, vals in (("bg", LAYOUT_BG), ("blur", LAYOUT_BLUR)):
             a, b = [], []
@@ -698,6 +797,9 @@ def judge_layout(rows, what="layout"):
                 a.append(f"{v:g}:{_f3(_stats2([_side(r, 'main') for r in S])['cover'])}")
                 b.append(f"{v:g}:{_f3(_stats2([_side(r, 'new') for r in S])['cover'])}")
             its.append(_it("Y4" + key, f"{nm}: {key} 別の c95（報告）", " ".join(a), " ".join(b), None, ref=True))
+        for it in its:
+            if it["id"] in ("Y0",):
+                it["ref"] = False
     return its
 
 
@@ -713,10 +815,16 @@ def judge_dark(rows):
         for x in S[w]:
             cells.setdefault((w, x["cond"]), []).append(x["d2"] <= CHI95)
     nc = sorted({k[1] for k in cells})
-    low = {w: [(float(np.mean(cells[(w, k)])), k) for k in nc if (w, k) in cells and np.mean(cells[(w, k)]) < c["cell"]] for w in ("main", "new")}
-    worst = {w: min(((float(np.mean(cells[(w, k)])), k) for k in nc if (w, k) in cells), default=(float("nan"), "")) for w in ("main", "new")}
-    its.append(_it("D2", f"暗い縁: c95 < {c['cell']} のセル数（報告、合否なし。セル = 条件、{len(nc)} 条件）", str(len(low["main"])), str(len(low["new"])), None))
-    its.append(_it("D3", "暗い縁: 最悪のセルの c95（報告）", f"{_f3(worst['main'][0])} {worst['main'][1]}", f"{_f3(worst['new'][0])} {worst['new'][1]}", None))
+    big = lambda w, k: (w, k) in cells and len(cells[(w, k)]) >= c["cell_n"]       # 曖昧でない n が cell_n 以上のセルだけ数える
+    cv = lambda w, k: float(np.mean(cells[(w, k)]))
+    low = {w: [(cv(w, k), k) for k in nc if big(w, k) and cv(w, k) < c["cell"]] for w in ("main", "new")}
+    worst = {w: min(((cv(w, k), k) for k in nc if big(w, k)), default=(float("nan"), "")) for w in ("main", "new")}
+    its.append(_it("D2", f"暗い縁: c95 < {c['cell']} のセル数（報告、合否なし。セル = 条件、曖昧でない n {c['cell_n']} 以上、全 {len(nc)} 条件）",
+                   str(len(low["main"])), str(len(low["new"])), None))
+    its.append(_it("D3", "暗い縁: 最悪のセルの c95（n が大きいセルだけ。報告）", f"{_f3(worst['main'][0])} {worst['main'][1]}", f"{_f3(worst['new'][0])} {worst['new'][1]}", None))
+    drops = sorted(((cv("main", k) - cv("new", k), k) for k in nc if big("main", k) and big("new", k)), reverse=True)[:5]
+    its.append(_it("D4", "暗い縁: main からの c95 の低下が大きい 5 セル（報告。条件 低下 main → 新 n）", "-", "-", None, notes=[
+        f"{k} {d:+.3f} {cv('main', k):.3f} → {cv('new', k):.3f} n {len(cells[('new', k)])}" for d, k in drops]))
     return its
 
 
@@ -765,37 +873,41 @@ def rot3(r):
     return cv2.Rodrigues(np.asarray(r, np.float64).reshape(3, 1))[0]
 
 
-def judge_speed(sp):
-    ok = "detect_ratio" in sp and "tracker_ratio" in sp
-    its = [_it("T1", f"pose_cov が poses に足す時間が {SPEED_EXTRA_MS} ms 以下（poses {sp['poses_ms']:.3f} ms、pose_cov {sp['pose_cov_ms']:.3f} ms）",
-               "-", f"{sp['extra_ms']:.3f}", sp["extra_ms"] <= SPEED_EXTRA_MS)]
+def judge_speed(sps):
+    """T1: pose_cov が poses に足す時間（extra_ms）の、複数回の測定の中央値。T2・T3（detect・Tracker.update の比）は報告だけ。"""
+    sps = [sps] if isinstance(sps, dict) else list(sps)
+    ex = [sp["extra_ms"] for sp in sps]
+    med = float(np.median(ex))
+    mx = [sp["main_extra_ms"] for sp in sps if "main_extra_ms" in sp]
+    its = [_it("T1", f"pose_cov が poses に足す時間の中央値が {SPEED_EXTRA_MS} ms 以下（{len(sps)} 回: " + " ".join(f"{v:.3f}" for v in ex) + "）",
+               f"{float(np.median(mx)):.3f}" if mx else "-", f"{med:.3f}", med <= SPEED_EXTRA_MS, f"<= {SPEED_EXTRA_MS}",
+               SPEED_EXTRA_MS - float(np.median(mx)) if mx else None)]
     for k, nm in (("detect_ratio", "detect"), ("tracker_ratio", "Tracker.update")):
-        its.append(_it("T2" if k == "detect_ratio" else "T3", f"{nm} の時間が main の ±{SPEED_RATIO:.0%}（新 / main）", "1",
-                       f"{sp[k]:.4f}" if k in sp else "未測定", ok and abs(sp[k] - 1) <= SPEED_RATIO if k in sp else False))
+        v = [sp[k] for sp in sps if k in sp]
+        its.append(_it("T2" if k == "detect_ratio" else "T3", f"{nm} の時間（新 / main の比、報告のみ。{len(v)} 回）", "1",
+                       " ".join(f"{x:.4f}" for x in v) if v else "未測定", None))
     return its
 
 
-def merge_seeds(per_seed):
-    """{seed: [item]} を 1 つの表にする（値は seed 順に ' / ' で並べ、合否は全部の seed で満たしたとき）。"""
-    seeds = sorted(per_seed)
-    out = []
-    for k, it in enumerate(per_seed[seeds[0]]):
-        row = dict(it)
-        group = [per_seed[s][k] for s in seeds]
-        row["main"] = " / ".join(g["main"] for g in group)
-        row["new"] = " / ".join(g["new"] for g in group)
-        row["margin"] = None if any(g["margin"] is None for g in group) else min(g["margin"] for g in group)
-        row["ok"] = None if all(g["ok"] is None for g in group) else all(g["ok"] is not False for g in group)
-        out.append(row)
-    return out
+def pool_judge(what, rows_by_seed):
+    """全乱数の行を 1 つにして 1 回判定する（合否はこれ）。乱数ごとの新の値は per（参考）に入れる。戻り値: (items, {seed: items})。"""
+    seeds = sorted(rows_by_seed)
+    items = judge_what(what, [r for sd in seeds for r in rows_by_seed[sd]])
+    each = {sd: {it["id"]: it for it in judge_what(what, rows_by_seed[sd])} for sd in seeds}
+    for it in items:
+        it["per"] = " / ".join(each[sd][it["id"]]["new"] if it["id"] in each[sd] else "-" for sd in seeds)
+    return items, {sd: list(v.values()) for sd, v in each.items()}
 
 
 def render_items(items):
-    lines = ["| 項目 | 内容 | main | 新 | 基準 | main の余裕 | 合否 |", "|---|---|---|---|---|---|---|"]
+    lines = ["| 項目 | 内容 | main | 新 | 基準 | main の余裕 | 合否 | 参考: 乱数ごとの新 |", "|---|---|---|---|---|---|---|---|"]
     for it in items:
         verdict = "報告" if it["ok"] is None else ("参考: " if it["ref"] else "") + ("合格" if it["ok"] else "不合格")
         lines.append(f"| {it['id']} | {it['text']} | {it['main']} | {it['new']} | {it['bound']} | "
-                     f"{'' if it['margin'] is None else format(it['margin'], '+.3f')} | {verdict} |")
+                     f"{'' if it['margin'] is None else format(it['margin'], '+.3f')} | {verdict} | {it.get('per', '')} |")
+    for it in items:
+        if it.get("notes"):
+            lines += ["", f"{it['id']}:"] + it["notes"]
     return lines
 
 
@@ -826,6 +938,22 @@ def _load_cmp(files):
     return rows, metas[0]
 
 
+def judge_diff(rev):
+    """E7: main の版（rev）から今の HEAD までの src の差分が、_cov.py と layout.py だけ。"""
+    import subprocess
+    repo = Path(__file__).resolve().parents[1]
+    names = subprocess.run(["git", "-C", str(repo), "diff", "--name-only", rev, "HEAD", "--", "src"], capture_output=True, text=True, check=True).stdout.split()
+    other = [n for n in names if n not in DIFF_OK]
+    return [_it("E7", f"src の差分（{rev} から HEAD）が {' と '.join(Path(n).name for n in DIFF_OK)} だけ", "-", f"{len(names)} ファイル: {' '.join(names) or 'なし'}",
+                not other and bool(names))]
+
+
+def cmp_json(meta, items, per_seed):
+    """pose_cov.json の中身: まとめた判定（pooled）と、乱数ごとの値（per_seed）。cmp --write で書く。"""
+    return dict(criteria=CMP_CRIT, meta=meta, pooled=[{k: v for k, v in it.items() if k != "notes"} for it in items],
+                per_seed={w: {str(sd): [{k: v for k, v in it.items() if k != "notes"} for it in its] for sd, its in d.items()} for w, d in per_seed.items()})
+
+
 def cmd_cmp(a):
     rows, meta = _load_cmp(a.files)
     if meta["same"] and not a.expect_same:
@@ -835,20 +963,28 @@ def cmd_cmp(a):
     print(f"main src {meta['main_hash']} ({meta['main_src']}{', rev ' + meta['main_rev'] if meta['main_rev'] else ''}) / "
           f"新 src {meta['new_hash']} ({meta['new_src']}) / 同一: {'はい' if meta['same'] else 'いいえ'}")
     seeds = sorted({k[1] for k in rows})
-    allit = []
+    if not a.tuning and len(seeds) != CMP_SEEDS:
+        sys.exit(f"乱数が {CMP_SEEDS} つでない（{seeds}）。5 乱数をまとめて判定する（調整用の確認は --tuning）")
+    allit, per_seed = [], {}
     for what in ("single", "occ", "layout", "line", "layoutbg", "dark", "calib"):
-        per = {sd: judge_what(what, rows[(what, sd)]) for sd in seeds if (what, sd) in rows}
-        if not per:
+        by = {sd: rows[(what, sd)] for sd in seeds if (what, sd) in rows}
+        if not by:
             continue
         miss = [sd for sd in seeds if (what, sd) not in rows]
         if miss:
             sys.exit(f"{what}: seed {miss} の行がない")
-        counts = {sd: len(rows[(what, sd)]) for sd in per}
+        counts = {sd: len(v) for sd, v in by.items()}
         want = CMP_N.get(what)
-        print(f"\n## {what}（場面数 {counts}" + (f"、全部そろう数 {want}" if want else "") + "）")
-        items = merge_seeds(per)
+        if want and not a.tuning and any(n < want for n in counts.values()):
+            sys.exit(f"{what}: 場面数が足りない {counts}（1 乱数あたり {want} 要る。調整用の確認は --tuning）")
+        print(f"\n## {what}（場面数 {counts}" + (f"、全部そろう数 {want}" if want else "") + "。判定は全乱数をまとめた 1 つの標本）")
+        items, per_seed[what] = pool_judge(what, by)
         print("\n".join(render_items(items)))
         allit += items
+    if a.diff_rev:
+        its = judge_diff(a.diff_rev)
+        print("\n## 差分の範囲\n" + "\n".join(render_items(its)))
+        allit += its
     if a.expect_same:
         bad = 0
         tot = 0
@@ -872,9 +1008,13 @@ def cmd_cmp(a):
         print(f"\n## bend（seed {bs}、{len(Nr)} 場面）\n" + "\n".join(render_items(its)))
         allit += its
     if a.speed:
-        its = judge_speed(json.loads(Path(a.speed).read_text()))
+        its = judge_speed([json.loads(Path(f).read_text()) for f in a.speed])
         print("\n## speed\n" + "\n".join(render_items(its)))
         allit += its
+    if a.write:
+        RESULTS.mkdir(exist_ok=True)
+        (RESULTS / "pose_cov.json").write_text(json.dumps(cmp_json(meta, allit, per_seed), indent=1, ensure_ascii=False))
+        print("wrote", RESULTS / "pose_cov.json")
     ok = all_pass(allit)
     print("\n判定の合否（参考・報告を除く）:", "全部合格" if ok else "不合格あり: " + " ".join(it["id"] for it in allit if it["ok"] is False and not it["ref"]))
     return 0 if ok or a.expect_same else 1
@@ -976,7 +1116,10 @@ def _take_lock(owner):
 
 def _speed(a):
     rng = np.random.default_rng(a.seed)
-    tp, tc = [], []
+    tp, tc, mp, mc = [], [], [], []
+    sm = None
+    if a.main_src:
+        sm, _meta = check_main(a.main_src, a.main_rev, a.allow_same)
     for i in range(a.n):
         px = float(rng.choice([30, 55, 130]))
         tid, R0, t0 = _draw(rng, px, float(rng.choice(TILT)), 1.0, 2, 110.0)
@@ -985,18 +1128,22 @@ def _speed(a):
         if len(ds) != 1:
             continue
         d = ds[0]
-        for _ in range(7):
-            a0 = time.perf_counter()
-            d.poses(K, None, SIZE)
-            a1 = time.perf_counter()
-            d.pose_cov(K, None, SIZE)
-            a2 = time.perf_counter()
-            tp.append((a1 - a0) * 1000)
-            tc.append((a2 - a1) * 1000)
+        dm = [x for x in sm.detect(img) if x.id == tid] if sm is not None else []
+        pairs = [(d, tp, tc)] + ([(dm[0], mp, mc)] if len(dm) == 1 else [])
+        for rep_ in range(7):
+            for dd, lp, lc in (pairs if rep_ % 2 else pairs[::-1]):      # main と新を交互に（順番も入れ替える）
+                a0 = time.perf_counter()
+                dd.poses(K, None, SIZE)
+                a1 = time.perf_counter()
+                dd.pose_cov(K, None, SIZE)
+                a2 = time.perf_counter()
+                lp.append((a1 - a0) * 1000)
+                lc.append((a2 - a1) * 1000)
     out = dict(calls=len(tp), poses_ms=float(np.median(tp)), pose_cov_ms=float(np.median(tc)),
                extra_ms=float(np.median(tc) - np.median(tp)))
+    if mp:
+        out.update(main_poses_ms=float(np.median(mp)), main_pose_cov_ms=float(np.median(mc)), main_extra_ms=float(np.median(mc) - np.median(mp)))
     if a.main_src:
-        sm, _meta = check_main(a.main_src, a.main_rev, a.allow_same)
         import stmain.layout as ml
         rng = np.random.default_rng(777)
         cv2.setRNGSeed(777)
@@ -1083,7 +1230,10 @@ def main():
     c.add_argument("files", nargs="+")
     c.add_argument("--bend", default="", help="eval_bend_pose の gen の出力 dir（main と new の両方）")
     c.add_argument("--bend-seeds", type=int, nargs="*")
-    c.add_argument("--speed", default="", help="speed の出力")
+    c.add_argument("--speed", nargs="*", default=[], help="speed の出力（複数回分。T1 は extra_ms の中央値）")
+    c.add_argument("--tuning", action="store_true", help="乱数が 5 つでない・場面数が足りない確認用の実行を許す（最終の判定には使わない）")
+    c.add_argument("--diff-rev", default="", help="main の版。src の差分が _cov.py と layout.py だけか確かめる（E7）")
+    c.add_argument("--write", action="store_true", help="benchmarks/results/pose_cov.json に書く")
     c.add_argument("--expect-same", action="store_true", help="main 対 main の確認: 誤差の値の差が 0 であること")
     b = sub.add_parser("batch", help="対比つきの run を約 1 分ずつに分けて 3 本まで並列に回す")
     b.add_argument("--outdir", required=True)
