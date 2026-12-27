@@ -424,3 +424,22 @@ def test_seeds_that_are_in_the_results_are_refused(monkeypatch, tmp_path, capsys
     assert E.seeds_in_results([4242424, 42424, 1234567]) == [4242424]
     assert E.main(["sum", "--out", str(tmp_path), "--seeds", "5555555", "--final", "--skip-fp", "--skip-time", "--skip-de"]) == 2
     assert "benchmarks/results" in capsys.readouterr().err
+
+
+def test_c8_rms_limits_are_per_group_075_and_overall_05(tmp_path, capsys):
+    """Main's line read has depth error -3.0 (rms 3.0); new 2.0 is under 0.75 x but over 0.5 x: the group passes, the total fails."""
+    code, lines = _c8(tmp_path, capsys, **_line_to_iso(2.0))
+    assert not any(line.startswith(f"C8 B5 | {B5}: 直線 → 等方 12 個の奥行きの rms") and "外れ" in line for line in lines)
+    assert _c8_failed(lines, "C8 B5 | 全条件の全部") and code == 1
+
+
+def test_final_makes_the_lock_only_for_the_time_passes_and_removes_it(tmp_path, monkeypatch):
+    lock, seen = tmp_path / "LOCK", []
+
+    def fake_run(tasks, jobs, lk):
+        seen.extend((t[0].split()[0], lock.exists()) for t in tasks)
+    monkeypatch.setattr(E, "run_tasks", fake_run)
+    monkeypatch.setattr(E, "sum_cmd", lambda a: 0)
+    a, b = tmp_path / "a", tmp_path / "b"
+    assert E.main(["final", "--rehearsal", "--seeds", "777", "778", "246801", "--main-src", str(a), "--new-src", str(b), "--out", str(tmp_path / "o"), "--lock", str(lock)]) == 0
+    assert all(held == (kind == "time") for kind, held in seen) and any(k == "time" for k, _ in seen) and not lock.exists()

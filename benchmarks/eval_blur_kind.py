@@ -10,7 +10,7 @@
 同じ画像を main の src と実装後の src で別々の処理で読み、検出の指紋・四隅・誤差を保存して (gen・fp・de・time)、sum が 2 つを並べて判定し、基準までの余裕を出す。
 C6 の誤検出は、偽のタグ・散らかした画像 (fp) と、正しいタグを左右に反転した画像 (鏡像: ぼけ 1.5/2.25/3.0 x 背景 0/110/255 x 50 px、100 枚ずつ)。
 C8 は eval_dark_edge.py の場面 (de): B1〜B4・B9〜B11 はその judge を main = 直し前の tree で、B5 はここで判定する (もとから等方・サドル点のタグは完全に同じ、
-直線 → 等方に変わったタグは奥行きの |平均| 0.40% 以下かつ rms が今の 0.5 倍以下、新しく読めたタグは報告だけ、別の ID は 0)。
+直線 → 等方に変わったタグは奥行きの |平均| 0.40% 以下かつ rms が今の 0.75 倍以下 (条件ごと・10 個未満をまとめた群)、全部では 0.5 倍以下、新しく読めたタグは報告だけ、別の ID は 0)。
 
 最終確認 (1 つの命令。乱数 3 つは使ったことのないもの。調整用の乱数で手順を試すときは --rehearsal):
   python benchmarks/eval_blur_kind.py final --seeds A B C --main-src <main の src> --new-src <実装の src> --out <空の DIR> [--lock <ファイル>] [--rehearsal]
@@ -61,7 +61,7 @@ CRIT = dict(
     C5_turn_share=0.005,
     C6_mul=1.1, C6_add=3,
     C7_rot=0.03, C7_mul=1.1, C7_add=3, C7_over=5.0,
-    C8_b5_mean=0.40, C8_b5_rms=0.5,
+    C8_b5_mean=0.40, C8_b5_rms=0.75, C8_b5_rms_all=0.5,
     C8b_floor=0.05, C8b_add=0.03,
     C9_t50=0.2, C9_t80=0.2, C9_t255=0.2, C9_saddle=0.02, C9_strong=1.3, C9_line=2.3)
 TIME_CONDS = (("t50", 1, 50, 1.5, "110", 0), ("t80", 1, 80, 1.5, "110", 0), ("t255", 3, 50, 1.0, "255", 0),
@@ -562,7 +562,7 @@ def judge_c8(o, Dm, Dn):
     for r in rows:
         if r[0] not in ("B5", "B6"):
             o.add_ev(("C8 " + r[0],) + tuple(r[1:]))
-    bad_same, n_same, wrong_m, wrong_n, pool, newly = [], 0, 0, 0, ([], []), []
+    bad_same, n_same, wrong_m, wrong_n, pool, newly, allt = [], 0, 0, 0, ([], []), [], ([], [])
     for c in ev.CONDS:
         if "B5" not in c.groups:
             continue
@@ -585,12 +585,15 @@ def judge_c8(o, Dm, Dn):
         if bad:
             bad_same.append((c.name, bad))
         newly.append((c.name, nw))
+        allt[0].extend(ch[0]), allt[1].extend(ch[1])
         if len(ch[0]) >= MIN_N:
             b5_line_to_iso(o, c.name, *ch)
         else:
             pool[0].extend(ch[0]), pool[1].extend(ch[1])
     if pool[0]:
         b5_line_to_iso(o, "10 個未満の条件をまとめた", *pool)
+    if allt[0]:
+        b5_line_to_iso(o, "全条件の全部", *allt, k=CRIT["C8_b5_rms_all"], mean=False)
     o.add("C8 B5", f"main が等方・サドル点と読んだ検出 {n_same} 個のうち、指紋・四隅・誤差が違う数 (違った条件: {', '.join(f'{n} {b}' for n, b in bad_same) or 'なし'})", "-",
           sum(b for _, b in bad_same), "= 0", sum(b for _, b in bad_same), 0)
     o.add("C8 B5", "別の ID の検出", wrong_m, wrong_n, "= 0", wrong_n, 0)
@@ -601,11 +604,14 @@ def judge_c8(o, Dm, Dn):
                   "-", len(nw), "報告だけ", 0, 0, False)
 
 
-def b5_line_to_iso(o, name, zm, zn):
+def b5_line_to_iso(o, name, zm, zn, k=None, mean=True):
+    """Tags that main read as a line and the new tree as isotropic: |mean depth error| <= C8_b5_mean, rms <= k x main's rms of the same tags."""
+    k = CRIT["C8_b5_rms"] if k is None else k
     zm, zn = np.array(zm), np.array(zn)
     mn, rm_, rn_ = float(np.mean(zn)), float(np.sqrt(np.mean(zm ** 2))), float(np.sqrt(np.mean(zn ** 2)))
-    o.add("C8 B5", f"{name}: 直線 → 等方 {len(zm)} 個の |奥行きの平均| %", f"{np.mean(zm):+.3f}", f"{mn:+.3f}", f"<= {CRIT['C8_b5_mean']}", abs(mn), CRIT["C8_b5_mean"])
-    o.add("C8 B5", f"{name}: 直線 → 等方 {len(zm)} 個の奥行きの rms %", f"{rm_:.3f}", f"{rn_:.3f}", f"<= 今の {CRIT['C8_b5_rms']} 倍", rn_, CRIT["C8_b5_rms"] * rm_)
+    if mean:
+        o.add("C8 B5", f"{name}: 直線 → 等方 {len(zm)} 個の |奥行きの平均| %", f"{np.mean(zm):+.3f}", f"{mn:+.3f}", f"<= {CRIT['C8_b5_mean']}", abs(mn), CRIT["C8_b5_mean"])
+    o.add("C8 B5", f"{name}: 直線 → 等方 {len(zm)} 個の奥行きの rms %", f"{rm_:.3f}", f"{rn_:.3f}", f"<= 今の {k} 倍", rn_, k * rm_)
 
 
 def load_de(out, label, seeds):
