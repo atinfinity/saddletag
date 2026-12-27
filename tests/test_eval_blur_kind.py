@@ -1,0 +1,445 @@
+"""benchmarks/eval_blur_kind.py: the judgement must never pass on missing, thin or mixed-up data, and must fail when a criterion is missed.
+All data here is made by hand (no image is rendered)."""
+import importlib.util
+import pathlib
+import pickle
+import sys
+
+import numpy as np
+import pytest
+
+_B = pathlib.Path(__file__).resolve().parents[1] / "benchmarks"
+sys.path.insert(0, str(_B))        # eval_blur_kind imports eval_dark_edge
+_spec = importlib.util.spec_from_file_location("eval_blur_kind", _B / "eval_blur_kind.py")
+E = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(E)
+
+SEEDS = (777, 778)
+CORNERS = np.array([[0.0, 0], [10, 0], [10, 10], [0, 10]])
+
+
+@pytest.fixture(autouse=True)
+def small(monkeypatch):
+    """Few scenes per condition: enough for the file logic, quick."""
+    monkeypatch.setattr(E, "PER", 12)
+    monkeypatch.setattr(E, "C7_N", 14)
+    monkeypatch.setattr(E, "FP_N", 12)
+    monkeypatch.setattr(E, "MIRROR_N", 3)
+    monkeypatch.setattr(E, "MIN_PASSES", 3)
+
+
+def _row(s, c, seed, i, kind, rot=0.2, z=0.0, cerr=0.1, tag=True):
+    fp = (3, 0, 0.99, None if kind == "saddle" else 0.99, (1.0, 0.0 if kind != "line" else 8.0, 0.0), 0.99)
+    return dict(cond=c.name, seed=seed, i=i, tid=3, h=f"{s}-{c.name}-{seed}-{i}", dets=[(fp, kind, CORNERS + cerr, )],
+                tag=(kind, z, rot, cerr) if tag else None, wrong=0, calls=(1, 1))
+
+
+def _kinds(s):
+    return dict(G="iso", R="line", N="iso", C7="iso")[s]
+
+
+def _rows(seeds, fix=lambda s, c, seed, i, row: row):
+    out = {}
+    for seed in seeds:
+        out[seed] = {s: [fix(s, c, seed, i, _row(s, c, seed, i, _kinds(s))) for c in E.conds_of(s) for i in range(c.n)] for s in E.SETS}
+    return out
+
+
+def _dump(out, label, seed, rows, fixed=None, src=None, hash_=None):
+    fixed = (label == "new") if fixed is None else fixed
+    pickle.dump(dict(label=label, seed=seed, src=src or f"/{label}/saddletag/__init__.py", hash=hash_ or f"hash-{label}", fixed=fixed, rows=rows[seed]),
+                open(pathlib.Path(out) / f"blurkind_{label}_{seed}_all_p0of1.pkl", "wb"))
+
+
+def _both(out, main_fix=None, new_fix=None, seeds=SEEDS):
+    """Two trees, new = main unless `new_fix` changes a row. In main some tags of G are read as a line (the wrong kind)."""
+    def wrong(s, c, seed, i, row):
+        if s == "G" and i % 4 == 0:
+            row["tag"] = ("line", 0.0, 4.0, 1.0)
+            row["dets"] = [(row["dets"][0][0], "line", CORNERS + 1.0)]
+        return (main_fix or (lambda *a: a[-1]))(s, c, seed, i, row)
+
+    def fixed(s, c, seed, i, row):
+        row = _row(s, c, seed, i, _kinds(s))
+        return (new_fix or (lambda *a: a[-1]))(s, c, seed, i, row)
+
+    for seed in seeds:
+        _dump(out, "main", seed, _rows([seed], wrong))
+        _dump(out, "new", seed, _rows([seed], fixed))
+
+
+def _sum(out, capsys, *extra, seeds=SEEDS):
+    code = E.main(["sum", "--out", str(out), "--seeds", *map(str, seeds), "--skip-fp", "--skip-time", "--skip-de", *extra])
+    return code, capsys.readouterr()
+
+
+def test_good_data_passes(tmp_path, capsys):
+    _both(tmp_path)
+    code, o = _sum(tmp_path, capsys)
+    assert code == 0, o.out
+    assert "外れ 0" in o.out
+    for cid in ("C1", "C2", "C3", "C4", "C5", "C7"):
+        assert f"\n{cid} | " in o.out
+
+
+def test_still_a_line_fails_c1(tmp_path, capsys):
+    def keep_line(s, c, seed, i, row):
+        if s == "G" and i % 4 == 0:
+            row["tag"] = ("line", 0.0, 4.0, 1.0)
+        return row
+    _both(tmp_path, new_fix=keep_line)
+    code, o = _sum(tmp_path, capsys)
+    assert code == 1
+    assert any(line.startswith("C1 | G: ") and "外れ" in line for line in o.out.splitlines())
+
+
+def test_changed_iso_read_fails_c4(tmp_path, capsys):
+    def move(s, c, seed, i, row):
+        if s == "N" and i == 0 and seed == SEEDS[0]:
+            row["dets"] = [(row["dets"][0][0], "iso", row["dets"][0][2] + 1e-9)]
+        return row
+    _both(tmp_path, new_fix=move)
+    code, o = _sum(tmp_path, capsys)
+    assert code == 1
+    assert any(line.startswith("C4 | ") and "外れ" in line for line in o.out.splitlines())
+
+
+def test_lost_tag_fails_c3_and_wrong_id_fails(tmp_path, capsys):
+    def lose(s, c, seed, i, row):
+        if s == "N" and i < 3:
+            row["tag"] = None
+        return row
+    _both(tmp_path, new_fix=lose)
+    code, o = _sum(tmp_path, capsys)
+    assert code == 1 and any(line.startswith("C3 | N: 今読めて") and "外れ" in line for line in o.out.splitlines())
+
+    def lose_one(s, c, seed, i, row):
+        if s == "G" and c.name == E.conds_of("G")[0].name and i == 0 and seed == 777:
+            row["tag"] = None
+        return row
+    _both(tmp_path, new_fix=lose_one)
+    code, o = _sum(tmp_path, capsys)
+    assert code == 1 and any(line.startswith("C3 | G: 今読めて") and "外れ" in line for line in o.out.splitlines())
+
+    def wrong_id(s, c, seed, i, row):
+        if s == "G" and i == 1:
+            row["wrong"] = 1
+        return row
+    _both(tmp_path, new_fix=wrong_id)
+    code, o = _sum(tmp_path, capsys)
+    assert code == 1 and any(line.startswith("C3 | G: 別の ID") and "外れ" in line for line in o.out.splitlines())
+
+
+def test_real_line_turned_isotropic_fails_c5(tmp_path, capsys):
+    def turn(s, c, seed, i, row):
+        if s == "R":
+            row["tag"] = ("iso", 0.0, 0.2, 0.1)
+        return row
+    _both(tmp_path, new_fix=turn)
+    code, o = _sum(tmp_path, capsys)
+    assert code == 1 and any(line.startswith("C5 | R: 今が直線と読んだ") and "外れ" in line for line in o.out.splitlines())
+
+
+def test_a_line_read_that_differs_from_main_fails_c5(tmp_path, capsys):
+    def shift(s, c, seed, i, row):
+        if s == "R" and i == 0:
+            row["dets"] = [(row["dets"][0][0], "line", CORNERS + 0.2)]       # still a line, but not what main read
+        return row
+    _both(tmp_path, new_fix=shift)
+    code, o = _sum(tmp_path, capsys)
+    assert code == 1 and any(line.startswith("C5 | 直線と読んだ検出") and "外れ" in line for line in o.out.splitlines())
+
+
+def test_small_tag_rotation_fails_c7(tmp_path, capsys):
+    def worse(s, c, seed, i, row):
+        if s == "C7":
+            row["tag"] = ("iso", 0.0, 6.0 if i < 4 else 0.2, 0.1)
+        return row
+    _both(tmp_path, new_fix=worse)
+    code, o = _sum(tmp_path, capsys)
+    assert code == 1 and any(line.startswith("C7 | ") and "外れ" in line for line in o.out.splitlines())
+
+
+def test_missing_scene_is_a_data_error(tmp_path, capsys):
+    _both(tmp_path)
+    p = tmp_path / f"blurkind_new_{SEEDS[0]}_all_p0of1.pkl"
+    d = pickle.load(open(p, "rb"))
+    d["rows"]["N"] = d["rows"]["N"][:-1]
+    pickle.dump(d, open(p, "wb"))
+    code, o = _sum(tmp_path, capsys)
+    assert code == 2 and "same scenes" in o.err
+
+
+def test_a_different_image_is_a_data_error(tmp_path, capsys):
+    _both(tmp_path, new_fix=lambda s, c, seed, i, row: dict(row, h="x") if (s, i) == ("G", 0) else row)
+    code, o = _sum(tmp_path, capsys)
+    assert code == 2 and "not the same image" in o.err
+
+
+def test_swapped_labels_are_a_data_error(tmp_path, capsys):
+    _both(tmp_path)
+    for seed in SEEDS:
+        p = tmp_path / f"blurkind_main_{seed}_all_p0of1.pkl"
+        d = pickle.load(open(p, "rb"))
+        d["fixed"] = True
+        pickle.dump(d, open(p, "wb"))
+    code, o = _sum(tmp_path, capsys)
+    assert code == 2 and "without the fix" in o.err
+
+
+def test_one_tree_for_both_labels_is_a_data_error(tmp_path, capsys):
+    _both(tmp_path)
+    for seed in SEEDS:
+        p = tmp_path / f"blurkind_new_{seed}_all_p0of1.pkl"
+        d = pickle.load(open(p, "rb"))
+        d["src"], d["hash"] = "/main/saddletag/__init__.py", "hash-main"
+        pickle.dump(d, open(p, "wb"))
+    code, o = _sum(tmp_path, capsys)
+    assert code == 2 and "two different trees" in o.err
+
+
+def test_missing_seed_file_is_a_data_error(tmp_path, capsys):
+    _both(tmp_path, seeds=SEEDS[:1])
+    code, o = _sum(tmp_path, capsys)
+    assert code == 2 and "missing" in o.err
+
+
+def test_seed_rules(tmp_path, capsys):
+    assert E.main(["sum", "--out", str(tmp_path), "--seeds", "123456", "--skip-fp", "--skip-time", "--skip-de"]) == 2
+    assert "pass --final" in capsys.readouterr().err
+    assert E.main(["sum", "--out", str(tmp_path), "--seeds", "8850017", "--final", "--skip-fp", "--skip-time", "--skip-de"]) == 2
+    assert "already used" in capsys.readouterr().err
+    assert E.main(["sum", "--out", str(tmp_path), "--seeds", "777", "777", "--skip-fp", "--skip-time", "--skip-de"]) == 2
+
+
+def test_label_must_match_the_tree(tmp_path, capsys):
+    """The tree on the path is this repository's (it has the fix): it cannot be called main."""
+    assert "_gate_line" in E.st.Detection.__slots__
+    assert E.main(["gen", "--label", "main", "--seeds", "777", "--out", str(tmp_path)]) == 2
+    assert "does not match the tree" in capsys.readouterr().err
+
+
+def _fp_files(out, main_n, new_n, clutter_new=0, mirror=(0, 0), parts=1):
+    """The false-positive files, `parts` per label and seed (the rows are dealt out by j % parts)."""
+    for f in pathlib.Path(out).glob("blurkind_fp_*.pkl"):
+        f.unlink()
+    for lab, n3, mir in (("main", main_n, mirror[0]), ("new", new_n, mirror[1])):
+        for seed in SEEDS:
+            rows = [("fake3bit", [(1, 4)] if i < n3 else []) for i in range(6)] + [("fake2bit", [])] * 3 + [("clutter", [(2, 0)] if (lab == "new" and i < clutter_new) else []) for i in range(3)]
+            rows += [("mirror", [(5, 4)] if i < mir else []) for i in range(E.MIRROR_N)]
+            for k in range(parts):
+                pickle.dump(dict(label=lab, seed=seed, src=f"/{lab}/x", hash=f"hash-{lab}", fixed=lab == "new", n=E.FP_N, mirror_n=E.MIRROR_N, part=(k, parts),
+                                 rows=[(j, kd, d) for j, (kd, d) in enumerate(rows) if j % parts == k]),
+                            open(pathlib.Path(out) / f"blurkind_fp_{lab}_{seed}_p{k}of{parts}.pkl", "wb"))
+
+
+def test_false_positives(tmp_path, capsys):
+    _both(tmp_path)
+    for new_n, clutter, code in ((2, 0, 0), (6, 0, 1), (2, 1, 1)):
+        _fp_files(tmp_path, 2, new_n, clutter, parts=2)
+        c, o = (E.main(["sum", "--out", str(tmp_path), "--seeds", *map(str, SEEDS), "--skip-time", "--skip-de"]), capsys.readouterr())
+        assert c == code, o.out
+        assert "\nC6 | " in o.out
+
+
+def test_mirror_images_count_in_c6(tmp_path, capsys):
+    """Mirrored tags: new <= main x 1.1 + 3 (the two seeds together), and a part of the files missing is a data error."""
+    _both(tmp_path)
+    args = ["sum", "--out", str(tmp_path), "--seeds", *map(str, SEEDS), "--skip-time", "--skip-de"]
+    _fp_files(tmp_path, 2, 2, mirror=(0, 3))                 # 6 more in two seeds: 6 > 3
+    c, o = E.main(args), capsys.readouterr()
+    assert c == 1 and any(line.startswith("C6 | 鏡像") and "外れ" in line for line in o.out.splitlines()), o.out
+    _fp_files(tmp_path, 2, 2, mirror=(1, 2))                 # 4 <= 1.1 * 2 + 3
+    c, o = E.main(args), capsys.readouterr()
+    assert c == 0 and any(line.startswith("C6 | 鏡像") and "合格" in line for line in o.out.splitlines()), o.out
+    _fp_files(tmp_path, 2, 2, parts=2)
+    next(pathlib.Path(tmp_path).glob("blurkind_fp_new_777_p1of2.pkl")).unlink()
+    assert E.main(args) == 2 and "images are missing" in capsys.readouterr().err
+
+
+def _time_files(out, new_extra=0.0, line_extra=0.0, alternate=True, passes=3):
+    for old in pathlib.Path(out).glob("blurkind_time_*.pkl"):
+        old.unlink()
+    for lab in ("main", "new"):
+        for p in range(passes):
+            ms = {name: [2.0 + (new_extra if lab == "new" else 0.0) + (line_extra if (lab == "new" and name == "tline") else 0.0)] * E.TIME_PER
+                  for name, *_ in E.TIME_CONDS}
+            started = p * 10.0 + (lab == "new" if alternate else 100.0 * (lab == "new"))
+            pickle.dump(dict(label=lab, src=f"/{lab}/x", hash=f"hash-{lab}", fixed=lab == "new", pass_id=p, started=started, ms=ms, dense={}),
+                        open(pathlib.Path(out) / f"blurkind_time_{lab}_{p}.pkl", "wb"))
+
+
+def test_time(tmp_path, capsys):
+    _both(tmp_path)
+    _time_files(tmp_path)
+    code, o = (E.main(["sum", "--out", str(tmp_path), "--seeds", *map(str, SEEDS), "--skip-fp", "--skip-de"]), capsys.readouterr())
+    assert code == 0, o.out
+    _time_files(tmp_path, line_extra=3.0)
+    code, o = (E.main(["sum", "--out", str(tmp_path), "--seeds", *map(str, SEEDS), "--skip-fp", "--skip-de"]), capsys.readouterr())
+    assert code == 1 and any(line.startswith("C9 | tline") and "外れ" in line for line in o.out.splitlines())
+
+
+def test_time_needs_alternating_passes_and_enough_of_them(tmp_path, capsys):
+    _both(tmp_path)
+    _time_files(tmp_path, alternate=False)
+    code, o = (E.main(["sum", "--out", str(tmp_path), "--seeds", *map(str, SEEDS), "--skip-fp", "--skip-de"]), capsys.readouterr())
+    assert code == 2 and "alternate" in o.err
+    _time_files(tmp_path, passes=2)
+    code, o = (E.main(["sum", "--out", str(tmp_path), "--seeds", *map(str, SEEDS), "--skip-fp", "--skip-de"]), capsys.readouterr())
+    assert code == 2 and "passes" in o.err
+
+
+def test_conditions_match_the_scenes_of_eval_dark_edge():
+    """The same name, so the same image, as the conditions of #246 that are the same (the names pick the random numbers)."""
+    names = {c.name for c in E.ev.CONDS}
+    assert E.cond(1, 50, 3.0, 255).name == "m1_50px_b3_bg255" and "m1_50px_b3_bg255" in names
+    assert len({c.name for c in E.conds_of("G")}) == 108 and len({c.name for c in E.conds_of("R")}) == 36
+    assert len({c.name for c in E.conds_of("N")}) == 54 and len({c.name for c in E.conds_of("C7")}) == 10
+    assert all(c.line == 0 for s in ("G", "N", "C7") for c in E.conds_of(s))
+
+
+# ---------------------------------------------------------------- C8 (the scenes of eval_dark_edge)
+def _de_row(c, seed, i, kind="iso", z=0.0, rot=0.3, cerr=0.1, shift=0.0, tag=True, wrong=False):
+    fp = (3 if not wrong else 4, 0, 0.99, None if kind == "saddle" else 0.99, (1.0, 0.0 if kind != "line" else 8.0, 0.0), 0.99)
+    return dict(cond=c.name, seed=seed, i=i, tid=3, h=f"{c.name}-{seed}-{i}", gt=CORNERS, dets=[(fp, kind, CORNERS + cerr + shift, CORNERS + 1.0)],
+                tag=(kind, z, rot, cerr) if tag else None)
+
+
+def _de_files(out, new_fix=None, main_fix=None, seeds=SEEDS, skip=()):
+    fix_m, fix_n = main_fix or (lambda c, seed, i, row: row), new_fix or (lambda c, seed, i, row: row)
+    for lab, fix in (("main", fix_m), ("new", fix_n)):
+        for seed in seeds:
+            rows = [fix(c, seed, i, _de_row(c, seed, i)) for c in E.ev.CONDS for i in range(c.n)]
+            pickle.dump(dict(label=lab, seed=seed, src=f"/{lab}/x", hash=f"hash-{lab}", fixed=lab == "new", rows=rows),
+                        open(pathlib.Path(out) / f"blurkind_de_{lab}_{seed}_p0of1.pkl", "wb"))
+
+
+B5 = "m1_50px_b3_bg255"
+
+
+def _c8(tmp_path, capsys, **kw):
+    _both(tmp_path)
+    _de_files(tmp_path, **kw)
+    code = E.main(["sum", "--out", str(tmp_path), "--seeds", *map(str, SEEDS), "--skip-fp", "--skip-time"])
+    return code, capsys.readouterr().out.splitlines()
+
+
+def _c8_failed(lines, start):
+    return any(line.startswith(start) and "外れ" in line for line in lines)
+
+
+def test_c8_unchanged_data_passes(tmp_path, capsys):
+    code, lines = _c8(tmp_path, capsys)
+    assert code == 0, "\n".join(lines)
+    assert any(line.startswith("C8 B5 | 別の ID") for line in lines) and any(line.startswith("C8 B1 |") for line in lines)
+
+
+def test_c8_an_isotropic_read_that_moved_fails(tmp_path, capsys):
+    def move(c, seed, i, row):
+        if c.name == B5 and i == 0:
+            row["dets"] = [(row["dets"][0][0], "iso", row["dets"][0][2] + 0.01, row["dets"][0][3])]
+        return row
+    code, lines = _c8(tmp_path, capsys, new_fix=move)
+    assert code == 1 and _c8_failed(lines, "C8 B5 | main が等方"), "\n".join(lines)
+
+
+def _line_to_iso(z_new, n=12):
+    def fix_m(c, seed, i, row):
+        if c.name == B5 and i < n:
+            return _de_row(c, seed, i, "line", z=-3.0)
+        return row
+
+    def fix_n(c, seed, i, row):
+        if c.name == B5 and i < n:
+            return _de_row(c, seed, i, "iso", z=z_new)
+        return row
+    return dict(main_fix=fix_m, new_fix=fix_n)
+
+
+def test_c8_a_small_depth_bias_after_line_to_isotropic_passes_and_a_large_one_fails(tmp_path, capsys):
+    code, lines = _c8(tmp_path, capsys, **_line_to_iso(0.2))
+    assert not _c8_failed(lines, "C8 B5 |"), "\n".join(lines)
+    code, lines = _c8(tmp_path, capsys, **_line_to_iso(0.9))
+    assert code == 1 and _c8_failed(lines, f"C8 B5 | {B5}: 直線 → 等方"), "\n".join(lines)
+
+
+def test_c8_few_tags_of_a_condition_are_pooled(tmp_path, capsys):
+    code, lines = _c8(tmp_path, capsys, **_line_to_iso(0.9, n=3))
+    assert code == 1 and _c8_failed(lines, "C8 B5 | 10 個未満の条件をまとめた") and not any(line.startswith(f"C8 B5 | {B5}: 直線") for line in lines)
+
+
+def test_c8_wrong_id_fails_and_newly_read_tags_are_only_reported(tmp_path, capsys):
+    def wrong(c, seed, i, row):
+        return _de_row(c, seed, i, wrong=True) if c.name == B5 and i == 0 else row
+    code, lines = _c8(tmp_path, capsys, new_fix=wrong)
+    assert code == 1 and _c8_failed(lines, "C8 B5 | 別の ID")
+
+    def lost_in_main(c, seed, i, row):
+        return _de_row(c, seed, i, tag=False) if c.name == B5 and i < 5 else row
+    def new_bad(c, seed, i, row):
+        return _de_row(c, seed, i, z=5.0, rot=20.0) if c.name == B5 and i < 5 else row
+    code, lines = _c8(tmp_path, capsys, main_fix=lost_in_main, new_fix=new_bad)
+    assert any(line.startswith(f"C8 B5 | {B5}: 新しく読めたタグ") and "報告だけ" in line and "合格" in line for line in lines), "\n".join(lines)
+
+
+def test_c8_other_groups_are_judged_against_main(tmp_path, capsys):
+    def bias(c, seed, i, row):
+        return _de_row(c, seed, i, z=0.5) if "B1" in c.groups else row
+    code, lines = _c8(tmp_path, capsys, new_fix=bias)
+    assert code == 1 and _c8_failed(lines, "C8 B1 |")
+
+
+def test_c8_missing_or_swapped_data_is_a_data_error(tmp_path, capsys):
+    _both(tmp_path)
+    _de_files(tmp_path)
+    next(pathlib.Path(tmp_path).glob("blurkind_de_new_778_*.pkl")).unlink()
+    assert E.main(["sum", "--out", str(tmp_path), "--seeds", *map(str, SEEDS), "--skip-fp", "--skip-time"]) == 2
+    capsys.readouterr()
+    _de_files(tmp_path)
+    for f in pathlib.Path(tmp_path).glob("blurkind_de_*.pkl"):         # main and new swapped
+        d = pickle.load(open(f, "rb"))
+        d["fixed"] = not d["fixed"]
+        pickle.dump(d, open(f, "wb"))
+    assert E.main(["sum", "--out", str(tmp_path), "--seeds", *map(str, SEEDS), "--skip-fp", "--skip-time"]) == 2
+    assert "main must be" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- final
+def test_final_refuses_bad_seeds_and_the_same_tree(tmp_path, capsys):
+    base = ["final", "--out", str(tmp_path / "o"), "--main-src", str(tmp_path / "a"), "--new-src", str(tmp_path / "b")]
+    for seeds, extra, msg in (((777, 778, 246801), [], "never used"), ((8850017, 8850041, 8850071), ["--final"], ""),
+                              ((777, 778), ["--rehearsal"], "3 seeds"), ((123, 456, 789), ["--rehearsal"], "tuning seeds only"),
+                              ((8840013, 1234567, 7654321), [], "already used")):
+        assert E.main(base + ["--seeds", *map(str, seeds), *extra]) == 2
+        err = capsys.readouterr().err
+        assert "DataError" in err and msg in err, err
+    assert E.main(["final", "--out", str(tmp_path / "o"), "--main-src", str(tmp_path / "a"), "--new-src", str(tmp_path / "a"), "--rehearsal", "--seeds", "777", "778", "246801"]) == 2
+    assert "same folder" in capsys.readouterr().err
+
+
+def test_seeds_that_are_in_the_results_are_refused(monkeypatch, tmp_path, capsys):
+    (tmp_path / "results").mkdir()
+    (tmp_path / "results" / "x.json").write_text('{"seeds": [4242424, 5555555], "n": 42424242}')
+    monkeypatch.setattr(E, "__file__", str(tmp_path / "eval_blur_kind.py"))
+    assert E.seeds_in_results([4242424, 42424, 1234567]) == [4242424]
+    assert E.main(["sum", "--out", str(tmp_path), "--seeds", "5555555", "--final", "--skip-fp", "--skip-time", "--skip-de"]) == 2
+    assert "benchmarks/results" in capsys.readouterr().err
+
+
+def test_c8_rms_limits_are_per_group_075_and_overall_05(tmp_path, capsys):
+    """Main's line read has depth error -3.0 (rms 3.0); new 2.0 is under 0.75 x but over 0.5 x: the group passes, the total fails."""
+    code, lines = _c8(tmp_path, capsys, **_line_to_iso(2.0))
+    assert not any(line.startswith(f"C8 B5 | {B5}: 直線 → 等方 12 個の奥行きの rms") and "外れ" in line for line in lines)
+    assert _c8_failed(lines, "C8 B5 | 全条件の全部") and code == 1
+
+
+def test_final_makes_the_lock_only_for_the_time_passes_and_removes_it(tmp_path, monkeypatch):
+    lock, seen = tmp_path / "LOCK", []
+
+    def fake_run(tasks, jobs, lk):
+        seen.extend((t[0].split()[0], lock.exists()) for t in tasks)
+    monkeypatch.setattr(E, "run_tasks", fake_run)
+    monkeypatch.setattr(E, "sum_cmd", lambda a: 0)
+    a, b = tmp_path / "a", tmp_path / "b"
+    assert E.main(["final", "--rehearsal", "--seeds", "777", "778", "246801", "--main-src", str(a), "--new-src", str(b), "--out", str(tmp_path / "o"), "--lock", str(lock)]) == 0
+    assert all(held == (kind == "time") for kind, held in seen) and any(k == "time" for k, _ in seen) and not lock.exists()
