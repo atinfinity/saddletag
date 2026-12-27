@@ -948,9 +948,10 @@ def judge_diff(rev):
                 not other and bool(names))]
 
 
-def cmp_json(meta, items, per_seed):
-    """pose_cov.json の中身: まとめた判定（pooled）と、乱数ごとの値（per_seed）。cmp --write で書く。"""
-    return dict(criteria=CMP_CRIT, meta=meta, pooled=[{k: v for k, v in it.items() if k != "notes"} for it in items],
+def cmp_json(meta, items, per_seed, calib=None):
+    """pose_cov.json の中身: まとめた判定（pooled）と、乱数ごとの値（per_seed）。cmp --write で書く。
+    meta は src の指紋と版だけ（手元の場所は書かない）。calib: 焦点距離の誤差を入れた前の測定（cmp では測り直さないので、前のファイルから引き継ぐ）。"""
+    return dict(criteria=CMP_CRIT, meta={k: meta[k] for k in ("main_rev", "main_hash", "new_hash", "same") if k in meta}, calib=calib or {}, pooled=[{k: v for k, v in it.items() if k != "notes"} for it in items],
                 per_seed={w: {str(sd): [{k: v for k, v in it.items() if k != "notes"} for it in its] for sd, its in d.items()} for w, d in per_seed.items()})
 
 
@@ -1013,7 +1014,9 @@ def cmd_cmp(a):
         allit += its
     if a.write:
         RESULTS.mkdir(exist_ok=True)
-        (RESULTS / "pose_cov.json").write_text(json.dumps(cmp_json(meta, allit, per_seed), indent=1, ensure_ascii=False))
+        p = RESULTS / "pose_cov.json"
+        calib = json.loads(p.read_text()).get("calib") if p.exists() else None
+        p.write_text(json.dumps(cmp_json(meta, allit, per_seed, calib), indent=1, ensure_ascii=False))
         print("wrote", RESULTS / "pose_cov.json")
     ok = all_pass(allit)
     print("\n判定の合否（参考・報告を除く）:", "全部合格" if ok else "不合格あり: " + " ".join(it["id"] for it in allit if it["ok"] is False and not it["ref"]))
