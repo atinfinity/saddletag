@@ -659,12 +659,18 @@ def test_kind_changes_explains_every_differing_scene_or_reports_it():
 
 
 def test_small_scenes_are_the_designed_ones():
-    """tgt は背景 30・ぼけ 1.5・24〜55 px、shade は 24〜80 px。同じ [seed, i] なら同じ場面。"""
+    """tgt は背景 30・ぼけ 1.5・24〜55 px。同じ [seed, i] なら同じ場面。"""
     for i in range(12):
         img, tid, R0, t0, row = ev.single_scene(777, i, "tgt")
         assert (row["bg"], row["blur"]) == (30.0, 1.5) and row["px"] in ev.SMALL_PX and row["what"] == "tgt"
         _, tid2, _, t02, row2 = ev.single_scene(777, i, "tgt")
         assert tid == tid2 and np.array_equal(t0, t02) and row == row2
+
+
+def test_shade_scenes_are_the_designed_ones():
+    """shade は 24〜80 px。"""
+    pytest.importorskip("scipy")   # the shadow edge needs it (bench group, not installed in CI)
+    for i in range(12):
         img, tid, R0, t0, row = ev.single_scene(777, i, "shade")
         assert row["px"] in ev.SHADE_PX and row["what"] == "shade" and img.shape == (480, 640) and img.dtype == np.uint8
 
