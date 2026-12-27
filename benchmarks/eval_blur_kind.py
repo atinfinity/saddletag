@@ -992,6 +992,36 @@ def wait_lock(lock):
         time.sleep(20)
 
 
+def other_python():
+    """Lines of `ps` for python processes that are not this process or one of its parents (other people's compute, a test run, ...).
+    ssh, rtk and the shell snapshot of the harness are not compute."""
+    out = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True).stdout
+    rows = {}
+    for line in out.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            rows[int(parts[0])] = (int(parts[1]), parts[2])
+    mine, pid = set(), os.getpid()
+    while pid in rows and pid not in mine:
+        mine.add(pid)
+        pid = rows[pid][0]
+    mine.add(pid)
+    return [c for p, (_, c) in rows.items() if p not in mine and "python" in c.lower()
+            and not any(w in c for w in ("ssh", "rtk", "shell-snapshots")) and "ps -axo" not in c]
+
+
+def wait_alone(quiet=6, every=10):
+    """Wait until no other python process has been running for `quiet` checks in a row (the time passes must run alone)."""
+    n, told = 0, False
+    while n < quiet:
+        others = other_python()
+        n = 0 if others else n + 1
+        if others and not told:
+            print(f"waiting for {len(others)} other python process(es) before the time passes", flush=True)
+            told = True
+        time.sleep(every)
+
+
 def run_tasks(tasks, jobs, lock):
     """tasks: [(name, src, argv)]. At most `jobs` at a time, each one process (one thread). The first failure stops the rest."""
     here = Path(__file__).resolve()
@@ -1018,8 +1048,9 @@ def run_tasks(tasks, jobs, lock):
 
 def final_cmd(args):
     """tree check, gen / fp / de for both trees in parallel (about a minute each), the time passes alone, then sum."""
-    if len(args.seeds) != 3:
-        raise DataError("--seeds needs 3 seeds")
+    want = 5 if ISSUE == 253 else 3
+    if len(args.seeds) != want:
+        raise DataError(f"--seeds needs {want} seeds")
     if args.rehearsal:
         if any(s not in TUNING_SEEDS for s in args.seeds):
             raise DataError("--rehearsal takes tuning seeds only")
@@ -1047,6 +1078,8 @@ def final_cmd(args):
             tasks += [(f"de {lab} {seed} {k}/{DE_PARTS}", src, ["de", *common, "--part", f"{k}/{DE_PARTS}"]) for k in range(DE_PARTS)]
     run_tasks(tasks, args.jobs, args.lock)
     # the time passes: alone, main, new, main, new ... (the lock keeps other jobs of ours away while they run)
+    if args.wait_alone:
+        wait_alone()
     mine = args.lock and not Path(args.lock).exists()
     if mine:
         Path(args.lock).write_text("eval_blur_kind final: timing\n")
@@ -1090,6 +1123,7 @@ def main(argv=None):
             p.add_argument("--rehearsal", action="store_true", help="tuning seeds, for trying the procedure")
             p.add_argument("--jobs", type=int, default=3)
             p.add_argument("--lock", help="a file: nothing is started while it exists; the time passes make it while they run")
+            p.add_argument("--wait-alone", action="store_true", help="before the time passes, wait until no other python process is running (they need the machine to themselves)")
     args = ap.parse_args(argv)
     global ISSUE
     ISSUE = args.issue

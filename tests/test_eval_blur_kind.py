@@ -606,3 +606,34 @@ def test_253_the_label_is_told_by_motion_from_dark(monkeypatch, tmp_path, capsys
     monkeypatch.delattr(E.st, "MOTION_FROM_DARK")
     assert E.main(["tree", "--issue", "253", "--label", "main", "--out", str(tmp_path)]) == 0
     capsys.readouterr()
+
+
+def test_the_one_command_check_plans_every_stage_and_keeps_the_limits(tmp_path, capsys):
+    """#253: 最終確認を 1 つの命令で流す（check_line_blur.py）。段の順番、同時 3 本まで、時間の前に単独を待つこと、調整用でない乱数のときの許可を確かめる。"""
+    import check_line_blur as C
+    base = ["--main-src", str(tmp_path / "m"), "--new-src", str(tmp_path / "n"), "--out", str(tmp_path / "o"), "--pose-seeds", "1", "2", "3", "4", "5",
+            "--bend-seeds", "1", "2", "3", "--blur-seeds", "6", "7", "8", "9", "10", "--dry"]
+    assert C.main(base + ["--rehearsal", "--lock", "L"]) == 0
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert [ln.split("]")[0] for ln in lines] == ["[pose_cov 回す", "[pose_cov 回す（曲がった紙）", "[pose_cov 判定", "[blur-kind と時間"]
+    assert "--what single occ layout line layoutbg dark tgt shade" in lines[0] and "--jobs 3" in lines[0] and "--allow-seed" not in lines[0]
+    assert "--what bend" in lines[1] and "--seeds 1 2 3" in lines[1]
+    assert "--kind-changes" in lines[2] and "--bend-seeds 1 2 3" in lines[2] and "--tuning" not in lines[2]
+    assert "--wait-alone" in lines[3] and "--lock L" in lines[3] and "--rehearsal" in lines[3] and "--issue 253" in lines[3] and "--seeds 6 7 8 9 10" in lines[3]
+    assert C.main(base) == 0                                                         # 調整用でない乱数: 許可を付ける
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert "--allow-seed" in lines[0] and "--allow-seed" in lines[1] and "--rehearsal" not in lines[3]
+    with pytest.raises(SystemExit):
+        C.main(base[:-1] + ["--pose-seeds", "1", "2"])                                # 乱数は 5 つ
+    (tmp_path / "o").mkdir()
+    (tmp_path / "o" / "old.txt").write_text("x")
+    with pytest.raises(SystemExit):
+        C.main(base)                                                                  # 前の結果の入った dir は使わない
+
+
+def test_wait_alone_waits_for_other_python_processes(monkeypatch):
+    calls = iter([["python other.py"], ["python other.py"], [], [], [], [], [], [], []])
+    monkeypatch.setattr(E, "other_python", lambda: next(calls))
+    monkeypatch.setattr(E.time, "sleep", lambda s: None)
+    E.wait_alone(quiet=3)
+    assert next(calls, None) == []                                                   # 2 回待って、静かな 3 回で出た（残りは 4 つ）

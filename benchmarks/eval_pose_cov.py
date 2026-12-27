@@ -135,6 +135,7 @@ def line_blur(img, rng):
 
 
 SMALL_PX = (24, 30, 40, 55)
+SHADE_PX = (24, 30, 40, 55, 80)
 
 
 def small_scene(seed, i):
@@ -151,9 +152,32 @@ def small_scene(seed, i):
     return img, tid, R0, t0, dict(seed=seed, i=i, what="tgt", px=px, tilt=tilt, blur=blur, noise=noise, bg=bg)
 
 
+def shade_scene(seed, i):
+    """#253 の足す場面 shade: タグの上を、ぼけと同じ幅の影の縁（明るさ 0.5〜0.75 倍）が横切る。乱数は [seed, i, 256]（前の評価と同じ場面）。"""
+    from scipy.special import erf
+    rng = np.random.default_rng([seed, i, 256])
+    px = float(rng.choice(SHADE_PX))
+    tilt = float(rng.choice(TILT))
+    blur, noise, bg = float(rng.choice(BLUR)), float(rng.choice(NOISE)), float(rng.choice(BG))
+    tid, R0, t0 = _draw(rng, px, tilt, blur, noise, bg)
+    img = L.render([(tid, I3, Z3, SIZE)], R0, t0, blur, 0.0, rng, bg).astype(np.float64)
+    c = K @ t0
+    c = c[:2] / c[2]                                      # 画像の中のタグの中心
+    a = rng.uniform(0, 2 * np.pi)
+    n = np.array([np.cos(a), np.sin(a)])
+    off = rng.uniform(-0.3, 0.3) * px
+    f = rng.uniform(0.5, 0.75)
+    yy, xx = np.mgrid[0:img.shape[0], 0:img.shape[1]]
+    w = 0.5 * (1 + erf(((xx - c[0]) * n[0] + (yy - c[1]) * n[1] - off) / max(blur, 0.5) / np.sqrt(2)))
+    img = np.clip(img * (1 - w * (1 - f)) + rng.normal(0, noise, img.shape) + 0.5, 0, 255).astype(np.uint8)
+    return img, tid, R0, t0, dict(seed=seed, i=i, what="shade", px=px, tilt=tilt, blur=blur, noise=noise, bg=bg)
+
+
 def single_scene(seed, i, what):
     if what == "tgt":
         return small_scene(seed, i)
+    if what == "shade":
+        return shade_scene(seed, i)
     rng = np.random.default_rng([seed, i])
     pxs = tuple(p for p in PX if p >= 55) if what == "occ" else PX
     px = float(rng.choice(pxs))
@@ -183,6 +207,7 @@ def _single_fields(mod, d, Kc, R0, t0, probe=False):
                tz=float(e[5] / t0[2] * 100), meas=bool(_covmod(mod)._is_measured(d)), weak=bool(getattr(d, "_weak", False)))
     if probe:
         out.update(_probe(mod, d, Kc, C, amb, sols))
+        out["ce"] = _corner_err(d, R0, t0)
     return out
 
 
@@ -201,9 +226,10 @@ def _single_on(img, tid, R0, t0, row, seed, i, what, main):
         Kc[:2, :2] *= 1.01 if np.random.default_rng([seed, i, 7]).random() < 0.5 else 0.99
     if main is not None:
         row["dsig"] = _dsig(dets)
+        row["dk"], row["tid"] = _dk(dets), int(tid)
         dm = main.detect(img)
         dsm = [d for d in dm if d.id == tid]
-        row["main"] = dict(det=len(dsm), dsig=_dsig(dm))
+        row["main"] = dict(det=len(dsm), dsig=_dsig(dm), dk=_dk(dm))
         if len(dsm) == 1:
             row["main"].update(_single_fields(main, dsm[0], Kc, R0, t0, True))
             if what != "calib":
@@ -254,11 +280,11 @@ def run_layout(seed, i, what="layout", main=None):
     row["what"] = what
     dets = st.detect(img)
     if main is not None:
-        row["dsig"] = _dsig(dets)
+        row["dsig"], row["dk"] = _dsig(dets), _dk(dets)
         dm = main.detect(img)
         old = sys.modules[main.__name__ + ".layout"].Layout.__new__(sys.modules[main.__name__ + ".layout"].Layout)
         old.__dict__.update(lay.__dict__)
-        row["main"] = dict(dsig=_dsig(dm), **_layout_fields(old, dm, vis, R0, t0, True))
+        row["main"] = dict(dsig=_dsig(dm), dk=_dk(dm), **_layout_fields(old, dm, vis, R0, t0, True))
     row.update(_layout_fields(lay, dets, vis, R0, t0, main is not None))
     return row
 
@@ -453,9 +479,9 @@ DARK_MARGIN = (1, 2, 3)
 DARK_PX = (20, 30, 50, 80, 130)
 DARK_BLUR = (0.6, 1.5, 2.25, 3.0)
 DARK_PER = 10                      # 条件ごとの場面数の既定（420 条件 x 10 = 4200 場面 / 乱数）
-CMP_N = dict(single=3200, occ=600, layout=1000, line=1600, layoutbg=1000, dark=420 * DARK_PER)
+CMP_N = dict(single=3200, occ=600, layout=1000, line=1600, layoutbg=1000, dark=420 * DARK_PER, tgt=4000, shade=600)
 # 1 回（約 1 分）に収める場面の数の目安（対比つき = 2 つの src で測る。この Mac、1 スレッド。tool.md の測定から）
-CMP_PER_PART = dict(single=800, occ=600, layout=500, line=800, layoutbg=500, dark=600, calib=800)
+CMP_PER_PART = dict(single=800, occ=600, layout=500, line=800, layoutbg=500, dark=600, calib=800, tgt=800, shade=300)
 CMP_CRIT = dict(
     single=dict(lo=0.90, hi=0.99, comp_lo=0.4, comp_hi=1.4, rot_med=0.03, rot_rms=0.05,
                 clip=8.0, rms_clip=1.2, cov95=0.95, n8=0.0015, n3=0.015, e_min=0.92, e_vs=0.03, e_px=30,
@@ -510,7 +536,26 @@ def _probe(mod, d, Kc, C, amb, sols):
     if d.blur is not None:
         s = max(float(np.hypot(d.blur[0], d.blur[1] / np.sqrt(12.0))), _covmod(mod).BLUR_MIN)
         q = float(s / float(_covmod(mod)._geom(d.H)[1]))
-    return dict(bn=d.blur is None, q=q, ch=_h(C) + str(bool(amb)), ph=ph)
+    return dict(bn=d.blur is None, kd=_kind(d), q=q, ch=_h(C) + str(bool(amb)), ph=ph)
+
+
+def _kind(d):
+    """検出 d の読みの種類（#253）: s = サドル点（blur が None）、i = 等方のぼけ、l = 直線のブレ。"""
+    return "s" if d.blur is None else ("l" if d.blur[1] > 0 else "i")
+
+
+def _dk(ds):
+    """検出の一覧の、1 つずつの [ID, hamming, 読みの種類, 四隅と H の指紋]（#253: 指紋が違う場面の説明に使う）。"""
+    return [[int(d.id), int(d.hamming), _kind(d), _h(d.corners, d.H)] for d in ds]
+
+
+def _corner_err(d, R0, t0):
+    """検出 d の四隅の、本当の位置からの最大のずれ（px。頂点の回し方は一番近い向き）。"""
+    h = SIZE / 2
+    q = (R0 @ np.array([[-h, -h, 0], [h, -h, 0], [h, h, 0], [-h, h, 0]]).T).T + t0
+    p = (K @ q.T).T
+    gt, c = p[:, :2] / p[:, 2:], np.asarray(d.corners, float)
+    return min(float(np.linalg.norm(np.roll(gt, r, 0) - c, axis=1).max()) for r in range(4))
 
 
 def _trk(mod, img, tid):
@@ -944,13 +989,145 @@ def _xb(rows):
                "-", str(back), back == 0 and bool(both))
 
 
+def _explain(r):
+    """指紋が前と違う 1 場面（行）が何で説明できるか（#253）。
+    "kind": 読みの種類（サドル点 s・等方 i・直線 l）が変わった検出がある、"ll": 種類が同じ直線のまま四隅が動いた検出だけ、
+    "gl": 検出が増えた・減った（単一の場面では検出がタグ 1 つだけの出入り）、None: 説明できない（サドル点・等方で四隅が動いた、
+    ほかの検出が出入りした、など）。同じ指紋なら "same"。"""
+    a, b = r["main"].get("dk"), r.get("dk")
+    if a is None or b is None:
+        return None
+    if a == b:
+        return "same"
+    ka, kb = sorted((x[0], x[1]) for x in a), sorted((x[0], x[1]) for x in b)
+    if ka != kb:
+        sym = set(ka) ^ set(kb)
+        one = len(set(ka)) == len(ka) and len(set(kb)) == len(kb) and len(sym) == 1 and r.get("tid") is not None
+        return "gl" if one and next(iter(sym))[0] == r["tid"] else None
+    kinds, moved = False, False
+    for x, y in zip(a, b):
+        if x == y:
+            continue
+        if x[2] != y[2]:
+            kinds = True
+        elif x[2] == "l":
+            moved = True
+        else:
+            return None
+    return "kind" if kinds else "ll" if moved else None
+
+
 def _kind_report(rows):
-    """--kind-changes の報告: detect の指紋が前と違う場面の数と、その c95（印なしの検出。前 / 新）。"""
+    """--kind-changes の報告（2 行）。KC: detect の指紋が前と違う場面の数と、その c95（印なしの検出。前 / 新）。
+    KX: その違う場面を「読みの種類が変わった検出」「直線 → 直線で四隅が動いた検出」「検出の増減」で説明し、説明できない場面の数（0 でなければ報告）。"""
     diff = [r for r in rows if r["dsig"] != r["main"]["dsig"]]
     P = [r for r in diff if r.get("det") == 1 and r["main"].get("det") == 1 and r.get("d2") is not None and r["main"].get("d2") is not None]
     cv = lambda S: (f"{float(np.mean([x['d2'] <= CHI95 for x in S])):.3f}（n {len(S)}）" if S else "nan（n 0）")
-    return _it("KC", f"detect の指紋が前と違う場面 {len(diff)} / {len(rows)} の、両方で 1 つ検出した {len(P)} 件の c95（印なしの検出。報告）",
-               cv([r["main"] for r in P if not r["main"]["amb"]]), cv([r for r in P if not r["amb"]]), None)
+    kc = _it("KC", f"detect の指紋が前と違う場面 {len(diff)} / {len(rows)} の、両方で 1 つ検出した {len(P)} 件の c95（印なしの検出。報告）",
+             cv([r["main"] for r in P if not r["main"]["amb"]]), cv([r for r in P if not r["amb"]]), None)
+    ex = [(r, _explain(r)) for r in diff]
+    n = {k: sum(e == k for _, e in ex) for k in ("kind", "ll", "gl")}
+    bad = [r for r, e in ex if e is None]
+    note = [f"説明できない場面 seed {r['seed']} i {r['i']}: 前 {r['main'].get('dk')} 新 {r.get('dk')}" for r in bad[:10]]
+    kx = _it("KX", f"dsig（道具の指紋: ID・hamming・四隅・H）が前と違う場面 {len(diff)} の内訳: 読みの種類が変わった検出がある {n['kind']}、直線 → 直線で四隅が動いた検出だけ {n['ll']}、"
+             f"検出の増減（タグ 1 つの出入り）{n['gl']}、説明できない {len(bad)}。説明できない場面が 1 件でも不合格",
+             "-", f"説明できない {len(bad)} / {len(diff)}", not bad, "= 0", notes=note)
+    return [kc, kx]
+
+
+KC3_LIMIT = {"single": 0.01, "occ": 0.005, "layout": 0.015, "layoutbg": 0.015, "dark": 0.002, "line": 0.35}      # dsig が前と違う場面の割合の上限（#253）
+
+
+def _kc_judge(what, rows):
+    """--kind-changes で、dsig が前と違う場面そのものに合否を付ける（#253）。
+    KC1: 印なしの検出の c95（line は新が main 以上、single は main −0.05 以上。新の検出が 30 件未満は判定なし）。
+    KC2: 四隅か H が変わった検出で、回転が 5° 超悪くなって新に印がない数 0、main が読めて新が読めない検出 0。
+    KC3: dsig が違う場面の割合が上限以下で、同じ場面が 1 つ以上ある。"""
+    diff = [r for r in rows if r["dsig"] != r["main"]["dsig"]]
+    its = []
+    both = [r for r in diff if r.get("d2") is not None and r["main"].get("d2") is not None] if what in ("layout", "layoutbg") else \
+        [r for r in diff if r.get("det") == 1 and r["main"].get("det") == 1 and r.get("d2") is not None and r["main"].get("d2") is not None]
+    if what in ("single", "line"):
+        nm, nn = [r["main"] for r in both if not r["main"]["amb"]], [r for r in both if not r["amb"]]
+        cm = float(np.mean([x["d2"] <= CHI95 for x in nm])) if nm else float("nan")
+        cn = float(np.mean([x["d2"] <= CHI95 for x in nn])) if nn else float("nan")
+        slack = 0.0 if what == "line" else 0.05
+        judged = len(nn) >= 30 and len(nm) >= 30
+        ok = (cn >= cm - slack) if judged else None
+        its.append(_it("KC1", f"dsig が違う場面の c95（印なし。両方で検出）: {'新が main 以上' if what == 'line' else '新が main −0.05 以上'}。30 件未満は判定なし",
+                       f"{cm:.3f}（n {len(nm)}）", f"{cn:.3f}（n {len(nn)}）" + ("" if judged else "（判定なし）"), ok, ">= main" if what == "line" else ">= main - 0.05"))
+    rot0 = lambda x: x["rot"][0] if isinstance(x.get("rot"), (list, tuple)) and len(x["rot"]) == 2 else x.get("rot") if isinstance(x.get("rot"), (int, float)) else None
+    rotbad = [r for r in both if rot0(r) is not None and rot0(r["main"]) is not None and rot0(r) - rot0(r["main"]) > ROT_BAD and not r["amb"]]
+    lost = [r for r in diff if {x[0] for x in r["main"].get("dk") or []} - {x[0] for x in r.get("dk") or []}]
+    its.append(_it("KC2", f"dsig が違う場面 {len(diff)} の、回転が 5° 超悪くなって新に印がない検出（比べた {len(both)}）と、main が読めて新が読めない検出。どちらも 0。"
+                   ,
+                   "-", f"回転 {len(rotbad)}、読めない {len(lost)}", not rotbad and not lost, "= 0",
+                   notes=[f"KC2 seed {r['seed']} i {r['i']}" for r in (rotbad + lost)[:10]]))
+    n = len(rows)
+    same = n - len(diff)
+    lim = KC3_LIMIT[what]
+    its.append(_it("KC3", f"dsig が違う場面の割合 {len(diff)} / {n} が {lim * 100:g}% 以下。同じ場面が 0 件は不合格",
+                   "-", f"{100 * len(diff) / max(n, 1):.2f}%、同じ {same}", n > 0 and same > 0 and len(diff) <= lim * n, f"<= {lim * 100:g}%"))
+    return its
+
+
+SMALL_ID = {"tgt": "TG", "shade": "SH"}
+
+
+def _event(r):
+    """事象: 測った点で、印がなく、位置の z の絶対値が 8 を超える。"""
+    return bool(r.get("meas")) and not r["amb"] and max(abs(v) for v in r["z"][3:]) > 8
+
+
+def judge_small(what, rows):
+    """tgt（周りが暗くぼけた小さいタグ）と shade（影）の判定（#253、design4・design5）。基準は変えない:
+    読めなくなった検出 0、前になくて新にある事象 0（1 件ずつ数える。差し引きではない）、変わった検出の回転 5° 超の悪化 0 と奥行き 1 ポイント超の悪化 0。
+    比べる検出（前で 1 つ検出）が 0 件なら不合格。"""
+    q = SMALL_ID[what]
+    B = [r for r in rows if r["main"].get("det") == 1]
+    P = [r for r in B if r["det"] == 1]
+    lost = [r for r in B if r["det"] != 1]
+    gain = [r for r in rows if r["main"].get("det") != 1 and r["det"] == 1]
+    evb, evn = [r for r in P if _event(r["main"])], [r for r in P if _event(r)]
+    new_only = [r for r in P if _event(r) and not _event(r["main"])]
+    gone = [r for r in P if _event(r["main"]) and not _event(r)]
+    ch = [r for r in P if r["dsig"] != r["main"]["dsig"]]
+    rot = [r for r in ch if r["rot"][0] - r["main"]["rot"][0] > ROT_BAD]
+    dep = [r for r in ch if abs(r["tz"]) - abs(r["main"]["tz"]) > 1]
+    its = [_it(f"{q}1", f"[{what}] 読めなくなった検出（前で 1 つ検出・新で 1 つでない）/ 前で検出 {len(B)}（場面 {len(rows)}）。前で検出が 0 件は不合格",
+               "-", str(len(lost)), not lost and bool(B), "= 0"),
+           _it(f"{q}2", f"[{what}] 前になくて新にある事象（測った点・印なし・位置の z の絶対値が 8 超。1 件ずつ数える）/ 両方で検出 {len(P)}。前だけの事象（解消）{len(gone)}。0 件は不合格",
+               str(len(evb)), f"{len(evn)}（新だけ {len(new_only)}）", not new_only and bool(P), "新だけ = 0",
+               notes=[f"新しい事象 seed {r['seed']} i {r['i']} px {r['px']:.0f} tilt {r['tilt']:.0f}: z の絶対値 {[round(abs(v), 1) for v in r['z'][3:]]}" for r in new_only[:10]]),
+           _it(f"{q}3", f"[{what}] 変わった検出（指紋が違う）{len(ch)} 件の、回転が 5° 超悪くなった数（最初の解）。両方で検出が 0 件は不合格",
+               "-", str(len(rot)), not rot and bool(P), "= 0"),
+           _it(f"{q}4", f"[{what}] 変わった検出 {len(ch)} 件の、奥行きの誤差が 1 ポイント超悪くなった数。両方で検出が 0 件は不合格",
+               "-", str(len(dep)), not dep and bool(P), "= 0")]
+    cv = lambda S: f"{float(np.mean([x['d2'] <= CHI95 for x in S])):.3f}（n {len(S)}）" if S else "nan"
+    med = lambda v: f"{float(np.median(v)):.3f}" if len(v) else "nan"
+    its.append(_it(f"{q}7", f"[{what}] 報告: 新しく読めた検出（前は検出なし）{len(gain)}、c95（印なし。両方で検出）、変わった検出の回転・奥行きの誤差の絶対値の中央値",
+                   f"{cv([r['main'] for r in P if not r['main']['amb']])} 回転 {med([r['main']['rot'][0] for r in ch])} 奥行き {med([abs(r['main']['tz']) for r in ch])}",
+                   f"{cv([r for r in P if not r['amb']])} 回転 {med([r['rot'][0] for r in ch])} 奥行き {med([abs(r['tz']) for r in ch])}", None))
+    il = [r for r in P if "kd" in r and "kd" in r["main"] and r["main"]["kd"] == "i" and r["kd"] == "l"]
+    cnt = {}
+    for r in P:
+        if "kd" in r and "kd" in r["main"] and r["kd"] != r["main"]["kd"]:
+            cnt[f"{r['main']['kd']}→{r['kd']}"] = cnt.get(f"{r['main']['kd']}→{r['kd']}", 0) + 1
+    ce = [(r["main"]["ce"], r["ce"]) for r in il if "ce" in r and "ce" in r["main"]]
+    wd = [b - a for a, b in ce]
+    rd = [r["rot"][0] - r["main"]["rot"][0] for r in il]
+    if what == "tgt":
+        frac = len(il) / max(len(P), 1)
+        mworse = (float(np.median([b for _, b in ce])) - float(np.median([a for a, _ in ce]))) if ce else float("nan")
+        its.append(_it("TG5", f"[tgt] 等方 → 直線に変わった検出が両方で検出 {len(P)} の 4.5% 以下（{len(il)} 件）。比べる検出 0 件・等方 → 直線 0 件は不合格",
+                       "-", f"{100 * frac:.2f}%", bool(P) and bool(il) and frac <= 0.045, "<= 4.5%"))
+        its.append(_it("TG6", f"[tgt] 等方 → 直線 {len(il)} 件の、四隅の最大誤差の中央値の悪化が +0.10 px 以下（{mworse:+.3f}）、0.5 px 超悪くなった検出 {sum(w > 0.5 for w in wd)}、回転が 2° 超悪くなった検出 {sum(w > 2 for w in rd)}。後ろの 2 つは 0",
+                       "-", f"{mworse:+.3f}、{sum(w > 0.5 for w in wd)}、{sum(w > 2 for w in rd)}",
+                       bool(ce) and len(ce) == len(il) and mworse <= 0.10 and not any(w > 0.5 for w in wd) and not any(w > 2 for w in rd), "<= +0.10、0、0"))
+    its.append(_it(f"{q}8", f"[{what}] 報告: 読みの種類が変わった検出 {cnt}（s サドル点・i 等方・l 直線）。等方 → 直線 {len(il)} 件（両方で検出 {len(P)} の {100 * len(il) / max(len(P), 1):.1f}%）の"
+                   f"四隅の最大誤差の中央値（px）、0.1 px 超・0.15 px 超悪くなった数、最大",
+                   med([a for a, _ in ce]), f"{med([b for _, b in ce])}、{sum(b - a > 0.1 for a, b in ce)}・{sum(b - a > 0.15 for a, b in ce)}、{max((b - a for a, b in ce), default=float('nan')):+.3f}", None))
+    return its
 
 
 def judge_what(what, rows, kc=False):
@@ -959,11 +1136,13 @@ def judge_what(what, rows, kc=False):
     if kc and what != "calib" and rows and all("dsig" in r and "dsig" in r.get("main", {}) for r in rows):
         same = [r for r in rows if r["dsig"] == r["main"]["dsig"]]
         sub = {it["id"]: it for it in _judge_what(what, same)}
-        its = [dict(sub[it["id"]], text=f"[指紋が同じ {len(same)} / {len(rows)} 場面] " + sub[it["id"]]["text"]) if it["id"] in KC_IDS and it["id"] in sub
-               else dict(it, ok=None, text=it["text"] + "（#253 では報告だけ）") if it["id"] in KC_REPORT else it
+        its = [dict(sub[it["id"]], text=f"[dsig が同じ {len(same)} / {len(rows)} 場面] " + sub[it["id"]]["text"]) if it["id"] in KC_IDS and it["id"] in sub
+               else dict(it, ok=None, text=it["text"] + "（#253 では報告だけ。新しく印が付いた検出 N が 30 件以上なら判定なし。マージしない）") if it["id"] in KC_REPORT else it
                for it in its]
-        its.append(_kind_report(rows))
-    if what in ("single", "dark"):
+        its += _kind_report(rows)
+        if what in KC3_LIMIT:
+            its += _kc_judge(what, rows)
+    if what in ("single", "dark", "tgt", "shade"):
         its.append(_xb(rows))
     return its
 
@@ -980,6 +1159,8 @@ def _judge_what(what, rows):
         its = judge_layout(rows, what)
     elif what == "dark":
         its = judge_dark(rows)
+    elif what in SMALL_ID:
+        return judge_small(what, rows)
     else:
         its = []
     return its + _exact_items(rows, probe_pose=what != "calib", what=what)
@@ -1134,7 +1315,7 @@ def cmd_cmp(a):
     if not a.tuning and len(seeds) != CMP_SEEDS:
         sys.exit(f"乱数が {CMP_SEEDS} つでない（{seeds}）。5 乱数をまとめて判定する（調整用の確認は --tuning）")
     allit, per_seed = [], {}
-    for what in ("single", "occ", "layout", "line", "layoutbg", "dark", "calib"):
+    for what in ("single", "occ", "layout", "line", "layoutbg", "dark", "tgt", "shade", "calib"):
         by = {sd: rows[(what, sd)] for sd in seeds if (what, sd) in rows}
         if not by:
             continue
@@ -1373,7 +1554,7 @@ def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
-    r.add_argument("--what", choices=("single", "occ", "layout", "calib", "line", "layoutbg", "dark"), default="single")
+    r.add_argument("--what", choices=("single", "occ", "layout", "calib", "line", "layoutbg", "dark", "tgt", "shade"), default="single")
     r.add_argument("--seed", type=int, required=True)
     r.add_argument("--n", type=int, default=1000)
     r.add_argument("--offset", type=int, default=0)
@@ -1412,8 +1593,8 @@ def main():
     b.add_argument("--main-rev", default="")
     b.add_argument("--new-src", default="", help="今の src（既定: 読んだ saddletag の src）")
     b.add_argument("--seeds", type=int, nargs="+", required=True)
-    b.add_argument("--what", nargs="+", default=["single", "occ", "layout", "line", "layoutbg", "dark", "bend"],
-                   choices=("single", "occ", "layout", "line", "layoutbg", "dark", "calib", "bend"))
+    b.add_argument("--what", nargs="+", default=["single", "occ", "layout", "line", "layoutbg", "dark", "bend", "tgt", "shade"],
+                   choices=("single", "occ", "layout", "line", "layoutbg", "dark", "calib", "bend", "tgt", "shade"))
     b.add_argument("--n", nargs="*", help="what=場面数（例 single=800）")
     b.add_argument("--per", type=int, default=DARK_PER)
     b.add_argument("--bend-per", type=int, default=0, help="bend: 条件ごとの枚数（0 = eval_bend_pose の既定）")
