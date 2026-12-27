@@ -427,3 +427,82 @@ def test_passes_not_run_alternately_are_refused(out):
 def test_time_files_without_the_start_are_refused(out):
     _retime(out, lambda d: d.pop("started"))
     assert _sum(out) == 2
+
+
+# ---- B11: the rotation error of small tags (median, and how many are over 5 degrees) ---------------------------------
+
+_B11 = [c.name for c in E.CONDS if "B11" in c.groups]
+
+
+def _b11_tags(out, label, rots):
+    """Give the tags of the first B11 condition the rotation errors `rots` (one per scene, same for both seeds)."""
+    def f(d):
+        for r in d["rows"]:
+            if r["cond"] == _B11[0] and r["i"] < len(rots):
+                r["tag"] = ("iso", 0.0, rots[r["i"]], 0.05)
+    _rewrite_all(out, label, f)
+
+
+def _line(out, capsys):
+    code = _sum(out, skip_time=True)
+    t = capsys.readouterr().out
+    return code, next(x for x in t.splitlines() if x.startswith(f"| B11 | {_B11[0]} |"))
+
+
+def test_b11_has_the_small_tag_conditions_with_many_images():
+    assert len(_B11) == 5 and all(E.BY_NAME[n].n == E.B11_N and E.BY_NAME[n].margin == 1.0 and E.BY_NAME[n].bg == "110" for n in _B11)
+    assert {(E.BY_NAME[n].px, E.BY_NAME[n].blur) for n in _B11} == {(20, 0.6), (20, 1.0), (30, 0.6), (30, 1.0), (30, 1.5)}
+
+
+def test_b11_passes_when_the_rotation_is_as_good(out, capsys):
+    _b11_tags(out, "main", [0.5, 0.5, 0.5, 0.5, 9.0, 0.5])
+    _b11_tags(out, "new", [0.5, 0.5, 0.5, 0.5, 9.0, 0.5])
+    code, line = _line(out, capsys)
+    assert code == 0 and "合格" in line and "5° 超 2" in line
+
+
+def test_b11_fails_when_the_median_is_worse(out, capsys):
+    _b11_tags(out, "main", [0.5] * 6)
+    _b11_tags(out, "new", [0.6] * 6)
+    code, line = _line(out, capsys)
+    assert code == 1 and "不合格" in line
+
+
+def test_b11_allows_a_median_a_little_worse(out, capsys):
+    _b11_tags(out, "main", [0.5] * 6)
+    _b11_tags(out, "new", [0.52] * 6)
+    assert _line(out, capsys)[0] == 0
+
+
+def test_b11_fails_when_more_tags_are_over_5_degrees(out, capsys):
+    _b11_tags(out, "main", [0.5] * 6)
+    _b11_tags(out, "new", [0.5, 0.5, 0.5, 9.0, 9.0, 9.0])      # 6 of them in the two seeds; the limit is 0 * 1.1 + 2
+    code, line = _line(out, capsys)
+    assert code == 1 and "不合格" in line
+
+
+def test_b11_allows_a_few_more_over_5_degrees(out, capsys):
+    _b11_tags(out, "main", [0.5] * 6)
+    _b11_tags(out, "new", [0.5, 0.5, 0.5, 0.5, 0.5, 9.0])      # 2 in the two seeds: one more per seed is allowed
+    assert _line(out, capsys)[0] == 0
+
+
+def test_b11_with_few_isotropic_tags_is_not_judged(out, capsys):
+    _b11_tags(out, "main", [0.5] * 6)
+    _b11_tags(out, "new", [0.5] * 6)
+    _rewrite_all(out, "new", lambda d: [r.update(tag=None) for r in d["rows"] if r["cond"] == _B11[0] and r["i"] > 1])
+    code, line = _line(out, capsys)
+    assert code == 0 and "参考" in line
+
+
+def test_b11_nothing_to_judge_is_never_a_pass(out):
+    for lab in ("main", "new"):
+        _rewrite_all(out, lab, lambda d: [r.update(tag=("line", 0.0, 0.5, 0.05)) for r in d["rows"] if "B11" in E.BY_NAME[r["cond"]].groups])
+    assert _sum(out, skip_time=True) == 2
+
+
+def test_the_rotation_of_b1_to_b5_is_shown_as_a_reference(out, capsys):
+    assert _sum(out, skip_time=True) == 0
+    t = capsys.readouterr().out
+    lines = [x for x in t.splitlines() if x.startswith("| 回転 |")]
+    assert len(lines) == sum(1 for c in E.CONDS if set(c.groups) & {"B1", "B2", "B3", "B4", "B5"}) and all("参考" in x and "p90" in x for x in lines)

@@ -381,3 +381,18 @@ def test_shift_moves_where_the_plain_alignment_starts():
     d.saddles, d._pre = np.zeros((1, 2)), (np.eye(3), d.H, 2.0, 0.5)
     st._shift(d, 5.0, 7.0)
     assert d._pre[1] is d.H and np.array_equal(d._pre[0], d.H) and d._pre[2:] == (2.0, 0.5)
+
+
+# ---- a small tag keeps the right one of its two pose solutions (the extra unknowns would scatter shear and perspective) ----
+
+_SMALL_WRONG = (("m1_20px_b0.6_bg110", 778, 46), ("m1_20px_b1_bg110", 777, 91), ("m1_20px_b0.6_bg110", 777, 168),
+                ("m1_20px_b0.6_bg110", 7730029, 55), ("m1_20px_b1_bg110", 246801, 35), ("m1_20px_b1_bg110", 778, 78))
+
+
+@pytest.mark.parametrize("name, s, i", _SMALL_WRONG)
+def test_a_small_tag_with_a_dark_surround_does_not_swap_its_pose_solutions(name, s, i):
+    tid, R, t, img = ede.scene(ede.BY_NAME[name], s, i)
+    d = _mine(img, tid)
+    assert d.iso
+    assert ede.depth_rot(d, R, t)[1] < 2.0       # the wrong solution is 20 to 60 degrees off
+

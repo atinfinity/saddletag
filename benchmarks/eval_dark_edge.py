@@ -1,6 +1,6 @@
 """余白の外が暗い (明るい) ときに、密な合わせ込みのタグが小さく読まれ、奥行きが遠く出るのを直したか (#246) を、今の main と並べて判定する。
 
-合成画像 (640x480、タグ 1 つ、ノイズ 2、傾き 0〜30 度)。条件は B1〜B6・B9 が使うもの (CONDS) で、乱数ごと・条件ごとに 60 枚 (B3・B4・B9 は 40 枚)。
+合成画像 (640x480、タグ 1 つ、ノイズ 2、傾き 0〜30 度)。条件は B1〜B6・B9・B11 が使うもの (CONDS) で、乱数ごと・条件ごとに 60 枚 (B3・B4・B9 は 40 枚、B11 は 400 枚)。
 同じ画像を main の src と実装後の src で別々の処理で読み (gen)、検出の指紋・四隅・奥行きの誤差・回転の誤差を保存する。sum が 2 つを並べて B1〜B6・B9 を判定する。
 B8 (速さ) は time が `detect` 1 枚の時間を測り、sum が読む。
 
@@ -9,7 +9,7 @@ B8 (速さ) は time が `detect` 1 枚の時間を測り、sum が読む。
   PYTHONPATH=<src>:benchmarks         python benchmarks/eval_dark_edge.py time --label main|new --seeds 777 --out DIR --pass-id 0
   python benchmarks/eval_dark_edge.py sum --seeds 777 778 --out DIR [--skip-time] [--final]
 
-gen は --part I/N (条件を N 組に分けた I 番目) と --groups (B1 B2 B3 B4 B5 B9) で分けて並列に回せる。1 つの乱数・1 つの組で 1 分ほど。
+gen は --part I/N (条件を N 組に分けた I 番目) と --groups (B1 B2 B3 B4 B5 B9 B11) で分けて並列に回せる。1 つの乱数・1 つの組で 1 分ほど。
 time は 1 スレッドで、ほかに CPU を使う処理がない状態で単独で回す (SPEED_LOCK などは呼ぶ側で置く)。main と new を交互に、3 回ずつ以上 (--pass-id を変える)。
 調整用でない乱数 (TUNING_SEEDS 以外) は --final が要る。sum の --final は FINAL_SEEDS の 3 つ全部がそろい、全条件・全枚数・時間のデータがあるときだけ判定する。
 sum の終了コード: 0 = 全部通った、1 = 外れた (表は出す)、2 = データの不備 (乱数・条件・枚数がそろわない、重複、同じ画像でない、src が同じ・混ざっている、
@@ -40,22 +40,24 @@ W, H, SIZE, SS, PPM = 640, 480, 0.05, 3, 16
 K = np.array([[600.0, 0, 319.5], [0, 600.0, 239.5], [0, 0, 1]])
 NOISE = 2.0
 CRIT = dict(B1=0.10, B2=0.30, B3=0.10, B4_mean=0.25, B5_rms_k=1.25, B5_rms_add=0.01, B5_mean_floor=0.05, B5_mean_add=0.03,
-            B6_show=0.6, B10_p90=0.02, B10_bad=0.1, B10_share=0.01, B9_rot=0.8, B8_50=0.7, B8_80=1.2, B8_255=0.3, B8_saddle=0.02)
+            B6_show=0.6, B11_rot=0.03, B11_mul=1.1, B11_add=1, B10_p90=0.02, B10_bad=0.1, B10_share=0.01, B9_rot=0.8, B8_50=0.7, B8_80=1.2, B8_255=0.3, B8_saddle=0.02)
 MIN_PASSES = 3
+B11_N = 400       # images per seed and condition of B11 (the others use 40 or 60)
+B11_OVER = 5.0    # a rotation error above this many degrees is counted
 MIN_N = 10        # a p90 of fewer isotropic tags than this is noise: B9 and B10 print the numbers of such a condition but do not judge it
 
 Cond = namedtuple("Cond", "name margin px blur bg line n groups")
 
 
-def _name(m, px, blur, bg, line):
-    return f"m{m:g}_{px}px_b{blur:g}_bg{bg}" + (f"_L{line:g}" if line else "")
+def _name(m, px, blur, bg, line, tag=""):
+    return f"m{m:g}_{px}px_b{blur:g}_bg{bg}" + (f"_L{line:g}" if line else "") + tag
 
 
 def _build():
     cs = []
 
-    def add(m, px, blur, bg, n, *groups, line=0):
-        cs.append(Cond(_name(m, px, blur, bg, line), float(m), px, blur, str(bg), line, n, groups))
+    def add(m, px, blur, bg, n, *groups, line=0, tag=""):
+        cs.append(Cond(_name(m, px, blur, bg, line, tag), float(m), px, blur, str(bg), line, n, groups))
     for m in (1, 2, 3):
         for blur in (0.6, 1.5, 2.25, 3.0):
             for bg in (0, 110, 255):
@@ -74,6 +76,9 @@ def _build():
     for px, blurs in ((20, (0.6, 1.0)), (30, (0.6, 1.0, 1.5)), (40, (0.6, 1.0, 1.5))):
         for blur in blurs:
             add(1, px, blur, 110, 40, "B4")
+    for px, blurs in ((20, (0.6, 1.0)), (30, (0.6, 1.0, 1.5))):       # B11: the same as B4, many more images, to count the rare big errors
+        for blur in blurs:
+            add(1, px, blur, 110, B11_N, "B11", tag="_B11")
     for line in (6, 12):
         for m in (1, 3):
             for bg in (0, 110, 255):
@@ -83,7 +88,7 @@ def _build():
 
 CONDS = _build()
 BY_NAME = {c.name: c for c in CONDS}
-GROUPS = ("B1", "B2", "B3", "B4", "B5", "B9")
+GROUPS = ("B1", "B2", "B3", "B4", "B5", "B9", "B11")
 B3_BLURS = (0.6, 1.5)
 B3_BGS = ("half0", "half110", "half0_110", "tex", "stripe", "tags")
 # B8: (name, margin, px, blur, bg, the largest allowed increase in ms | fraction)
@@ -424,6 +429,14 @@ def rotmed(x):
     return float(np.median(x[:, 1])) if len(x) else float("nan")
 
 
+def rotp90(x):
+    return float(np.percentile(x[:, 1], 90)) if len(x) else float("nan")
+
+
+def rotover(x):
+    return int((x[:, 1] > B11_OVER).sum())
+
+
 def b6(Rm, Rn):
     """B6: every image has the same detections (fingerprints), and the same corners except the dense isotropic ones. For those
     the largest move (corners, saddles) is only reported, and so are the errors from the truth, before and after, of the tags
@@ -509,6 +522,16 @@ def judge(Rm, Rn):
                       and abs(mean(n["it"])) <= max(abs(mean(o["it"])), CRIT["B5_mean_floor"]) + CRIT["B5_mean_add"])
                 rows.append(("B5", c.name, f"{mean(o['it']):+.3f} rms {rms(o['it']):.3f} (n {o['n_iso']})", f"{mean(n['it']):+.3f} rms {rms(n['it']):.3f} (n {n['n_iso']})",
                              "rms <= 今 x 1.25 + 0.01、|平均| <= max(今, 0.05) + 0.03", ok, rms(n["it"]) - CRIT["B5_rms_k"] * rms(o["it"])))
+            elif g == "B11":
+                ns = len({s for (_, s, _) in Rm})
+                if min(o["n_iso"], n["n_iso"]) < MIN_N:
+                    rows.append(("B11", c.name, f"n {o['n_iso']}", f"n {n['n_iso']}", f"等方 {MIN_N} 個未満: 参考", True, 0.0, False))
+                    continue
+                lim = int(np.floor(CRIT["B11_mul"] * rotover(o["it"]) + CRIT["B11_add"] * ns + 1e-9))
+                ok = rotmed(n["it"]) <= rotmed(o["it"]) + CRIT["B11_rot"] and rotover(n["it"]) <= lim
+                rows.append(("B11", c.name, f"中央値 {rotmed(o['it']):.2f}° p90 {rotp90(o['it']):.2f}° {B11_OVER:g}° 超 {rotover(o['it'])} (n {o['n_iso']})",
+                             f"中央値 {rotmed(n['it']):.2f}° p90 {rotp90(n['it']):.2f}° {B11_OVER:g}° 超 {rotover(n['it'])} (n {n['n_iso']})",
+                             f"回転の中央値 <= 今 + {CRIT['B11_rot']}°、{B11_OVER:g}° 超 <= {lim}", ok, rotmed(n["it"]) - rotmed(o["it"])))
             elif g == "B9":
                 if max(o["n_iso"], n["n_iso"]) < MIN_N:       # numbers only
                     rows.append(("B9", c.name, f"p90 {p90(o['it']):.3f} 回転 {rotmed(o['it']):.2f} (n {o['n_iso']})", f"p90 {p90(n['it']):.3f} 回転 {rotmed(n['it']):.2f} (n {n['n_iso']})",
@@ -520,8 +543,15 @@ def judge(Rm, Rn):
                 ok = p90(n["it"]) <= p90(o["it"]) and rotmed(n["it"]) <= rotmed(o["it"]) + CRIT["B9_rot"]
                 rows.append(("B9", c.name, f"p90 {p90(o['it']):.3f} 回転 {rotmed(o['it']):.2f} (n {o['n_iso']})", f"p90 {p90(n['it']):.3f} 回転 {rotmed(n['it']):.2f} (n {n['n_iso']})",
                              f"p90 <= 今、回転の中央値 <= 今 + {CRIT['B9_rot']}", ok, p90(n["it"]) - p90(o["it"])))
+    for c in CONDS:                                   # reference: the rotation error of the conditions of B1 to B5
+        if set(c.groups) & {"B1", "B2", "B3", "B4", "B5"}:
+            o, n = S[c.name]
+            rows.append(("回転", c.name, f"中央値 {rotmed(o['it']):.2f}° p90 {rotp90(o['it']):.2f}° (n {o['n_iso']})",
+                         f"中央値 {rotmed(n['it']):.2f}° p90 {rotp90(n['it']):.2f}° (n {n['n_iso']})", "参考", True, 0.0, False))
     if not any(r[0] == "B5" and judged(r) for r in rows):
         raise DataError("B5: nothing could be judged")
+    if not any(r[0] == "B11" and judged(r) for r in rows):
+        raise DataError("B11: nothing could be judged")
     if not any(r[0] == "B9" and judged(r) for r in rows):
         raise DataError("B9: nothing could be judged")
     r10 = judge_b10(Rm, Rn)
@@ -598,7 +628,7 @@ def table(rows):
 
 def summary(rows):
     out = []
-    for g in ("B1", "B2", "B3", "B4", "B5", "B6", "B8", "B9", "B10"):
+    for g in ("B1", "B2", "B3", "B4", "B5", "B6", "B8", "B9", "B10", "B11"):
         rs = [r for r in rows if r[0] == g and judged(r)]
         if rs:
             w = max(rs, key=lambda r: r[6])

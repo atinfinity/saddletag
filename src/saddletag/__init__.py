@@ -2658,15 +2658,25 @@ class _Model:
             return math.exp(x[int(np.argmax(y))])
         return math.exp(float(np.clip(x[i] + 0.5 * (x[i] - x[i - 1]) * (y[i - 1] - y[i + 1]) / den, x[i - 1], x[i + 1])))
 
+    def _grid(self):
+        g = getattr(self, "_g", None)
+        if g is None:
+            g = self._g = _grid(self.mask)
+        return g
+
     def align_dark(self, sigma):
         """`align` for an isotropic blur with the brightness outside the quiet zone solved along (see `_dense`).
         The score, fit and blur are not touched; only the corners change. Falls back to `align`."""
+        grid, W0 = self._grid(), None
         if float(np.abs(self.edge_rho(sigma)).max()) < EDGE_GATE:
             E, s = np.zeros((0, len(self._edge_geo()[0])), np.float32), sigma
         else:
             s = self.edge_sigma(sigma)
             E = self._edge_bases(s)
-        W = _ic_align_dark(self._model(s), self.real, self.mask, E)
+            W0 = _ic_align(self._model(sigma), self.real, self.mask, grid=grid)
+            if W0 is None:
+                return None
+        W = _ic_align_dark(self._model(s), self.real, self.mask, E, W0=W0, grid=grid)
         if W is None:
             return self.align(sigma)
         return np.linalg.inv(self.G) @ W @ self.G @ self.H
@@ -2682,21 +2692,28 @@ def _inv3(m):
                      [d * h - e * g, b * g - a * h, a * e - b * d]]) / det
 
 
-def _ic_align(tmpl, real, mask, iters=10):
-    """Inverse-compositional Gauss-Newton alignment of `real` to `tmpl` with a homography.
-    The Jacobian and Hessian depend only on the template, so they are built once; every iteration
-    is one warp of the crop plus a few dot products. Brightness and contrast are normalised inside
-    the mask at each iteration. Returns P with real(P x) ~ tmpl(x), or None."""
-    h, w = tmpl.shape
+def _grid(mask):
+    """(indices of the mask pixels, their x and y, the centre and the scale) in the coordinates the aligners use."""
+    h, w = mask.shape
     idx = np.flatnonzero(mask.ravel() > 0)
-    n = len(idx)
-    if n < 50:
-        return None
     cx, cy, s = (w - 1) / 2.0, (h - 1) / 2.0, max(w, h) / 2.0
     ys = idx.astype(np.int32) // np.int32(w)
     xs = idx.astype(np.int32) - ys * np.int32(w)
     x = ((np.arange(w) - cx) / s).astype(np.float32)[xs]       # the coordinates from a table per column and per row
     y = ((np.arange(h) - cy) / s).astype(np.float32)[ys]
+    return idx, x, y, cx, cy, s
+
+
+def _ic_align(tmpl, real, mask, iters=10, grid=None):
+    """Inverse-compositional Gauss-Newton alignment of `real` to `tmpl` with a homography.
+    The Jacobian and Hessian depend only on the template, so they are built once; every iteration
+    is one warp of the crop plus a few dot products. Brightness and contrast are normalised inside
+    the mask at each iteration. Returns P with real(P x) ~ tmpl(x), or None."""
+    h, w = tmpl.shape
+    idx, x, y, cx, cy, s = grid if grid is not None else _grid(mask)
+    n = len(idx)
+    if n < 50:
+        return None
     gx = cv2.Sobel(tmpl, cv2.CV_32F, 1, 0, ksize=3).ravel()[idx] * np.float32(s / 8.0)   # d/d(normalised coords)
     gy = cv2.Sobel(tmpl, cv2.CV_32F, 0, 1, ksize=3).ravel()[idx] * np.float32(s / 8.0)
     q = -(gx * x + gy * y)
@@ -2747,25 +2764,27 @@ def _proj(A):
     return A, np.linalg.inv(G)
 
 
-def _ic_align_dark(tmpl, real, mask, E, iters=10):
+def _ic_align_dark(tmpl, real, mask, E, *, W0=None, grid=None, iters=10):
     """`_ic_align` with the offset, the rows of `E` (the brightness outside each side) and the blur width
     (the template's Laplacian) solved along instead of normalised away, and the gain (the template itself)
-    taken out of the Jacobian. Rows are projected out of both the residual and the Jacobian."""
+    taken out of the Jacobian. Rows are projected out of both the residual and the Jacobian.
+    With rows of `E` (a dark surround) it starts from `W0`, the plain alignment, and moves only the size
+    of the tag about the centre of the crop: that is what the dark surround biases, and the tilt, the
+    shear and the shift stay as the plain alignment found them (the extra unknowns would otherwise scatter
+    them, and a small tag picks the wrong one of its two pose solutions more often). Without `E` all eight
+    parameters move, from the identity."""
     h, w = tmpl.shape
-    idx = np.flatnonzero(mask.ravel() > 0)
+    idx, x, y, cx, cy, s = grid if grid is not None else _grid(mask)
     n = len(idx)
     if n < 50:
         return None
-    cx, cy, s = (w - 1) / 2.0, (h - 1) / 2.0, max(w, h) / 2.0
-    ys = idx.astype(np.int32) // np.int32(w)
-    xs = idx.astype(np.int32) - ys * np.int32(w)
-    x = ((np.arange(w) - cx) / s).astype(np.float32)[xs]
-    y = ((np.arange(h) - cy) / s).astype(np.float32)[ys]
     gx = cv2.Sobel(tmpl, cv2.CV_32F, 1, 0, ksize=3).ravel()[idx] * np.float32(s / 8.0)
     gy = cv2.Sobel(tmpl, cv2.CV_32F, 0, 1, ksize=3).ravel()[idx] * np.float32(s / 8.0)
-    q = -(gx * x + gy * y)
-    J = np.empty((8, n), np.float32)
-    J[0], J[1], J[2], J[3], J[4], J[5], J[6], J[7] = gx * x, gx * y, gx, gy * x, gy * y, gy, q * x, q * y
+    if W0 is None:
+        q = -(gx * x + gy * y)
+        J = np.stack([gx * x, gx * y, gx, gy * x, gy * y, gy, q * x, q * y])
+    else:
+        J = (gx * x + gy * y)[None]                         # the scale about the centre of the crop
     t0 = tmpl.ravel()[idx]
     lap = cv2.Laplacian(tmpl, cv2.CV_32F, ksize=3).ravel()[idx]
     A, Gi = _proj(np.vstack([np.ones((1, n), np.float32), E, lap[None]]))
@@ -2776,13 +2795,13 @@ def _ic_align_dark(tmpl, real, mask, E, iters=10):
     t0u = t0p / np.float32(math.sqrt(max(tt, 1e-12)))
     Jp = Jp - np.outer(Jp @ t0u, t0u)
     try:
-        Hinv = np.linalg.inv((Jp @ Jp.T).astype(np.float64) + 1e-9 * np.eye(8))
+        Hinv = np.linalg.inv((Jp @ Jp.T).astype(np.float64) + 1e-9 * np.eye(len(J)))
     except np.linalg.LinAlgError:
         return None
     Jt0 = (Jp @ t0p).astype(np.float64)
     Nm = np.array([[1 / s, 0, -cx / s], [0, 1 / s, -cy / s], [0, 0, 1]])
     Ni = np.array([[s, 0, cx], [0, s, cy], [0, 0, 1]])
-    P = np.eye(3)
+    P = np.eye(3) if W0 is None else W0 / W0[2, 2]
     flags = cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP
     for _ in range(iters):
         iw = cv2.warpPerspective(real, P, (w, h), flags=flags, borderMode=cv2.BORDER_REPLICATE).ravel()[idx]
@@ -2790,6 +2809,8 @@ def _ic_align_dark(tmpl, real, mask, E, iters=10):
         ii = max(float(iw @ iw) - float(qi @ Gi @ qi), 1e-9)
         g = math.sqrt(tt / ii)
         dp = Hinv @ ((g * (Jp @ iw)).astype(np.float64) - Jt0)
+        if W0 is not None:
+            dp = np.array([dp[0], 0, 0, 0, dp[0], 0, 0, 0])
         dWi = _inv3(np.array([[1 + dp[0], dp[1], dp[2]], [dp[3], 1 + dp[4], dp[5]], [dp[6], dp[7], 1.0]]))
         if dWi is None:
             return None
