@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.1](https://github.com/atinfinity/saddletag/compare/v0.8.0...v0.8.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* ソース配布ファイルを PyPI の求める pax 形式で作る ([#251](https://github.com/atinfinity/saddletag/issues/251)) ([a61d0b9](https://github.com/atinfinity/saddletag/commit/a61d0b923fc175c391f8dbbafbea1b8a3257ccc8))
+* ゆるい波の紙を円筒として合わせない ([#247](https://github.com/atinfinity/saddletag/issues/247)) ([03701fb](https://github.com/atinfinity/saddletag/commit/03701fbeae6d8519d4da382dccdbb17f0475d0e7))
+* 余白が狭く周りが暗いタグの奥行きが遠く出るのを直す ([#252](https://github.com/atinfinity/saddletag/issues/252)) ([b2eaa74](https://github.com/atinfinity/saddletag/commit/b2eaa748bf91f1830496a9513b650ce710ccbd32))
+
 ## [0.8.0](https://github.com/atinfinity/saddletag/compare/v0.7.0...v0.8.0) (2026-12-26)
 
 
