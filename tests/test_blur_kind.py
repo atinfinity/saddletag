@@ -50,6 +50,8 @@ def test_weak_tag_the_gate_read_as_a_line_is_still_detected(i):
 
 @pytest.mark.parametrize("i", [1, 5, 25])
 def test_real_straight_blur_stays_a_line(i):
+    """Still a line, and a good one. That it is the very same reading as before the fix (every field, the corners) is judged by
+    `eval_blur_kind.py` (C5), which compares with the other tree; one tree cannot show it here."""
     d, z, rot, cerr = _read(LINE, i)
     assert d.blur[1] > 0.5, d.blur
     assert rot < 2.0 and cerr < 0.5, (rot, cerr)

@@ -1396,7 +1396,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
     straight blur (about 2 modules long or more): the dark side of the binary image is thickened once (3x3), which closes the
     cuts that the blur makes in the thin side of the black frame, and each new outline with a convex hull of four
     corners and straight sides becomes a quad for the normal decoding. Such a read must correlate at least
-    _BLURDEC_MIN_FIT in the dense fit and fit a straight blur (d.blur[1] > 0.5). Frames without any tag pay for
+    _BLURDEC_MIN_FIT in the dense fit and fit a straight blur (d.blur[1] > 0.5, or the first blur gate took a straight blur: d._gate_line, #248).
+    Frames without any tag pay for
     it (thickening, outlines, a few candidates; about +30 to 44 % per frame, see docs/user/limitations.md);
     frames with a detection do not.
 
@@ -1890,7 +1891,8 @@ def _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy):
     """Nothing was found: a strong straight blur cuts the thin side of the black frame, so the outline is no
     quad. Thicken the dark side of the binary image once (3x3), take the outlines again and turn each into a
     quad by its convex hull (_blur_quad); those go through the normal decoding. Such a read must also fit a
-    straight blur densely (d.fit >= _BLURDEC_MIN_FIT, d.blur[1] > 0.5), by whichever way it was decoded."""
+    straight blur densely (d.fit >= _BLURDEC_MIN_FIT, and d.blur[1] > 0.5 or the first blur gate took a straight blur,
+    d._gate_line), by whichever way it was decoded."""
     cs = cv2.findContours(cv2.dilate(binary, np.ones((3, 3), np.uint8)), cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]
     quads = [_quad_outline(q) for q in (_blur_quad(c, small_img, min_std) for c in cs if BLUR_MIN_LEN <= len(c) <= BLUR_MAX_LEN) if q is not None]
     if not quads:
