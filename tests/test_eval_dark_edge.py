@@ -35,11 +35,11 @@ def _rows(seeds, label, per=PER, zerr=0.0, move=0.2, kind="iso", conds=None):
 
 
 def _dump(out, label, seed, rows, src=None, name=None):
-    pickle.dump(dict(label=label, seed=seed, src=src or f"/{label}/saddletag/__init__.py", n_per=None, rows=[r for r in rows if r["seed"] == seed]),
+    pickle.dump(dict(label=label, seed=seed, src=src or f"/{label}/saddletag/__init__.py", hash=f"hash-{label}", dark=label == "new", n_per=None, rows=[r for r in rows if r["seed"] == seed]),
                 open(pathlib.Path(out) / (name or f"dark_{label}_{seed}_p0of1.pkl"), "wb"))
 
 
-def _times(out, passes=3, new_extra=(0.0, 0.0, 0.0, 0.0), dense_saddle=0, seed=None, srcs=("/main/x", "/new/x")):
+def _times(out, passes=3, new_extra=(0.0, 0.0, 0.0, 0.0), dense_saddle=0, seed=None, srcs=("/main/x", "/new/x"), alternate=True):
     for lab, src in zip(("main", "new"), srcs):
         for p in range(passes):
             ms, dense = {}, {}
@@ -48,7 +48,8 @@ def _times(out, passes=3, new_extra=(0.0, 0.0, 0.0, 0.0), dense_saddle=0, seed=N
                 ms[name] = [base + ex] * E.TIME_PER if name != "tsaddle" else [base * (1 + ex)] * E.TIME_PER
                 dense[name] = dense_saddle if name == "tsaddle" else E.TIME_PER
             ms["tbend"], dense["tbend"] = [3.0] * E.TIME_PER, 5
-            pickle.dump(dict(label=lab, seed=seed or SEEDS[0], src=src, pass_id=p, ms=ms, dense=dense), open(pathlib.Path(out) / f"dark_time_{lab}_{p}.pkl", "wb"))
+            pickle.dump(dict(label=lab, seed=seed or SEEDS[0], src=src, hash=f"hash-{lab}", dark=lab == "new", started=p * 10.0 + (lab == "new" if alternate else 100.0 * (lab == "new")),
+                             pass_id=p, ms=ms, dense=dense), open(pathlib.Path(out) / f"dark_time_{lab}_{p}.pkl", "wb"))
 
 
 @pytest.fixture(scope="module")
@@ -381,3 +382,48 @@ def test_gen_refuses_a_non_tuning_seed_without_final(tmp_path):
 def test_gen_and_time_refuse_a_split_that_selects_nothing(tmp_path):
     assert E.main(["gen", "--label", "main", "--seeds", "777", "--out", str(tmp_path), "--cond", "nope"]) == 2
     assert E.main(["gen", "--label", "main", "--seeds", "777", "--out", str(tmp_path), "--part", "3/2"]) == 2
+
+
+def _rewrite_all(out, label, f):
+    for seed in SEEDS:
+        _rewrite(out, label, seed, f)
+
+
+def test_swapped_labels_are_refused(out):
+    _rewrite_all(out, "main", lambda d: d.update(dark=True))
+    _rewrite_all(out, "new", lambda d: d.update(dark=False))
+    assert _sum(out, skip_time=True) == 2
+
+
+def test_two_trees_with_the_same_content_are_refused(out):
+    _rewrite_all(out, "new", lambda d: d.update(hash="hash-main"))
+    assert _sum(out, skip_time=True) == 2
+
+
+def test_data_without_a_stamp_is_refused(out):
+    _rewrite_all(out, "new", lambda d: d.pop("hash"))
+    assert _sum(out, skip_time=True) == 2
+
+
+def _retime(out, f):
+    for fn in out.glob("dark_time_*"):
+        d = pickle.load(open(fn, "rb"))
+        f(d)
+        pickle.dump(d, open(fn, "wb"))
+
+
+def test_time_files_with_swapped_labels_are_refused(out):
+    _retime(out, lambda d: d.update(dark=d["label"] == "main"))
+    assert _sum(out) == 2
+
+
+def test_passes_not_run_alternately_are_refused(out):
+    for f in out.glob("dark_time_*"):
+        f.unlink()
+    _times(out, alternate=False)
+    assert _sum(out) == 2
+
+
+def test_time_files_without_the_start_are_refused(out):
+    _retime(out, lambda d: d.pop("started"))
+    assert _sum(out) == 2

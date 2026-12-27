@@ -119,16 +119,20 @@ class _Count:
         self.n = 0
         orig = cu.corners
 
-        def counting(*a, **k):
-            self.n += 1
-            return orig(*a, **k)
-        monkeypatch.setattr(cu, "corners", counting)
-
         plain = st._plain_H
+        self.again = []                # what `_plain_H` returned: the second look at a tag read by `align_dark` (#246)
 
-        def again(*a, **k):                    # the second look at a tag read by `align_dark` is not a new measurement (#246)
-            self.n -= 1
-            return plain(*a, **k)
+        def counting(*a, **k):
+            if not any(a[1] is h for h in self.again):
+                self.n += 1
+            return orig(*a, **k)
+
+        def again(*a, **k):
+            h = plain(*a, **k)
+            if h is not None:
+                self.again.append(h)
+            return h
+        monkeypatch.setattr(cu, "corners", counting)
         monkeypatch.setattr(st, "_plain_H", again)
 
 

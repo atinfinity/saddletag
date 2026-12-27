@@ -290,7 +290,7 @@ class _Det:
         self.H, self.id, self.blur = np.eye(3), 0, (1.5, 0.0, 0.0)
         self.corners = np.zeros((4, 2))
         self._meas = (np.zeros((12, 2)), np.zeros((12, 2)))
-        self._pre = (np.eye(3), self.H) if dark else None
+        self._pre = (np.eye(3), self.H, 1.0, 1.0) if dark else None
 
 
 def _stub(monkeypatch, plain_sees_bend):
@@ -339,7 +339,7 @@ def test_the_plain_alignment_starts_where_the_last_round_did_while_h_is_its_resu
         ok, scale = True, 1.0
 
         def __init__(self, gray, tid, H, mpx, sd):
-            got.append(H)
+            got.append((H, mpx, sd))
 
         def align(self, s):
             return None
@@ -347,6 +347,37 @@ def test_the_plain_alignment_starts_where_the_last_round_did_while_h_is_its_resu
     H = np.array([[8.0, 0, 100], [0, 8.0, 100], [0, 0, 1]])
     pre = H + 1
     d = _Det(True)
-    d.H, d._pre = H, (pre, H if same else H.copy())
+    d.H, d._pre = H, (pre, H if same else H.copy(), 7.5, 0.25)
     assert st._plain_H(None, d) is None
-    assert got[0] is (pre if start == "pre" else H)
+    assert got[0][0] is (pre if start == "pre" else H)
+    assert (got[0][1], got[0][2]) == ((7.5, 0.25) if same else (st._geom(H)[1], min(1.0, st.DEC_SIGMA / 1.5)))
+
+
+def test_the_plain_alignment_reproduces_the_one_before_the_fix():
+    """Bit for bit: the `H` that `_dense`'s last round made without `align_dark`, for dark-surround tags of several blurs."""
+    n = 0
+    for name, i in (("m1_50px_b1.5_bg0", 3), ("m1_50px_b1.5_bg0", 9), ("m2_50px_b3_bg0", 1), ("m1_50px_b3_bg255", 2)):
+        tid, R, t, img = ede.scene(ede.BY_NAME[name], 778, i)
+        d = _mine(img, tid)
+        if d._pre is None:
+            continue
+        n += 1
+        assert np.array_equal(st._plain_H(img, d), _old_H(img, tid))
+    assert n >= 3
+
+
+def _old_H(img, tid):
+    ad = st._Model.align_dark
+    st._Model.align_dark = st._Model.align
+    try:
+        return _mine(img, tid).H
+    finally:
+        st._Model.align_dark = ad
+
+
+def test_shift_moves_where_the_plain_alignment_starts():
+    d = _Det(True)
+    d.H = np.eye(3)
+    d.saddles, d._pre = np.zeros((1, 2)), (np.eye(3), d.H, 2.0, 0.5)
+    st._shift(d, 5.0, 7.0)
+    assert d._pre[1] is d.H and np.array_equal(d._pre[0], d.H) and d._pre[2:] == (2.0, 0.5)

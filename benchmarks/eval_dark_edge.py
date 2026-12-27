@@ -92,6 +92,29 @@ TIME_CONDS = (("t50", 1, 50, 1.5, "110", "B8_50"), ("t80", 1, 80, 1.5, "110", "B
 TIME_PER = 10
 
 
+def stamp():
+    """What is under test, saved with every gen / time file: the location, a hash of every source file of the package, and
+    whether this tree has `align_dark` (main must not, new must), so that a swapped label is caught by `sum`."""
+    import hashlib
+    h = hashlib.sha256()
+    for f in sorted(Path(st.__file__).parent.rglob("*.py")):
+        h.update(f.name.encode() + f.read_bytes())
+    return dict(src=st.__file__, hash=h.hexdigest(), dark=hasattr(st._Model, "align_dark"))
+
+
+def check_stamps(labels, stamps):
+    """`stamps`: {label: set of (src, hash, dark)} of the files of main and new. One tree each, two different trees, and
+    the one called new is the one with `align_dark`."""
+    for lab in labels:
+        if len(stamps[lab]) != 1 or any(None in x for x in stamps[lab]):
+            raise DataError(f"{lab} must come from one tree, made by this eval_dark_edge.py ({sorted(map(str, stamps[lab]))})")
+    (sm,), (sn,) = stamps["main"], stamps["new"]
+    if sm[0] == sn[0] or sm[1] == sn[1]:
+        raise DataError("main and new must come from two different trees")
+    if sm[2] or not sn[2]:
+        raise DataError(f"main must be the tree without align_dark and new the one with it (main has it: {sm[2]}, new has it: {sn[2]})")
+
+
 class DataError(Exception):
     pass
 
@@ -269,7 +292,7 @@ def gen(args):
         for c in cs:
             n = args.per or c.n
             rows += [run_one(c, seed, i) for i in range(n)]
-        pickle.dump(dict(label=args.label, seed=seed, src=st.__file__, n_per=args.per, rows=rows),
+        pickle.dump(dict(label=args.label, seed=seed, **stamp(), n_per=args.per, rows=rows),
                     open(Path(args.out) / f"dark_{args.label}_{seed}_{tag_of(args)}.pkl", "wb"))
         print(args.label, seed, tag_of(args), len(rows), f"{time.time() - t0:.1f}s", flush=True)
 
@@ -308,7 +331,7 @@ def bend_times(seed):
 def time_pass(args):
     """`detect` of one image, best of 3, for each condition of TIME_CONDS (the same images for every label and pass)."""
     check_seeds(args.seeds, args.final)
-    out, kinds = {}, {}
+    out, kinds, t_start = {}, {}, time.time()
     for name, m, px, blur, bg, _ in TIME_CONDS:
         c = Cond(name, float(m), px, blur, bg, 0, TIME_PER, ())
         ms, dense = [], 0
@@ -324,7 +347,7 @@ def time_pass(args):
             dense += sum(d.fit is not None for d in ds)
         out[name], kinds[name] = ms, dense
     out["tbend"], kinds["tbend"] = bend_times(args.seeds[0])
-    pickle.dump(dict(label=args.label, seed=args.seeds[0], src=st.__file__, pass_id=args.pass_id, ms=out, dense=kinds),
+    pickle.dump(dict(label=args.label, seed=args.seeds[0], **stamp(), pass_id=args.pass_id, started=t_start, ms=out, dense=kinds),
                 open(Path(args.out) / f"dark_time_{args.label}_{args.pass_id}.pkl", "wb"))
     print(args.label, args.pass_id, {k: round(float(np.median(v)), 3) for k, v in out.items()}, flush=True)
 
@@ -341,7 +364,7 @@ def load(out, label, seeds):
             d = pickle.load(open(fn, "rb"))
             if d.get("label") != label or d.get("seed") != s:
                 raise DataError(f"{fn} is not a {label} file of seed {s}")
-            srcs.add(d.get("src"))
+            srcs.add((d.get("src"), d.get("hash"), d.get("dark")))
             for r in d["rows"]:
                 k = (r["cond"], r["seed"], r["i"])
                 if r["seed"] != s or r["cond"] not in BY_NAME:
@@ -359,8 +382,7 @@ def load(out, label, seeds):
 def check_pair(Rm, Rn, srcm, srcn, seeds, final):
     if set(Rm) != set(Rn):
         raise DataError(f"main and new do not have the same scenes (only main {len(set(Rm) - set(Rn))}, only new {len(set(Rn) - set(Rm))})")
-    if len(srcm) != 1 or len(srcn) != 1 or srcm == srcn or None in srcm | srcn:
-        raise DataError(f"main and new must each come from one tree and the trees must differ (main {sorted(map(str, srcm))}, new {sorted(map(str, srcn))})")
+    check_stamps(("main", "new"), {"main": srcm, "new": srcn})
     for k, a in Rm.items():
         if a["h"] != Rn[k]["h"] or a["tid"] != Rn[k]["tid"]:
             raise DataError(f"scene {k} is not the same image in main and new")
@@ -531,11 +553,13 @@ def load_time(out, seeds):
             if d["pass_id"] in res[lab]:
                 raise DataError(f"pass {d['pass_id']} of {lab} twice")
             res[lab][d["pass_id"]] = d
-            srcs[lab].add(d["src"])
+            srcs[lab].add((d.get("src"), d.get("hash"), d.get("dark")))
     if set(res["main"]) != set(res["new"]) or len(res["main"]) < MIN_PASSES:
         raise DataError(f"the time files need the same passes of main and new, at least {MIN_PASSES} (main {sorted(res['main'])}, new {sorted(res['new'])})")
-    if len(srcs["main"]) != 1 or len(srcs["new"]) != 1 or srcs["main"] == srcs["new"]:
-        raise DataError("the time files of main and new must come from two different trees")
+    check_stamps(("main", "new"), srcs)
+    order = [lab for _, lab in sorted((p["started"], lab) for lab in res for p in res[lab].values() if p.get("started") is not None)]
+    if len(order) != len(res["main"]) + len(res["new"]) or any(a == b for a, b in zip(order, order[1:])):
+        raise DataError(f"the passes of main and new were not run alternately (order of start: {order})")
     return res
 
 

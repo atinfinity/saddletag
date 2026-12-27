@@ -262,7 +262,7 @@ class Detection:
     __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak", "_meas", "_remeas", "_plane", "_pre")
 
     def __init__(self):
-        self._pre = None         # (where the last round of `_dense` started, its result) when that round was `align_dark`'s (#246)
+        self._pre = None         # (where the last round of `_dense` started, its result, its mpx and sd) when that round was `align_dark`'s (#246)
         self._remeas = None      # set by `_refine` only; an old pickle or a hand-built Detection may lack it (`getattr` everywhere)
 
     def pose(self, K, dist, size):
@@ -715,11 +715,14 @@ class _WavePlane(np.ndarray):
 
 def _plain_H(gray, d):
     """The plain `align` of the last round of `_dense` (what it did before #246), or None. It starts where that round
-    did, when `H` is still the one that round made; otherwise (`H` moved to another frame) from `H`."""
+    did (same `H`, module size and decimation), when `H` is still the one that round made; otherwise from `H`."""
     pre = getattr(d, "_pre", None)
-    H0 = pre[0] if pre is not None and pre[1] is d.H else d.H
-    _, mpx, _ = _geom(H0)
-    sd = min(1.0, DEC_SIGMA / d.blur[0])
+    if pre is not None and pre[1] is d.H:
+        H0, mpx, sd = pre[0], pre[2], pre[3]
+    else:
+        H0 = d.H
+        mpx = _geom(H0)[1]
+        sd = min(1.0, DEC_SIGMA / d.blur[0])
     m = _Model(gray, d.id, H0, mpx, sd)
     return m.align(d.blur[0] * m.scale) if m.ok else None
 
@@ -762,6 +765,9 @@ def _shift(d, x0, y0):
     plane = getattr(d, "_plane", None)
     if plane is not None:
         d._plane = plane + (x0, y0)
+    pre = getattr(d, "_pre", None)
+    if pre is not None:
+        d._pre = (np.array([[1, 0, x0], [0, 1, y0], [0, 0, 1.0]]) @ pre[0], d.H, pre[2], pre[3])
     return d
 
 
@@ -2872,7 +2878,7 @@ def _dense(gray, d, H, mpx):
         return None                         # the image well enough, so keep the saddle solution
     d.blur = (sigma, L, theta)
     d.fit = fit
-    d._pre = (pre, H1) if used else None     # read by `_curved_corners`: the last alignment was `align_dark`'s
+    d._pre = (pre, H1, mpx, sd) if used else None     # read by `_curved_corners`: the last alignment was `align_dark`'s
     return H1
 
 
