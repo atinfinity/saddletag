@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.3](https://github.com/atinfinity/saddletag/compare/v0.8.2...v0.8.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* 周りが暗い直線のブレをただのぼけと読み違えて、向きと奥行きがずれるのを直す ([#261](https://github.com/atinfinity/saddletag/issues/261)) ([37605c2](https://github.com/atinfinity/saddletag/commit/37605c2865d0fcd85a88458e7a7dc28ebc681230))
+* 小さいタグで、向きを取り違えても曖昧の印が付かないことがあるのを直す ([#259](https://github.com/atinfinity/saddletag/issues/259)) ([0f05224](https://github.com/atinfinity/saddletag/commit/0f05224430c6418069a726d70b234d9c3683a94e))
+
 ## [0.8.2](https://github.com/atinfinity/saddletag/compare/v0.8.1...v0.8.2) (2026-12-27)
 
 
