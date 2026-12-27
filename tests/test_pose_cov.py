@@ -127,6 +127,22 @@ def test_ambiguous():
     assert d.pose_cov(K, None, SIZE)[1] is True
 
 
+@pytest.mark.parametrize("seed,i", [(777, 2864), (9920003, 2832), (778, 311)])
+def test_swapped_tilt_inside_a_wide_covariance_is_still_flagged(seed, i):
+    """#257: small blurred tags whose covariance is so wide that it contains the other solution (20-36 degrees away) returned
+    the wrong tilt without a flag. These scenes are from the tuning seeds of eval_pose_cov (single, 20-24 px, blur 1.5)."""
+    cv2.setRNGSeed((seed * 100003 + i) % 2147483647)
+    img, tid, R0, t0, row = ev.single_scene(seed, i, "single")
+    d, = [d for d in st.detect(img) if d.id == tid]
+    sols = d.poses(K, None, SIZE)
+    rot = [np.degrees(np.linalg.norm(ev.err6(s[0], s[1], R0, t0)[:3])) for s in sols]
+    assert len(sols) == 2 and rot[0] > 5 > rot[1]                # the first solution has the wrong tilt
+    cov, amb = d.pose_cov(K, None, SIZE)
+    e = _cov._err6(sols[1][0], sols[1][1], _cov._rot(sols[0][0]), sols[0][1])
+    assert e @ np.linalg.solve(cov, e) < _cov.CHI2_95            # inside the 95% range, so the old test did not flag it
+    assert amb is True
+
+
 def test_pose_calls_are_not_changed_and_nothing_is_modified():
     d, _, _ = detect_one(55, 40, seed=7)
     before = (d.pose(K, None, SIZE), d.poses(K, None, SIZE), d.saddles.copy(), d.H.copy(), d.corners.copy())
@@ -430,3 +446,40 @@ def test_layout_of_several_tags_has_no_stretch_step(monkeypatch):
     monkeypatch.setattr(_cov, "STEP_LO", 1.0)
     assert not np.allclose(one, d.pose_cov(K, None, SIZE)[0])        # a single tag does depend on it
     assert np.array_equal(p.cov, lay.pose(dets, K).cov)              # several tags do not
+
+
+def _second_solution_at(d, deg, k=0):
+    """`sols` of `d` whose other solution is the first one turned by `deg` degrees about the camera x axis, with the same rms."""
+    sols = d.poses(K, None, SIZE)
+    r, t, rms = sols[k]
+    r2 = cv2.Rodrigues(rodr([np.radians(deg), 0, 0]) @ _cov._rot(r))[0].ravel()
+    out = [sols[k], (r2, t, rms)]
+    return out if k == 0 else out[::-1]
+
+
+@pytest.mark.parametrize("deg,flagged", [(2.9, False), (3.1, True)])
+def test_rotation_rule_has_its_edge_at_three_degrees_inside_the_range(monkeypatch, deg, flagged):
+    """#257: with the 95% range out of the way (it contains the other solution), only the rotation decides:
+    not at 2.9 degrees, but at 3.1."""
+    d, _, _ = detect_one(55, 20, seed=4)
+    monkeypatch.setattr(_cov, "CHI2_95", 1e12)
+    for k in (0, 1):                                      # also for the second solution (the k = 1 path of Tracker.pose_cov)
+        sols = _second_solution_at(d, deg, k)
+        assert _cov.pose_cov(d, K, None, SIZE, sols, k)[1] is flagged
+
+
+def test_other_solution_inside_the_range_and_close_in_rotation_is_not_flagged():
+    d, _, _ = detect_one(55, 20, seed=4)
+    sols = _second_solution_at(d, 0.02)
+    assert _cov.pose_cov(d, K, None, SIZE, sols, 0)[1] is False
+
+
+def test_tracker_cov_flag_is_the_same_for_the_second_solution():
+    img = scene(24, 20, blur=1.5, noise=5, seed=0)[0]
+    trk = st.Tracker(K=K, size=SIZE)
+    d, = trk.update(img)
+    e, sols, k = trk._cov_src[id(d)]
+    assert len(sols) == 2
+    flags = [_cov.pose_cov(e, K, None, SIZE, sols, kk)[1] for kk in (0, 1)]
+    assert flags == [True, True]
+    assert trk.pose_cov(d)[1] is True

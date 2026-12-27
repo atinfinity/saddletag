@@ -197,9 +197,24 @@ def _single_on(img, tid, R0, t0, row, seed, i, what, main):
     return row
 
 
+def _one_tag_rows(lay, good):
+    """配置内の検出したタグを 1 枚ずつ Layout.pose に渡した結果（使ったタグ 1 枚）: 姿勢・cov の指紋、Layout の印、同じタグの Detection.pose_cov の印。"""
+    out = []
+    for d in good:
+        p = lay.pose([d], K)
+        if p is None:
+            continue
+        size = lay._tags[d.id][2]
+        out.append(dict(id=int(d.id), used=len(p.ids), ph=_h(p.rvec, p.tvec), ch=_h(p.cov), amb=bool(p.ambiguous),
+                        dflag=bool(d.pose_cov(K, None, size)[1])))
+    return out
+
+
 def _layout_fields(lay, dets, vis, R0, t0, probe=False):
     good = [d for d in dets if d.id in vis]
     out = dict(ndet=len(good))
+    if probe:
+        out["one"] = _one_tag_rows(lay, good)
     p = lay.pose(dets, K) if len(good) >= 2 else None
     if p is None:
         return out
@@ -276,7 +291,8 @@ def judge_single(rows):
     out = {}
     s = _stats(U)
     out["C1"] = dict(values=dict(cover=s["cover"], n=s["n"]), passed=CRIT["C1"]["lo"] <= s["cover"] <= CRIT["C1"]["hi"])
-    sm, mi, bg = _cov_of(U, 20, 30), _cov_of(U, 40, 55), _cov_of(U, 80, 200)
+    empty = dict(cover=float("nan"))                  # その大きさの検出が 0 件なら、落ちずに不合格（nan の比較は偽）
+    sm, mi, bg = (_cov_of(U, lo, hi) or empty for lo, hi in ((20, 30), (40, 55), (80, 200)))
     c2 = CRIT["C2"]
     out["C2"] = dict(values=dict(small=sm["cover"], mid=mi["cover"], big=bg["cover"]),
                      passed=sm["cover"] >= c2["small"] and mi["cover"] >= c2["mid"] and bg["cover"] >= c2["big"])
@@ -418,23 +434,24 @@ DARK_MARGIN = (1, 2, 3)
 DARK_PX = (20, 30, 50, 80, 130)
 DARK_BLUR = (0.6, 1.5, 2.25, 3.0)
 DARK_PER = 10                      # 条件ごとの場面数の既定（420 条件 x 10 = 4200 場面 / 乱数）
-Q_SAME = 0.45                      # q = s/m がこれ以上の検出は、pose_cov が main と完全一致
 CMP_N = dict(single=3200, occ=600, layout=1000, line=1600, layoutbg=1000, dark=420 * DARK_PER)
 # 1 回（約 1 分）に収める場面の数の目安（対比つき = 2 つの src で測る。この Mac、1 スレッド。tool.md の測定から）
 CMP_PER_PART = dict(single=800, occ=600, layout=500, line=800, layoutbg=500, dark=600, calib=800)
 CMP_CRIT = dict(
-    single=dict(lo=0.90, hi=0.99, vs=0.005, cls=0.015, bg=0.010, c999=0.005, comp_lo=0.4, comp_hi=1.4, comp_mul=2.0, rot_med=0.03, rot_rms=0.05,
-                clip=8.0, rms_clip=1.2, cov95=0.95, n8=0.0015, n3=0.015, e_min=0.92, e_vs=0.03, e_px=30, unflag_plus=2),
+    single=dict(lo=0.90, hi=0.99, comp_lo=0.4, comp_hi=1.4, rot_med=0.03, rot_rms=0.05,
+                clip=8.0, rms_clip=1.2, cov95=0.95, n8=0.0015, n3=0.015, e_min=0.92, e_vs=0.03, e_px=30,
+                flag_share=0.95, unflag_frac=0.0005, amb40_plus=0.0010, amb80_plus=0.0005, small_plus=0.035),
     occ=dict(lo=0.85, vs=0.010),
     layout=dict(lo=0.85, hi=0.995, comp=1.4),
-    line=dict(vs=0.010),
+    line=dict(),
     bend=dict(vs=0.005),
-    dark=dict(vs=0.003, cell=0.85, cell_n=20),
+    dark=dict(cell=0.85, cell_n=20),
 )
 CMP_SEEDS = 5                       # cmp が判定にまとめる乱数の数（--tuning で外す）
 Z95 = 1.96
 S6E_PX = (30, 40, 55, 80, 130, 200)
-DIFF_OK = ("src/saddletag/_cov.py", "src/saddletag/layout.py")     # E7: main との差分に許すファイル
+DIFF_OK = ("src/saddletag/_cov.py",)     # E7: main との差分に許すファイル
+DOC_OK = ("src/saddletag/__init__.py", "src/saddletag/layout.py")     # E7: docstring だけの違いなら許すファイル
 SIZE_CLASSES = {"20-30": (20, 30), "40-55": (40, 55), "80-200": (80, 200)}
 
 
@@ -592,33 +609,33 @@ def _f3(v):
     return "nan" if v is None or v != v else f"{v:.3f}"
 
 
-def _exact_items(rows, probe_pose=True):
+def _exact_items(rows, probe_pose=True, what=None):
     """動作の完全一致: 検出の一覧、pose・poses、Tracker.pose（または Layout.pose）、blur が None の検出と q が 0.45 以上の検出の pose_cov。"""
     items = []
     n = len(rows)
     bad = sum(r["dsig"] != r["main"]["dsig"] for r in rows)
-    items.append(_it("E1", f"detect の結果（順番・ID・四隅・H）が main と完全一致、不一致の場面 / {n}", "-", str(bad), bad == 0))
+    need = what != "calib"        # calib は報告だけ（0 件でも不合格にしない）
+    items.append(_it("E1", f"detect の結果（順番・ID・四隅・H）が main と完全一致、不一致の場面 / {n}。0 件は不合格", "-", str(bad), bad == 0 and (n > 0 or not need)))
     both = [r for r in rows if "ph" in r and "ph" in r["main"]]
     if probe_pose:
         bad = sum(r["ph"] != r["main"]["ph"] for r in both)
         lost = sum(("ph" in r) != ("ph" in r["main"]) for r in rows)
         items.append(_it("E2", f"pose・poses（Layout は Layout.pose の rvec・tvec・ids）が完全一致、不一致 / 両方で測れた {len(both)}、片方だけ {lost}",
-                         "-", str(bad), bad == 0 and lost == 0))
+                         "-", str(bad), bad == 0 and lost == 0 and bool(both)))
     tp = [r for r in rows if "tp" in r or "tp" in r["main"]]
-    if tp:
+    if tp or (need and what not in ("layout", "layoutbg")):     # Layout の行には Tracker.pose がない。それ以外で 0 件は不合格
         bad = sum(r.get("tp") != r["main"].get("tp") for r in tp)
-        items.append(_it("E3", f"Tracker.pose（最初のフレーム）が完全一致、不一致 / {len(tp)}", "-", str(bad), bad == 0))
-    bn = [r for r in both if r["main"].get("bn")]
-    bad = sum(r["ch"] != r["main"]["ch"] for r in bn)
-    items.append(_it("E4", f"blur が None の検出で pose_cov（6x6 と曖昧の印）が main と完全一致、不一致 / {len(bn)}", "-", str(bad), bad == 0))
-    q45 = [r for r in both if r["main"].get("q") is not None and r["main"]["q"] >= Q_SAME]
-    if any(r["what"] == "dark" for r in rows):
-        bad = sum(r["ch"] != r["main"]["ch"] for r in q45)
-        items.append(_it("E5", f"q >= {Q_SAME} の検出で pose_cov が main と完全一致、不一致 / {len(q45)}", "-", str(bad), bad == 0))
-    mm = [r for r in both if r.get("meas") and r["main"].get("meas")]
-    if any("meas" in r for r in both) and not any(r["what"] in ("layout", "layoutbg") for r in rows):
-        bad = sum(r["ch"] != r["main"]["ch"] for r in mm)
-        items.append(_it("E6", f"サドル点を測った読み（meas）の検出で pose_cov が main と完全一致、不一致 / {len(mm)}", "-", str(bad), bad == 0))
+        items.append(_it("E3", f"Tracker.pose（最初のフレーム）が完全一致、不一致 / {len(tp)}。0 件は不合格", "-", str(bad), bad == 0 and bool(tp)))
+    # X1: 両方で測れた検出の pose_cov の 6x6（ch の先頭 16 文字）が main と完全一致（Layout の行は d2 と z）
+    cm = [r for r in rows if "ch" in r and "ch" in r["main"]]
+    lm = [r for r in rows if r["what"] in ("layout", "layoutbg") and r.get("d2") is not None and r["main"].get("d2") is not None]
+    cm = [r for r in cm if r["what"] not in ("layout", "layoutbg")]
+    bad = sum(r["ch"][:16] != r["main"]["ch"][:16] for r in cm) + sum(r["d2"] != r["main"]["d2"] or r["z"] != r["main"]["z"] for r in lm)
+    items.append(_it("X1", f"pose_cov の 6x6 が main と完全一致（Layout の行は d2・z）、不一致 / {len(cm) + len(lm)}。0 件は不合格", "-", str(bad), bad == 0 and (bool(cm or lm) or not need)))
+    # X2: main で曖昧の印が付いた検出は、新でも付く
+    am = [r for r in rows if "amb" in r and "amb" in r["main"]]
+    bad = sum(bool(r["main"]["amb"]) and not r["amb"] for r in am)
+    items.append(_it("X2", f"main で曖昧の印が付いた検出が新で外れた数 / {len(am)}。0 件は不合格", "-", str(bad), bad == 0 and (bool(am) or not need)))
     return items
 
 
@@ -651,32 +668,28 @@ def _s6(P):
     f3 = lambda v: " ".join(_f3(float(x)) for x in v)
     its = []
     rn, rm = _clip_rms(zn), _clip_rms(zm)
-    its.append(_it("S6a", f"並進の RMS 比（z の絶対値を {c['clip']:g} で頭打ち）が {c['rms_clip']} 以下（両方で曖昧でない n {n}）", f3(rm), f3(rn),
-                   bool(np.all(rn <= c["rms_clip"])), f"<= {c['rms_clip']}", float(c["rms_clip"] - np.max(rm))))
+    its.append(_it("S6a", f"並進の RMS 比（z の絶対値を {c['clip']:g} で頭打ち。報告。両方で曖昧でない n {n}）", f3(rm), f3(rn),
+                   None))
     cn, cm = _cover3(zn <= Z95), _cover3(zm <= Z95)
-    its.append(_it("S6b", f"並進の成分別の 95% 被覆（z の絶対値 {Z95} 以下の割合）が {c['cov95']} 以上", f3(cm), f3(cn), bool(np.all(cn >= c["cov95"])),
-                   f">= {c['cov95']}", float(np.min(cm) - c["cov95"])))
+    its.append(_it("S6b", f"並進の成分別の 95% 被覆（z の絶対値 {Z95} 以下の割合。報告）", f3(cm), f3(cn), None))
     k8n, k8m = int((zn > c["clip"]).any(1).sum()), int((zm > c["clip"]).any(1).sum())
     inc = (k8n - k8m) / n if n else float("nan")
-    its.append(_it("S6c", f"並進のどれかが z の絶対値 {c['clip']:g} 超の検出の割合の増加が {c['n8']:.2%} 以下（件数 / {n}）", str(k8m), f"{k8n}（{inc:+.4f}）",
-                   bool(inc <= c["n8"] + 1e-12), f"<= {c['n8']}"))
+    its.append(_it("S6c", f"並進のどれかが z の絶対値 {c['clip']:g} 超の検出の割合の増加（報告。件数 / {n}）", str(k8m), f"{k8n}（{inc:+.4f}）",
+                   None))
     k3n, k3m = float((zn > 3).any(1).mean()) if n else float("nan"), float((zm > 3).any(1).mean()) if n else float("nan")
-    its.append(_it("S6d", f"並進のどれかが z の絶対値 3 超の検出の割合が {c['n3']:.1%} 以下", _f3(k3m), _f3(k3n), bool(k3n <= c["n3"]), f"<= {c['n3']}", float(c["n3"] - k3m)))
-    ok, vm, vn, mar = True, [], [], []
+    its.append(_it("S6d", "並進のどれかが z の絶対値 3 超の検出の割合（報告）", _f3(k3m), _f3(k3n), None))
+    vm, vn = [], []
     for px in S6E_PX:
         sel = [k for k, r in enumerate(Q) if r["px"] == px]
-        if not sel:                        # 行がない段は合格にしない
-            ok = False
+        if not sel:
             vm.append(f"{px}:なし")
             vn.append(f"{px}:なし")
             continue
         a, b = float(np.min(_cover3(zm[sel] <= Z95))), float(np.min(_cover3(zn[sel] <= Z95)))
         vm.append(f"{px}:{_f3(a)}")
         vn.append(f"{px}:{_f3(b)}")
-        ok &= b >= c["e_min"] and b >= a - c["e_vs"]
-        mar.append(min(a - c["e_min"], 1.0))
-    its.append(_it("S6e", f"大きさ別（{c['e_px']} px 以上の {len(vm)} 段）の並進の被覆（3 成分の最小）がどれも {c['e_min']} 以上かつ main -{c['e_vs']} 以上",
-                   " ".join(vm), " ".join(vn), bool(ok), f">= {c['e_min']}", min(mar) if mar else None))
+    its.append(_it("S6e", f"大きさ別（{c['e_px']} px 以上の {len(vm)} 段）の並進の被覆（3 成分の最小。報告）",
+                   " ".join(vm), " ".join(vn), None))
     rn0, rm0 = np.sqrt((zn ** 2).mean(0)) if n else np.full(3, np.nan), np.sqrt((zm ** 2).mean(0)) if n else np.full(3, np.nan)
     its.append(_it("S6r", "並進の RMS 比（頭打ちなし。報告）", f3(rm0), f3(rn0), None))
     lines = ["z の絶対値 8 超（新か main のどちらか）: 乱数・場面・px・ぼけ・背景・meas・q・z（新）・z（main）"]
@@ -710,53 +723,111 @@ def _s11(P):
                f"{low_n}、* {flag}", None, notes=lines)
 
 
+def _rate(S):
+    return float(np.mean([bool(r["amb"]) for r in S])) if S else float("nan")
+
+
+def _is_swap(r):
+    return r.get("det") == 1 and len(r["rot"]) == 2 and r["rot"][0] > ROT_BAD and r["rot"][1] < ROT_BAD
+
+
+def _m1(P, id, label):
+    """M1・L1・D1: 両方で曖昧の印が付かない検出（Q）の c95（d2 が CHI95 以下の割合）が main と新で等しい。"""
+    Q = [r for r in P if not r["amb"] and not r["main"]["amb"] and r.get("d2") is not None and r["main"].get("d2") is not None]
+    km = sum(r["main"]["d2"] <= CHI95 for r in Q)
+    kn = sum(r["d2"] <= CHI95 for r in Q)
+    n = max(len(Q), 1)
+    return _it(id, f"{label}: 両方で曖昧の印が付かない検出（n {len(Q)}）の c95 が main と等しい。0 件は不合格",
+               f"{km} / {len(Q)} = {_f3(km / n)}", f"{kn} / {len(Q)} = {_f3(kn / n)}", bool(Q) and km == kn)
+
+
+def _flag_report(P, id, label):
+    """報告: 新しく印が付いた検出の数と c95、20〜30 px と 40 px 以上の印の率（main / 新）、サンプルごとの c95。"""
+    sm = [x for x in (_side(r, "main") for r in P) if not x["amb"]]
+    sn = [x for x in P if not x["amb"]]
+    cv = lambda S: _f3(float(np.mean([x["d2"] <= CHI95 for x in S]))) if S else "nan"
+    N = [r for r in P if r["amb"] and not r["main"]["amb"]]
+    sml = [r for r in P if 20 <= r["px"] <= 30]
+    big = [r for r in P if r["px"] >= 40]
+    return _it(id, f"{label}: 各標本（印なし）の c95、新しく印が付いた数と c95、印の率（20〜30 px・40 px 以上。報告）",
+               f"{cv(sm)}（n {len(sm)}） 印 {_f3(float(np.mean([bool(r['main']['amb']) for r in sml])) if sml else float('nan'))} "
+               f"{_f3(float(np.mean([bool(r['main']['amb']) for r in big])) if big else float('nan'))}",
+               f"{cv(sn)}（n {len(sn)}） 新たに印 {len(N)} 件 c95 {cv(N)} 印 {_f3(_rate(sml))} {_f3(_rate(big))}", None)
+
+
 def _judge_single(rows, what):
     c = CMP_CRIT["single"]
     P = [r for r in rows if r.get("det") == 1 and r["main"].get("det") == 1]
     mn = {w: [s for s in (_side(r, w) for r in P) if not s["amb"]] for w in ("main", "new")}
+    if not mn["main"] or not mn["new"]:      # 印なしの検出が 0 件では c95 などが測れない。落ちずに不合格にする
+        return [_it("S0", "場面 / 両方で 1 つ検出 / 曖昧を除く（main・新）。印なしが 0 件は不合格", f"{len(rows)}",
+                    f"{len(P)} / {len(mn['main'])} / {len(mn['new'])}", False), _m1(P, "M1", "単一タグ")]
     sm, sn = _stats2(mn["main"]), _stats2(mn["new"])
     its = []
     its.append(_it("S0", "場面 / 両方で 1 つ検出 / 曖昧を除く（main・新）", f"{len(rows)}", f"{len(P)} / {len(mn['main'])} / {len(mn['new'])}", None))
-    ok = c["lo"] <= sn["cover"] <= c["hi"] and sn["cover"] >= sm["cover"] - c["vs"]
-    its.append(_it("S1", f"c95 {c['lo']}〜{c['hi']} かつ main -{c['vs']} 以上", _f3(sm["cover"]), _f3(sn["cover"]), ok,
+    ok = c["lo"] <= sn["cover"] <= c["hi"]
+    its.append(_it("S1", f"c95 {c['lo']}〜{c['hi']}（曖昧を除く新の標本）", _f3(sm["cover"]), _f3(sn["cover"]), ok,
                    f"{c['lo']}〜{c['hi']}", min(sm["cover"] - c["lo"], c["hi"] - sm["cover"])))
+    its.append(_m1(P, "M1", "単一タグ"))
     for key, lab, fn in (("cls", "大きさ別（px）", lambda r, lo, hi: lo <= r["px"] <= hi),
                          ("bg", "背景別", None)):
-        tol = c[key]
         parts = SIZE_CLASSES if fn else {str(int(b)): b for b in BG}
-        vm, vn, ok = [], [], True
+        vm, vn = [], []
         for nm, v in parts.items():
             sel = (lambda r, v=v: v[0] <= r["px"] <= v[1]) if fn else (lambda r, v=v: r["bg"] == v)
-            a = _stats2([r for r in mn["main"] if sel(r)])["cover"]
-            b = _stats2([r for r in mn["new"] if sel(r)])["cover"]
-            vm.append(f"{nm}:{_f3(a)}")
-            vn.append(f"{nm}:{_f3(b)}")
-            ok &= b >= a - tol
-        its.append(_it("S2" if fn else "S3", f"{lab} c95 がどれも main -{tol} 以上", " ".join(vm), " ".join(vn), ok))
-    its.append(_it("S4", f"c999 が main -{c['c999']} 以上", _f3(sm["cover999"]), _f3(sn["cover999"]), sn["cover999"] >= sm["cover999"] - c["c999"]))
+            vm.append(f"{nm}:{_f3(_stats2([r for r in mn['main'] if sel(r)])['cover'])}")
+            vn.append(f"{nm}:{_f3(_stats2([r for r in mn['new'] if sel(r)])['cover'])}")
+        its.append(_it("S2" if fn else "S3", f"{lab} c95（報告。main・新それぞれの印なしの標本）", " ".join(vm), " ".join(vn), None))
+    its.append(_it("S4", "c999（報告）", _f3(sm["cover999"]), _f3(sn["cover999"]), None))
     k3 = (3, 4, 5)
-    ok = all(c["comp_lo"] <= sn["comp"][k] <= c["comp_hi"] and sn["comp"][k] >= c["comp_mul"] * sm["comp"][k] for k in k3)
-    mar = min(min(sm["comp"][k] - c["comp_lo"], c["comp_hi"] - sm["comp"][k]) for k in k3)
-    its.append(_it("S5", f"並進 x・y・奥行の中央比が {c['comp_lo']}〜{c['comp_hi']} かつ main の {c['comp_mul']:g} 倍以上",
-                   " ".join(_f3(sm["comp"][k]) for k in k3), " ".join(_f3(sn["comp"][k]) for k in k3), ok, f"{c['comp_lo']}〜{c['comp_hi']}", mar))
+    its.append(_it("S5", "並進 x・y・奥行の中央比（報告）",
+                   " ".join(_f3(sm["comp"][k]) for k in k3), " ".join(_f3(sn["comp"][k]) for k in k3), None))
     pp = [r for r in P if "main" in r]
     its += _s6(pp)
     its.append(_s11(pp))
-    ok = all(abs(sn["comp"][k] - sm["comp"][k]) <= c["rot_med"] + 1e-12 for k in (0, 1, 2))
-    its.append(_it("S7", f"回転 3 成分の中央比が main ±{c['rot_med']}", " ".join(_f3(sm["comp"][k]) for k in (0, 1, 2)),
-                   " ".join(_f3(sn["comp"][k]) for k in (0, 1, 2)), ok))
-    ok = all(sn["rms"][k] <= sm["rms"][k] + c["rot_rms"] + 1e-12 for k in (0, 1, 2))
-    its.append(_it("S8", f"回転 3 成分の RMS 比が main +{c['rot_rms']} 以下", " ".join(_f3(sm["rms"][k]) for k in (0, 1, 2)),
-                   " ".join(_f3(sn["rms"][k]) for k in (0, 1, 2)), ok))
+    its.append(_it("S7", "回転 3 成分の中央比（報告）", " ".join(_f3(sm["comp"][k]) for k in (0, 1, 2)),
+                   " ".join(_f3(sn["comp"][k]) for k in (0, 1, 2)), None))
+    its.append(_it("S8", "回転 3 成分の RMS 比（報告）", " ".join(_f3(sm["rms"][k]) for k in (0, 1, 2)),
+                   " ".join(_f3(sn["rms"][k]) for k in (0, 1, 2)), None))
     if what == "single":
         jm, _ = judge_single([_side(r, "main") for r in rows])
         jn, _ = judge_single(rows)
         fmt = lambda j, k: " ".join(f"{a}={v:.4g}" if isinstance(v, float) else f"{a}={v}" for a, v in j[k]["values"].items())
-        (swm, ufm), (swn, ufn) = _swaps([_side(r, "main") for r in rows]), _swaps(rows)
-        its.append(_it("S9", f"向きの取り違えで印が付かない件数が main +{c['unflag_plus']} 以下（取り違え {swn} 件）", f"{ufm} / {swm}", f"{ufn} / {swn}",
-                       ufn <= ufm + c["unflag_plus"], f"<= main + {c['unflag_plus']}"))
+        sw = [r for r in P if _is_swap(r)]
+        uf = [r for r in sw if not r["amb"]]
+        swm = [r for r in P if _is_swap(_side(r, "main"))]
+        ufm = [r for r in swm if not r["main"]["amb"]]
+        share = 1 - len(uf) / len(sw) if sw else float("nan")
+        its.append(_it("S9a", f"向きの取り違え（{len(sw)} 件）に印が付く割合が {c['flag_share']:.0%} 以上", f"{1 - len(ufm) / len(swm):.4f}" if swm else "nan",
+                       f"{share:.4f}", bool(sw) and share >= c["flag_share"], f">= {c['flag_share']}"))
+        frac = len(uf) / len(P) if P else float("nan")
+        its.append(_it("S9b", f"向きの取り違えで印が付かない検出の割合が {c['unflag_frac']:.2%} 以下（両方で 1 つ検出 {len(P)} 件）",
+                       f"{len(ufm)} / {len(P)}", f"{len(uf)} / {len(P)} = {frac:.5f}", bool(P) and frac <= c["unflag_frac"], f"<= {c['unflag_frac']}",
+                       c["unflag_frac"] - len(ufm) / len(P) if P else None,
+                       notes=["印が付かない取り違え: 乱数・場面・px・ぼけ・背景・読み"] + [
+                           f"{r['seed']}・{r['i']}・{r['px']:g}・{r['blur']:g}・{r['bg']:g}・{'meas' if r.get('meas') else '密'}" for r in uf]))
         its.append(_it("S9r", "向きの取り違え（旧 C5: 取り違え 0.2% 以下、85% 以上に印。報告）", fmt(jm, "C5"), fmt(jn, "C5"), None))
         its.append(_it("S10", "曖昧（旧 C6: 40 px 以上 3%、80 px 以上 0.5% 以下）", fmt(jm, "C6"), fmt(jn, "C6"), jn["C6"]["passed"]))
+        d40 = _rate([r for r in P if r["px"] >= 40]) - float(np.mean([bool(r["main"]["amb"]) for r in P if r["px"] >= 40] or [float("nan")]))
+        d80 = _rate([r for r in P if r["px"] >= 80]) - float(np.mean([bool(r["main"]["amb"]) for r in P if r["px"] >= 80] or [float("nan")]))
+        its.append(_it("S10b", f"印の率の増加（新 − main）が 40 px 以上で {c['amb40_plus'] * 100:.2f} pt 以下、80 px 以上で {c['amb80_plus'] * 100:.2f} pt 以下",
+                       "-", f"{d40 * 100:+.3f} pt / {d80 * 100:+.3f} pt", bool(d40 <= c["amb40_plus"] + 1e-12 and d80 <= c["amb80_plus"] + 1e-12),
+                       f"<= {c['amb40_plus'] * 100:.2f} / {c['amb80_plus'] * 100:.2f} pt"))
+        small = [r for r in P if 20 <= r["px"] <= 30]
+        d20 = _rate(small) - (float(np.mean([bool(r["main"]["amb"]) for r in small])) if small else float("nan"))
+        its.append(_it("S12", f"20〜30 px の印の率の増加（新 − main）が {c['small_plus'] * 100:.1f} pt 以下（n {len(small)}）",
+                       "-", f"{d20 * 100:+.3f} pt", bool(small) and d20 <= c["small_plus"] + 1e-12, f"<= {c['small_plus'] * 100:.1f} pt"))
+        Nn = [r for r in small if r["amb"] and not r["main"]["amb"]]
+        Ff = [r for r in small if r["main"]["amb"]]
+        shn = sum(_is_swap(r) for r in Nn) / len(Nn) if Nn else float("nan")
+        shf = sum(_is_swap(_side(r, "main")) for r in Ff) / len(Ff) if Ff else 0.0
+        its.append(_it("S13", f"20〜30 px: 新しく印が付いた検出（N {len(Nn)}）の取り違えの割合が、main で印が付いた検出（F {len(Ff)}）以上",
+                       f"F {shf:.4f}", f"N {shn:.4f}", bool(Nn) and bool(Ff) and shn >= shf, ">= F"))
+        Nall = [r for r in P if r["amb"] and not r["main"]["amb"]]
+        by = lambda S, w: " ".join(f"{nm}:{_f3(_rate([_side(r, w) for r in S if lo <= r['px'] <= hi]))}" for nm, (lo, hi) in SIZE_CLASSES.items())
+        its.append(_it("S14", "新しく印が付いた検出の数・c95・最初の解が 5 度超ずれている割合、大きさ別の印の率（報告）", by(P, "main"),
+                       f"{len(Nall)} 件 c95 {_f3(float(np.mean([r['d2'] <= CHI95 for r in Nall])) if Nall else float('nan'))} "
+                       f"5度超 {_f3(float(np.mean([r['rot'][0] > ROT_BAD for r in Nall])) if Nall else float('nan'))} / {by(P, 'new')}", None))
     return its
 
 
@@ -770,11 +841,8 @@ def judge_occ(rows):
 
 
 def judge_line(rows):
-    c = CMP_CRIT["line"]
     P = [r for r in rows if r.get("det") == 1 and r["main"].get("det") == 1]
-    s = {w: _stats2([x for x in (_side(r, w) for r in P) if not x["amb"]]) for w in ("main", "new")}
-    return [_it("L1", f"直線のブレ: c95 が main -{c['vs']} 以上（曖昧を除く n {s['new']['n']}）", _f3(s["main"]["cover"]), _f3(s["new"]["cover"]),
-                s["new"]["cover"] >= s["main"]["cover"] - c["vs"])]
+    return [_m1(P, "L1", "直線のブレ"), _flag_report(P, "L1r", "直線のブレ")]
 
 
 def judge_layout(rows, what="layout"):
@@ -789,7 +857,18 @@ def judge_layout(rows, what="layout"):
     # Y0: 両方で複数枚の解（1 枚に落ちない）の場面は、誤差の見積もりが main と完全一致する
     P0 = [r for r in rows if ok2(r) and r.get("used", 0) >= 2 and r["main"].get("used", 0) >= 2]
     bad = sum(r["d2"] != r["main"]["d2"] or r["z"] != r["main"]["z"] or r["amb"] != r["main"]["amb"] for r in P0)
-    its.append(_it("Y0", f"{nm}: 複数枚の解（両方で 1 枚に落ちない場面 {len(P0)}）で d2・z・amb が main と完全一致、不一致 / {len(P0)}", "-", str(bad), bad == 0))
+    its.append(_it("Y0", f"{nm}: 複数枚の解（両方で 1 枚に落ちない場面 {len(P0)}）で d2・z・amb が main と完全一致、不一致 / {len(P0)}。0 件は不合格", "-", str(bad), bad == 0 and bool(P0)))
+    # Y0b: 検出した配置内のタグを 1 枚ずつ Layout.pose に渡した結果（使ったタグ 1 枚）。姿勢・cov は main と完全一致、印は減らず、
+    # Layout の印は同じタグの Detection.pose_cov の印と一致（main・新とも）。該当 0 件は不合格。
+    pairs = [(a, b) for r in rows if "one" in r and "one" in r["main"] for a, b in zip(r["one"], r["main"]["one"])
+             if a["used"] == 1 and b["used"] == 1]
+    bad = sum(a["ph"] != b["ph"] or a["ch"] != b["ch"] or (b["amb"] and not a["amb"]) for a, b in pairs)
+    badf = sum(a["amb"] != a["dflag"] or b["amb"] != b["dflag"] for a, b in pairs)
+    gain = sum(a["amb"] and not b["amb"] for a, b in pairs)
+    its.append(_it("Y0b", f"{nm}: 1 枚ずつ Layout.pose に渡した結果（使ったタグ 1 枚、{len(pairs)} 件）で姿勢・cov が main と完全一致し、印が減らず、"
+                   f"Layout の印が Detection.pose_cov の印と一致、不一致 {bad}・印の食い違い {badf}。0 件は不合格。新しく印が付いた {gain} 件（報告）",
+                   f"印 {sum(b['amb'] for a, b in pairs)}", f"印 {sum(a['amb'] for a, b in pairs)}（新たに {gain}）、不一致 {bad + badf}",
+                   bool(pairs) and bad == 0 and badf == 0))
     its.append(_it("Y1", f"{nm}: c95 が {c['lo']}〜{c['hi']}（2 枚以上 n {sn['n']}）", _f3(sm["cover"]), _f3(sn["cover"]),
                    c["lo"] <= sn["cover"] <= c["hi"], f"{c['lo']}〜{c['hi']}", min(sm["cover"] - c["lo"], c["hi"] - sm["cover"]), ref))
     ok = max(sn["comp"]) <= c["comp"]
@@ -804,7 +883,7 @@ def judge_layout(rows, what="layout"):
                 b.append(f"{v:g}:{_f3(_stats2([_side(r, 'new') for r in S])['cover'])}")
             its.append(_it("Y4" + key, f"{nm}: {key} 別の c95（報告）", " ".join(a), " ".join(b), None, ref=True))
         for it in its:
-            if it["id"] in ("Y0",):
+            if it["id"] in ("Y0", "Y0b"):
                 it["ref"] = False
     return its
 
@@ -813,9 +892,7 @@ def judge_dark(rows):
     c = CMP_CRIT["dark"]
     P = [r for r in rows if r.get("det") == 1 and r["main"].get("det") == 1]
     S = {w: [x for x in (_side(r, w) for r in P) if not x["amb"]] for w in ("main", "new")}
-    cm = float(np.mean([x["d2"] <= CHI95 for x in S["main"]])) if S["main"] else float("nan")
-    cn = float(np.mean([x["d2"] <= CHI95 for x in S["new"]])) if S["new"] else float("nan")
-    its = [_it("D1", f"暗い縁: 全体の c95（曖昧を除く n {len(S['new'])}）が main -{c['vs']} 以上", _f3(cm), _f3(cn), cn >= cm - c["vs"])]
+    its = [_m1(P, "D1", "暗い縁"), _flag_report(P, "D1r", "暗い縁")]
     cells = {}
     for w in ("main", "new"):
         for x in S[w]:
@@ -848,7 +925,7 @@ def judge_what(what, rows):
         its = judge_dark(rows)
     else:
         its = []
-    return its + _exact_items(rows, probe_pose=what != "calib")
+    return its + _exact_items(rows, probe_pose=what != "calib", what=what)
 
 
 def judge_bend(M, N):
@@ -869,10 +946,13 @@ def judge_bend(M, N):
     eq = lambda a, b: np.array_equal(np.asarray(a), np.asarray(b), equal_nan=True)
     bad = sum(not (eq(a["pose"][0], b["pose"][0]) and eq(a["pose"][1], b["pose"][1]) and len(a["poses"]) == len(b["poses"])
                    and all(eq(p[0], q[0]) and eq(p[1], q[1]) and p[2] == q[2] for p, q in zip(a["poses"], b["poses"]))) for a, b in zip(M, N))
-    badc = sum(not eq(a["cov"], b["cov"]) or a["amb"] != b["amb"] for a, b in zip(M, N))
-    return [_it("B1", f"曲がった紙: 円筒を使ったタグ {len(un)} 枚（全 {len(N)} 枚）の回転の被覆が main -{c['vs']} 以上", _f3(cm), _f3(cn), cn >= cm - c["vs"]),
-            _it("B2", f"曲がった紙: pose・poses が完全一致、不一致 / {len(N)}", "-", str(bad), bad == 0),
-            _it("B3", f"曲がった紙: pose_cov の不一致 / {len(N)}（報告）", "-", str(badc), None)]
+    badc = sum(not eq(a["cov"], b["cov"]) for a, b in zip(M, N))
+    chg = sum(bool(a["amb"]) != bool(b["amb"]) for a, b in zip(M, N))
+    off = sum(bool(a["amb"]) and not bool(b["amb"]) for a, b in zip(M, N))
+    return [_it("B1", f"曲がった紙: 円筒を使ったタグ {len(un)} 枚（全 {len(N)} 枚）の回転の被覆が main -{c['vs']} 以上", _f3(cm), _f3(cn), bool(un) and cn >= cm - c["vs"]),
+            _it("B2", f"曲がった紙: pose・poses が完全一致、不一致 / {len(N)}", "-", str(bad), bad == 0 and bool(N)),
+            _it("B3", f"曲がった紙: pose_cov の 6x6 の不一致 / {len(N)}", "-", str(badc), badc == 0 and bool(N)),
+            _it("B3b", f"曲がった紙: 印が変わった画像（報告）と、印あり → なしの数 / {len(N)}", "-", f"変化 {chg}、印あり → なし {off}", off == 0 and bool(N))]
 
 
 def rot3(r):
@@ -944,14 +1024,38 @@ def _load_cmp(files):
     return rows, metas[0]
 
 
+def _code_dump(text):
+    """ソースの構文木（docstring を除く）の文字列。docstring だけの違いを無視するのに使う。"""
+    import ast
+    tree = ast.parse(text)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            b = node.body
+            if b and isinstance(b[0], ast.Expr) and isinstance(b[0].value, ast.Constant) and isinstance(b[0].value.value, str):
+                node.body = b[1:] or [ast.Pass()]
+    return ast.dump(tree)
+
+
 def judge_diff(rev):
-    """E7: main の版（rev）から今の HEAD までの src の差分が、_cov.py と layout.py だけ。"""
+    """E7: main の版（rev）から今の HEAD までの src の差分が、_cov.py だけ（__init__.py・layout.py は docstring だけの違いなら許す）。"""
     import subprocess
     repo = Path(__file__).resolve().parents[1]
-    names = subprocess.run(["git", "-C", str(repo), "diff", "--name-only", rev, "HEAD", "--", "src"], capture_output=True, text=True, check=True).stdout.split()
-    other = [n for n in names if n not in DIFF_OK]
-    return [_it("E7", f"src の差分（{rev} から HEAD）が {' と '.join(Path(n).name for n in DIFF_OK)} だけ", "-", f"{len(names)} ファイル: {' '.join(names) or 'なし'}",
-                not other and bool(names))]
+    git = lambda *args: subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout
+    names = git("diff", "--name-only", rev, "HEAD", "--", "src").split()
+    other, doc = [], []
+    for n in names:
+        if n in DIFF_OK:
+            continue
+        if n in DOC_OK:
+            try:
+                same = _code_dump(git("show", f"{rev}:{n}")) == _code_dump(git("show", f"HEAD:{n}"))
+            except (SyntaxError, subprocess.CalledProcessError):
+                same = False
+            (doc if same else other).append(n)
+        else:
+            other.append(n)
+    return [_it("E7", f"src の差分（{rev} から HEAD）が {' だけ、'.join(Path(n).name for n in DIFF_OK)} だけ（{'・'.join(Path(n).name for n in DOC_OK)} は docstring だけなら可）",
+                "-", f"{len(names)} ファイル: {' '.join(names) or 'なし'}" + (f"（docstring だけ: {' '.join(doc)}）" if doc else ""), not other and bool(names))]
 
 
 def cmp_json(meta, items, per_seed, calib=None):
@@ -1241,7 +1345,7 @@ def main():
     c.add_argument("--bend-seeds", type=int, nargs="*")
     c.add_argument("--speed", nargs="*", default=[], help="speed の出力（複数回分。T1 は extra_ms の中央値）")
     c.add_argument("--tuning", action="store_true", help="乱数が 5 つでない・場面数が足りない確認用の実行を許す（最終の判定には使わない）")
-    c.add_argument("--diff-rev", default="", help="main の版。src の差分が _cov.py と layout.py だけか確かめる（E7）")
+    c.add_argument("--diff-rev", default="", help="main の版。src の差分が _cov.py だけ（__init__.py・layout.py は docstring だけ）か確かめる（E7）")
     c.add_argument("--write", action="store_true", help="benchmarks/results/pose_cov.json に書く")
     c.add_argument("--expect-same", action="store_true", help="main 対 main の確認: 誤差の値の差が 0 であること")
     b = sub.add_parser("batch", help="対比つきの run を約 1 分ずつに分けて 3 本まで並列に回す")

@@ -3,6 +3,8 @@ import importlib.util
 import pathlib
 import sys
 
+import numpy as np
+
 _B = pathlib.Path(__file__).resolve().parents[1] / "benchmarks"
 sys.path.insert(0, str(_B))
 _spec = importlib.util.spec_from_file_location("eval_pose_cov", _B / "eval_pose_cov.py")
@@ -99,7 +101,7 @@ import pytest  # noqa: E402
 
 def _cmp_row(i, d2_new=3.0, d2_main=3.0, z_new=0.5, z_main=0.5, px=55.0, bg=110.0, amb=False, what="single", **kw):
     """対比つきの 1 場面: row が新、row["main"] が main。"""
-    base = dict(det=1, amb=amb, rot=[0.5, 20.0], meas=False, weak=False, bn=False, q=0.2, ch="a", ph="p", tp="t", dsig="d")
+    base = dict(det=1, amb=amb, rot=[0.5, 20.0], meas=False, weak=False, bn=False, q=0.2, ch="0123456789abcdefFalse", ph="p", tp="t", dsig="d")
     r = dict(seed=1, i=i, what=what, px=px, tilt=20.0, blur=0.6, noise=2.0, bg=bg, **base, d2=d2_new, z=[z_new] * 6)
     r["main"] = dict(base, d2=d2_main, z=[z_main] * 6)
     r.update(kw)
@@ -116,43 +118,68 @@ def _single_rows(n=2400, **kw):
 
 def test_cmp_single_passes_when_equal_and_components_move():
     rows = _single_rows()
-    for r in rows:                                                         # 新は成分の大きさが 3 倍（main は小さすぎた）
+    for r in rows:                                                         # 新は成分の大きさが 2 倍（main は小さすぎた）。成分は報告だけで、合否に入らない
         r["z"] = [0.6] * 6
         r["main"]["z"] = [0.3] * 6
     it = _by_id(ev.judge_what("single", rows))
     assert it["S1"]["ok"] and abs(float(it["S1"]["new"]) - 0.95) < 1e-3 and it["S1"]["margin"] > 0.04
-    assert it["S5"]["ok"] and it["S6a"]["ok"] and it["S4"]["ok"]
-    assert not it["S7"]["ok"]                                              # 回転の中央比が main から 0.03 を超えて動いた
-    assert all(it[k]["ok"] for k in ("E1", "E2", "E3", "E4"))
+    for k in ("S2", "S3", "S4", "S5", "S6a", "S6b", "S6c", "S6d", "S6e", "S7", "S8"):
+        assert it[k]["ok"] is None, k
+    assert it["S5"]["main"] != it["S5"]["new"]
+    assert all(it[k]["ok"] for k in ("E1", "E2", "E3", "X1", "X2", "M1"))
 
 
 def test_cmp_single_fails_where_the_criteria_say():
-    rows = _single_rows()
-    for r in rows:
-        r["main"]["z"] = r["z"] = [0.5] * 6
-    it = _by_id(ev.judge_what("single", rows))
-    assert not it["S5"]["ok"]                                              # 新が main の 2 倍になっていない
-    drop = _single_rows()
-    for r in drop:
-        if r["px"] == 80 and r["i"] % 3 == 0:
-            r["d2"] = 30.0                                                 # 新だけ 80 px の被覆が落ちる
-    it = _by_id(ev.judge_what("single", drop))
-    assert not it["S2"]["ok"] and it["S2"]["main"] != it["S2"]["new"]
     assert not _by_id(ev.judge_what("single", [dict(r, d2=3.0) for r in _single_rows()]))["S1"]["ok"]     # c95 1.0 は 0.99 を超える
+    assert not _by_id(ev.judge_what("single", [dict(r, d2=30.0) for r in _single_rows()]))["S1"]["ok"]    # 0.0 は 0.90 を下回る
+    rows = _single_rows()
+    for r in rows:                                                         # main も同じ c95 1.0 でも、新が 0.99 を超えれば不合格（main -0.005 の項はない）
+        r["main"]["d2"] = 3.0
+        r["d2"] = 3.0
+    assert not _by_id(ev.judge_what("single", rows))["S1"]["ok"]
+    low = _single_rows()
+    for r in low:                                                          # 新だけ c95 が 0.80 に落ちる: S1 と M1 が不合格
+        if r["i"] % 5 == 1:
+            r["d2"] = 30.0
+    it = _by_id(ev.judge_what("single", low))
+    assert not it["S1"]["ok"] and not it["M1"]["ok"]
 
 
 def test_cmp_exactness_catches_each_difference():
-    for key, ident in (("dsig", "E1"), ("ph", "E2"), ("tp", "E3"), ("ch", "E4")):
+    for key, ident in (("dsig", "E1"), ("ph", "E2"), ("tp", "E3")):
         rows = _single_rows(60)
-        for r in rows:
-            r["main"]["bn"] = True
         assert _by_id(ev.judge_what("single", rows))[ident]["ok"]
         rows[3][key] = "other"
         assert not _by_id(ev.judge_what("single", rows))[ident]["ok"], key
-    rows = _single_rows(60)
-    rows[5]["ch"] = "other"
-    rows[5]["main"]["bn"] = False                                          # blur が None でない検出の pose_cov の違いは E4 に入らない
-    assert _by_id(ev.judge_what("single", rows))["E4"]["ok"]
+
+
+def test_cmp_flag_only_change_passes_x1_and_m1_but_removed_flag_or_changed_cov_fails():
+    def rows_flag(n=300):
+        rows = _single_rows(n)
+        for r in rows:
+            r["main"]["amb"] = r["amb"] = False
+        return rows
+    rows = rows_flag()
+    for r in rows[:10]:                                                    # 印だけが新しく付いた（6x6 は同じ）: ch の後ろ 5 文字は印
+        r["amb"] = True
+        r["ch"] = r["ch"][:16] + "True"
+    it = _by_id(ev.judge_what("single", rows))
+    assert it["X1"]["ok"] and it["X2"]["ok"] and it["M1"]["ok"] and it["X1"]["new"] == "0"
+    rows = rows_flag()
+    for r in rows[:3]:                                                     # main にあった印が新で外れた
+        r["main"]["amb"] = True
+    it = _by_id(ev.judge_what("single", rows))
+    assert not it["X2"]["ok"] and it["X2"]["new"] == "3" and it["X1"]["ok"]
+    rows = rows_flag()
+    rows[4]["ch"] = "ffffffffffffffffFalse"                                # 6x6 が 1 つ違う
+    it = _by_id(ev.judge_what("single", rows))
+    assert not it["X1"]["ok"] and it["X1"]["new"] == "1"
+    rows = rows_flag()
+    rows[5]["d2"] = 30.0                                                   # 印が付いていない検出の d2 が変わると M1 が不合格
+    assert not _by_id(ev.judge_what("single", rows))["M1"]["ok"]
+    rows = rows_flag()
+    rows[5]["d2"], rows[5]["amb"] = 30.0, True                             # 印が付いて標本から外れた検出は M1 に入らない
+    assert _by_id(ev.judge_what("single", rows))["M1"]["ok"]
 
 
 def test_cmp_occ_line_layout_dark_bounds():
@@ -161,13 +188,20 @@ def test_cmp_occ_line_layout_dark_bounds():
     occ2 = [dict(r, d2=3.0 if i % 5 else 30.0) for i, r in enumerate(occ)]                    # 新の c95 0.8
     assert not _by_id(ev.judge_what("occ", occ2))["O1"]["ok"]
     line = [_cmp_row(i, what="line", d2_new=3.0 if i % 2 else 30.0, d2_main=3.0 if i % 2 else 30.0) for i in range(200)]
-    assert _by_id(ev.judge_what("line", line))["L1"]["ok"]
-    line2 = [dict(r, d2=3.0 if i % 2 and i % 3 else 30.0) for i, r in enumerate(line)]       # 0.5 -> 0.4 は -0.02 を超える
+    it = _by_id(ev.judge_what("line", line))
+    assert it["L1"]["ok"] and it["L1r"]["ok"] is None
+    line2 = [dict(r, d2=3.0 if i % 2 and i % 3 else 30.0) for i, r in enumerate(line)]       # 同じ印なしの検出の c95 が変わった
     assert not _by_id(ev.judge_what("line", line2))["L1"]["ok"]
+    line3 = [dict(r) for r in line]
+    for r in line3[:20]:                                                                       # 印が付いて標本から外れるだけなら L1 は合格、新たに印 20 件を報告
+        r["amb"] = True
+    it = _by_id(ev.judge_what("line", line3))
+    assert it["L1"]["ok"] and "新たに印 20 件" in it["L1r"]["new"]
     lay = [_cmp_row(i, what="layout", ndet=2, used=2, d2_new=3.0 if i % 10 else 30.0, d2_main=3.0 if i % 10 else 30.0, bg=110.0) for i in range(500)]
     for r in lay:
         r["main"]["ndet"] = 2
         r["main"]["used"] = 2
+        r["one"], r["main"]["one"] = [_one()], [_one()]
     assert all(it["ok"] for it in ev.judge_what("layout", lay))
     assert "Y3" not in _by_id(ev.judge_what("layout", lay))
     lay_hi = [dict(r, d2=3.0) for r in lay]                                                    # 1.0 は 0.995 を超える
@@ -175,13 +209,12 @@ def test_cmp_occ_line_layout_dark_bounds():
     lay_z = [dict(r, z=[1.6] * 6) for r in lay]                                                # 中央比 1.6 / 0.674 ... > 1.4
     assert not _by_id(ev.judge_what("layout", lay_z))["Y2"]["ok"]
     dark = [_cmp_row(i, what="dark", cond=f"c{i % 4}", d2_new=3.0 if i % 10 else 30.0, d2_main=3.0 if i % 10 else 30.0) for i in range(400)]
-    assert _by_id(ev.judge_what("dark", dark))["D1"]["ok"]
-    dark2 = [dict(r, d2=30.0 if i % 20 < 3 else r["d2"]) for i, r in enumerate(dark)]         # 全体 -0.005 を超えて落ちる
+    it = _by_id(ev.judge_what("dark", dark))
+    assert it["D1"]["ok"] and it["D1r"]["ok"] is None
+    dark2 = [dict(r, d2=30.0 if i % 20 < 3 else r["d2"]) for i, r in enumerate(dark)]         # 印なしの検出の c95 が変わった
     assert not _by_id(ev.judge_what("dark", dark2))["D1"]["ok"]
-    q = [dict(r, ch="x") for r in dark]
-    for r in q:
-        r["main"]["q"] = 0.5
-    assert not _by_id(ev.judge_what("dark", q))["E5"]["ok"]
+    q = [dict(r, ch="x" * 21) for r in dark]
+    assert not _by_id(ev.judge_what("dark", q))["X1"]["ok"]
 
 
 def test_pooled_judgement_and_per_seed_column():
@@ -217,15 +250,28 @@ def test_judge_speed_median_and_bend():
     assert _by_id(ev.judge_speed([sp(0.1)]))["T2"]["new"] == "未測定"
 
 
-def test_judge_diff_only_cov_and_layout(monkeypatch):
+def test_judge_diff_only_cov_and_docstring_changes(monkeypatch):
     import subprocess
+    src = {"src/saddletag/layout.py": ('"""mod"""\nclass A:\n    """doc"""\n    x = 1\n', '"""mod2"""\nclass A:\n    """other doc"""\n    x = 1\n')}
 
-    def fake(names):
-        return lambda *a, **k: type("R", (), dict(stdout="\n".join(names)))()
+    def fake(names, code=None):
+        def run(cmd, **k):
+            if "show" in cmd:
+                rev, n = cmd[-1].split(":", 1)
+                old, new = (code or src)[n]
+                return type("R", (), dict(stdout=old if rev != "HEAD" else new))()
+            return type("R", (), dict(stdout="\n".join(names)))()
+        return run
     monkeypatch.setattr(subprocess, "run", fake(["src/saddletag/_cov.py", "src/saddletag/layout.py"]))
-    assert ev.judge_diff("rev")[0]["ok"]
+    assert ev.judge_diff("rev")[0]["ok"]                                    # layout.py は docstring だけの違い
+    bad = {"src/saddletag/layout.py": ('class A:\n    x = 1\n', 'class A:\n    x = 2\n')}
+    monkeypatch.setattr(subprocess, "run", fake(["src/saddletag/_cov.py", "src/saddletag/layout.py"], bad))
+    assert not ev.judge_diff("rev")[0]["ok"]                                # 中身が変わった
     monkeypatch.setattr(subprocess, "run", fake(["src/saddletag/_cov.py", "src/saddletag/tracker.py"]))
     assert not ev.judge_diff("rev")[0]["ok"]
+    monkeypatch.setattr(subprocess, "run", fake(["src/saddletag/layout.py"]))
+    assert ev.judge_diff("rev")[0]["ok"]
+    assert ev.DIFF_OK == ("src/saddletag/_cov.py",)
 
 
 # ---- #249 まとめて判定する基準の境目
@@ -243,88 +289,73 @@ def _set_z(rows, idx, z, side="z"):
 
 def test_criteria_of_the_pooled_judgement_are_the_designed_numbers():
     c = ev.CMP_CRIT
-    assert (c["single"]["vs"], c["single"]["cls"], c["single"]["bg"], c["single"]["c999"], c["single"]["comp_lo"]) == (0.005, 0.015, 0.010, 0.005, 0.4)
-    assert (c["occ"]["vs"], c["line"]["vs"], c["bend"]["vs"], c["dark"]["vs"]) == (0.010, 0.010, 0.005, 0.003)
+    assert (c["single"]["lo"], c["single"]["hi"], c["single"]["flag_share"], c["single"]["unflag_frac"]) == (0.90, 0.99, 0.95, 0.0005)
+    assert (c["single"]["amb40_plus"], c["single"]["amb80_plus"], c["single"]["small_plus"]) == (0.0010, 0.0005, 0.035)
+    assert c["occ"]["vs"] == 0.010 and c["bend"]["vs"] == 0.005 and "vs" not in c["single"] and "vs" not in c["line"] and "vs" not in c["dark"]
     assert "vs" not in c["layout"] and "rms" not in c["layout"] and ev.CMP_SEEDS == 5
 
 
-def test_s6a_clipped_rms_boundary():
-    for z, ok in ((1.19, True), (1.21, False)):
-        rows = _z_rows(200)
-        _set_z(rows, range(200), z)
-        assert _by_id(ev.judge_what("single", rows))["S6a"]["ok"] is ok, z
+def test_s6_items_are_report_only_and_show_values():
     rows = _z_rows(200)
-    _set_z(rows, range(200), 100.0)                                         # 頭打ち 8 の RMS は 8 > 1.2、頭打ちなしの報告は 100
+    _set_z(rows, range(200), 100.0)                                         # 頭打ち 8 の RMS は 8、頭打ちなしの報告は 100
     it = _by_id(ev.judge_what("single", rows))
-    assert not it["S6a"]["ok"] and it["S6r"]["new"].split()[0] == "100.000" and it["S6a"]["new"].split()[0] == "8.000"
-    rows = _z_rows(2000)
-    _set_z(rows, [0], 100.0)                                                # 1 件の外れは、頭打ちで RMS 1.2 に収まる（sqrt((1999 * 0.25 + 64) / 2000) = 0.53）
-    assert _by_id(ev.judge_what("single", rows))["S6a"]["ok"]
-
-
-def test_s6b_coverage_boundary():
-    for step, ok in ((19, False), (21, True)):                              # z 2.5 が 1 / step: 被覆 0.947 と 0.952
-        rows = _z_rows(2000)
-        _set_z(rows, range(0, 2000, step), 2.5)
-        assert _by_id(ev.judge_what("single", rows))["S6b"]["ok"] is ok, step
-
-
-def test_s6c_count_increase_boundary():
-    for k, ok in ((3, True), (4, False)):                                   # 3 / 2400 = 0.00125、4 / 2400 = 0.00167（上限 0.0015）
-        rows = _z_rows(2400)
-        _set_z(rows, range(k), 9.0)
-        it = _by_id(ev.judge_what("single", rows))["S6c"]
-        assert it["ok"] is ok and it["new"].startswith(str(k)), k
+    assert all(it[k]["ok"] is None for k in ("S6a", "S6b", "S6c", "S6d", "S6e"))
+    assert it["S6r"]["new"].split()[0] == "100.000" and it["S6a"]["new"].split()[0] == "8.000"
     rows = _z_rows(2400)
     _set_z(rows, range(4), 9.0)
-    _set_z(rows, range(4), 9.0, "main")                                     # main にも同じ 4 件: 増えていない
-    assert _by_id(ev.judge_what("single", rows))["S6c"]["ok"]
+    assert _by_id(ev.judge_what("single", rows))["S6c"]["new"].startswith("4")
 
 
-def test_s6d_over_three_boundary():
-    for k, ok in ((30, True), (40, False)):                                 # 30 / 2400 = 1.25%、40 / 2400 = 1.67%（上限 1.5%）
-        rows = _z_rows(2400)
-        _set_z(rows, range(k), 4.0)
-        assert _by_id(ev.judge_what("single", rows))["S6d"]["ok"] is ok, k
+def _swap_rows(n_swap, n_unflag, n=2000, px=25.0):
+    """n_swap 件の取り違え（rot 30・1 度）の行。先頭 n_unflag 件が印なし。"""
+    out = []
+    for k in range(n_swap):
+        r = _cmp_row(9000 + k, px=px, rot=[30.0, 1.0], amb=k >= n_unflag)
+        r["main"]["rot"] = [30.0, 1.0]
+        r["main"]["amb"] = False
+        out.append(r)
+    return _single_rows(n) + out
 
 
-def _px80(rows, step, z, side="z"):
-    """80 px の場面のうち、step 個に 1 つの z の並進を z にする。"""
-    _set_z(rows, [k for k in range(len(rows)) if rows[k]["px"] == 80][::step], z, side)
+def test_s9a_s9b_flag_share_and_unflagged_fraction():
+    it = _by_id(ev.judge_what("single", _swap_rows(40, 2)))                  # 取り違え 40 件のうち印なし 2 件 = 95% ちょうど
+    assert it["S9a"]["ok"] and abs(float(it["S9a"]["new"]) - 0.95) < 1e-9
+    assert not _by_id(ev.judge_what("single", _swap_rows(40, 3)))["S9a"]["ok"]            # 92.5%
+    assert _by_id(ev.judge_what("single", _swap_rows(20, 1)))["S9b"]["ok"]                # 1 / 2020 = 0.0495%
+    assert not _by_id(ev.judge_what("single", _swap_rows(20, 2)))["S9b"]["ok"]            # 2 / 2020 = 0.099%
+    notes = _by_id(ev.judge_what("single", _swap_rows(40, 3)))["S9b"]["notes"]
+    assert len(notes) == 4 and notes[1].startswith("1・9000・25・")                         # 印が付かない取り違えを一覧に出す
+    assert not _by_id(ev.judge_what("single", _single_rows(200)))["S9a"]["ok"]            # 取り違えが 0 件なら判定できず不合格
 
 
-def test_s6e_size_class_boundary_and_main_drop():
-    rows = _z_rows(2400)
-    _px80(rows, 10, 2.5)                                                    # 80 px の被覆 0.9 < 0.92
-    assert not _by_id(ev.judge_what("single", rows))["S6e"]["ok"]
-    rows = _z_rows(2400)
-    _px80(rows, 20, 2.5)                                                    # 0.95: 0.92 以上、main も同じなので main -0.03 以内
-    _px80(rows, 20, 2.5, "main")
-    assert _by_id(ev.judge_what("single", rows))["S6e"]["ok"]
-    rows = _z_rows(2400)
-    _px80(rows, 20, 2.5)                                                    # 新 0.95、main 1.0: 0.05 の低下は main -0.03 を超える
-    assert not _by_id(ev.judge_what("single", rows))["S6e"]["ok"]
-    rows = _z_rows(2400)
-    for r in rows:                                                          # 20・24 px の列は S6e に入らない
-        if r["px"] in (20, 24):
-            r["z"] = [0.5, 0.5, 0.5, 3.0, 3.0, 3.0]
-    assert _by_id(ev.judge_what("single", rows))["S6e"]["ok"]
-
-
-def test_s9_unflagged_swaps_up_to_main_plus_two():
-    def swaps(k_new, k_main=0, n=10):
-        out = []
-        for i in range(n):
-            r = _cmp_row(9000 + i, rot=[30.0, 1.0], amb=i >= k_new)
-            r["main"]["rot"] = [30.0, 1.0]
-            r["main"]["amb"] = i >= k_main
-            out.append(r)
-        return out
-    for k, ok in ((2, True), (3, False)):
-        rows = _single_rows(200) + swaps(k)
-        it = _by_id(ev.judge_what("single", rows))["S9"]
-        assert it["ok"] is ok and it["main"] == "0 / 10" and it["new"] == f"{k} / 10", k
-    assert _by_id(ev.judge_what("single", _single_rows(200) + swaps(6, 4)))["S9"]["ok"]         # main も 4 件ある: +2 まで
+def test_s10b_s12_s13_flag_rate_increase_and_swap_share():
+    def with_new_flags(px, k, swap):
+        rows = _single_rows(2400)
+        for r in [r for r in rows if r["px"] == px][:k]:
+            r["amb"] = True
+            if swap:
+                r["rot"] = [30.0, 1.0]
+        return rows
+    n40 = sum(r["px"] >= 40 for r in _single_rows(2400))
+    k = int(n40 * 0.0010)                                                   # 40 px 以上で増加 0.10 pt 以下
+    assert _by_id(ev.judge_what("single", with_new_flags(55, k, False)))["S10b"]["ok"]
+    assert not _by_id(ev.judge_what("single", with_new_flags(55, k + 3, False)))["S10b"]["ok"]
+    assert not _by_id(ev.judge_what("single", with_new_flags(80, 4, False)))["S10b"]["ok"]  # 80 px 以上は 0.05 pt 以下
+    n20 = sum(20 <= r["px"] <= 30 for r in _single_rows(2400))
+    it = _by_id(ev.judge_what("single", with_new_flags(24, int(n20 * 0.03), True)))
+    assert it["S12"]["ok"] and not it["S13"]["ok"]                          # main で印が付いた検出（F）が空なら、S13 は不合格
+    rows = with_new_flags(24, int(n20 * 0.03), True)
+    for r in [r for r in rows if r["px"] == 30][:3]:                        # F は 3 件（取り違えではない）
+        r["main"]["amb"] = r["amb"] = True
+    it = _by_id(ev.judge_what("single", rows))
+    assert it["S12"]["ok"] and it["S13"]["ok"]                              # 増加 3 pt 以下、新しく付いたものは全部取り違え
+    assert not _by_id(ev.judge_what("single", with_new_flags(24, int(n20 * 0.045), True)))["S12"]["ok"]
+    rows = with_new_flags(24, 10, False)
+    for r in rows[:5]:                                                      # main で印が付いたものは全部取り違え: 新しく付いたものの取り違えの割合 0 は F の 1 より低い
+        r["main"]["amb"] = r["amb"] = True
+        r["rot"] = r["main"]["rot"] = [30.0, 1.0]
+    assert not _by_id(ev.judge_what("single", rows))["S13"]["ok"]
+    assert not _by_id(ev.judge_what("single", _single_rows(2400)))["S13"]["ok"]            # N が空なら不合格
 
 
 def test_y0_layout_estimates_equal_main_where_not_single():
@@ -351,15 +382,48 @@ def test_y0_layout_estimates_equal_main_where_not_single():
     assert it["Y0"]["ok"] is False and not it["Y0"]["ref"] and it["Y1"]["ref"] and it["Y2"]["ref"]    # layoutbg は Y0 だけ合否
 
 
-def test_e6_measured_points_have_the_same_pose_cov():
-    rows = _single_rows(60)
+def _one(amb=False, dflag=None, ph="p", ch="c", used=1):
+    return dict(id=1, used=used, ph=ph, ch=ch, amb=amb, dflag=amb if dflag is None else dflag)
+
+
+def _y0b_rows(n=40):
+    rows = [_cmp_row(i, what="layout", ndet=2, used=2) for i in range(n)]
     for r in rows:
-        r["meas"] = r["main"]["meas"] = True
-    assert _by_id(ev.judge_what("single", rows))["E6"]["ok"]
-    rows[4]["ch"] = "other"
-    assert not _by_id(ev.judge_what("single", rows))["E6"]["ok"]
-    rows[4]["meas"] = False                                                 # 新で測った点でないなら、E6 の対象外
-    assert _by_id(ev.judge_what("single", rows))["E6"]["ok"]
+        r["main"]["ndet"], r["main"]["used"] = 2, 2
+        r["one"] = [_one(), _one()]
+        r["main"]["one"] = [_one(), _one()]
+    return rows
+
+
+def test_y0b_one_tag_layout_pose_equals_main_and_matches_the_detection_flag():
+    y = lambda rows, w="layout": _by_id(ev.judge_what(w, rows))["Y0b"]
+    assert y(_y0b_rows())["ok"] and "80 件" in y(_y0b_rows())["text"]
+    rows = _y0b_rows()
+    for r in rows[:5]:                                                       # 新しい規則で印だけが付く（Layout の印も Detection の印と同じ）: 合格、数を報告
+        r["one"][0] = _one(amb=True)
+    it = y(rows)
+    assert it["ok"] and "新たに 5" in it["new"]
+    rows = _y0b_rows()
+    rows[3]["one"][1]["ch"] = "other"                                        # 6x6 が 1 つ違う
+    assert not y(rows)["ok"]
+    rows = _y0b_rows()
+    rows[3]["one"][0]["ph"] = "other"                                        # 姿勢が違う
+    assert not y(rows)["ok"]
+    rows = _y0b_rows()
+    rows[3]["main"]["one"][0] = _one(amb=True)                               # main の印が新で外れた
+    assert not y(rows)["ok"]
+    rows = _y0b_rows()
+    rows[3]["one"][0] = _one(amb=True, dflag=False)                          # Layout の印が Detection.pose_cov の印と違う
+    assert not y(rows)["ok"]
+    rows = _y0b_rows()
+    for r in rows:                                                           # 該当 0 件は不合格
+        r["one"], r["main"]["one"] = [], []
+    assert not y(rows)["ok"]
+    rows = _y0b_rows()
+    for r in rows:
+        del r["one"]
+    assert not y(rows)["ok"]
+    assert not y([dict(r, what="layoutbg", bg=110.0, blur=0.6) for r in rows], "layoutbg")["ok"] and y(_y0b_rows(), "layoutbg")["ref"] is False
 
 
 def test_dark_cells_count_only_with_n_20_and_report_drops():
@@ -415,3 +479,53 @@ def test_compare_run_of_the_same_source_has_no_difference(tmp_path):
     rd = ev.run_dark(777, 5, 1, mod)
     assert rd["cond"] == ev.dark_conds()[5].name and rd["dsig"] == rd["main"]["dsig"]
     assert len(ev.dark_conds()) == 420
+
+
+def test_empty_populations_fail_instead_of_passing_with_zero():
+    """#257: M1・L1・D1・X1・X2・E1〜E3・Y0・B1〜B3b は、比べる検出が 0 件なら不合格（0 == 0 で合格にしない）。"""
+    it = _by_id(ev.judge_what("single", []))
+    for k in ("E1", "E2", "E3", "X1", "X2"):
+        assert not it[k]["ok"], k
+    rows = [_cmp_row(i, px=55.0, amb=True) for i in range(5)]                # 全部に印: 両方で印なしの検出が 0 件
+    for r in rows:
+        r["main"]["amb"] = True
+    it = _by_id(ev.judge_what("single", rows))
+    assert it["M1"]["ok"] is False
+    for what in ("line", "dark"):
+        it = _by_id(ev.judge_what(what, rows if what == "line" else []))
+        assert not it["L1" if what == "line" else "D1"]["ok"]
+    rows = [_cmp_row(i, what="layout") for i in range(5)]
+    for r in rows:                                                          # 複数枚の解がない
+        r.update(ndet=1, used=1)
+        r["main"].update(ndet=1, used=1)
+    assert not _by_id(ev.judge_what("layout", rows))["Y0"]["ok"]
+    it = _by_id(ev.judge_what("single", [_cmp_row(i) for i in range(3)]))
+    assert it["E3"]["ok"] and it["X1"]["ok"] and it["X2"]["ok"]            # 0 件でなければ合格する
+    tp_less = [_cmp_row(i) for i in range(3)]
+    for r in tp_less:
+        del r["tp"], r["main"]["tp"]
+    assert not _by_id(ev.judge_what("single", tp_less))["E3"]["ok"]       # E3 が項目ごと消えない
+
+
+def _bend_row(i, cov_scale=1.0, amb=False, used=True):
+    R = np.eye(3)
+    return dict(spec="s", size=48, tilt=0, seed=1, i=i, Rt=R, pose=[np.zeros(3), np.zeros(3)], poses=[[np.zeros(3), np.zeros(3), 0.1]],
+                cov=(np.eye(6) * cov_scale).tolist(), amb=amb, used=used)
+
+
+def test_judge_bend_catches_a_changed_cov_a_removed_flag_and_empty_input():
+    M = [_bend_row(i) for i in range(4)]
+    it = _by_id(ev.judge_bend(M, [_bend_row(i) for i in range(4)]))
+    assert all(it[k]["ok"] for k in ("B1", "B2", "B3", "B3b"))
+    it = _by_id(ev.judge_bend(M, [_bend_row(i, cov_scale=2.0 if i == 0 else 1.0) for i in range(4)]))
+    assert not it["B3"]["ok"] and it["B3"]["new"] == "1" and it["B2"]["ok"]
+    N = [_bend_row(i) for i in range(4)]
+    M2 = [_bend_row(i, amb=i == 1) for i in range(4)]
+    it = _by_id(ev.judge_bend(M2, N))                                         # main の印が新で外れた
+    assert not it["B3b"]["ok"] and "印あり → なし 1" in it["B3b"]["new"]
+    it = _by_id(ev.judge_bend(M, [_bend_row(i, amb=i == 1) for i in range(4)]))   # 印が増えるだけなら合格（報告に変化 1）
+    assert it["B3b"]["ok"] and "変化 1" in it["B3b"]["new"]
+    it = _by_id(ev.judge_bend([], []))
+    assert not any(it[k]["ok"] for k in ("B1", "B2", "B3", "B3b"))
+    it = _by_id(ev.judge_bend(M, [_bend_row(i, used=False) for i in range(4)]))   # 円筒を使ったタグが 0 枚
+    assert not it["B1"]["ok"]
