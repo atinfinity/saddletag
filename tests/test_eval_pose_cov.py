@@ -3,6 +3,8 @@ import importlib.util
 import pathlib
 import sys
 
+import numpy as np
+
 _B = pathlib.Path(__file__).resolve().parents[1] / "benchmarks"
 sys.path.insert(0, str(_B))
 _spec = importlib.util.spec_from_file_location("eval_pose_cov", _B / "eval_pose_cov.py")
@@ -341,6 +343,11 @@ def test_s10b_s12_s13_flag_rate_increase_and_swap_share():
     assert not _by_id(ev.judge_what("single", with_new_flags(80, 4, False)))["S10b"]["ok"]  # 80 px 以上は 0.05 pt 以下
     n20 = sum(20 <= r["px"] <= 30 for r in _single_rows(2400))
     it = _by_id(ev.judge_what("single", with_new_flags(24, int(n20 * 0.03), True)))
+    assert it["S12"]["ok"] and not it["S13"]["ok"]                          # main で印が付いた検出（F）が空なら、S13 は不合格
+    rows = with_new_flags(24, int(n20 * 0.03), True)
+    for r in [r for r in rows if r["px"] == 30][:3]:                        # F は 3 件（取り違えではない）
+        r["main"]["amb"] = r["amb"] = True
+    it = _by_id(ev.judge_what("single", rows))
     assert it["S12"]["ok"] and it["S13"]["ok"]                              # 増加 3 pt 以下、新しく付いたものは全部取り違え
     assert not _by_id(ev.judge_what("single", with_new_flags(24, int(n20 * 0.045), True)))["S12"]["ok"]
     rows = with_new_flags(24, 10, False)
@@ -472,3 +479,53 @@ def test_compare_run_of_the_same_source_has_no_difference(tmp_path):
     rd = ev.run_dark(777, 5, 1, mod)
     assert rd["cond"] == ev.dark_conds()[5].name and rd["dsig"] == rd["main"]["dsig"]
     assert len(ev.dark_conds()) == 420
+
+
+def test_empty_populations_fail_instead_of_passing_with_zero():
+    """#257: M1・L1・D1・X1・X2・E1〜E3・Y0・B1〜B3b は、比べる検出が 0 件なら不合格（0 == 0 で合格にしない）。"""
+    it = _by_id(ev.judge_what("single", []))
+    for k in ("E1", "E2", "E3", "X1", "X2"):
+        assert not it[k]["ok"], k
+    rows = [_cmp_row(i, px=55.0, amb=True) for i in range(5)]                # 全部に印: 両方で印なしの検出が 0 件
+    for r in rows:
+        r["main"]["amb"] = True
+    it = _by_id(ev.judge_what("single", rows))
+    assert it["M1"]["ok"] is False
+    for what in ("line", "dark"):
+        it = _by_id(ev.judge_what(what, rows if what == "line" else []))
+        assert not it["L1" if what == "line" else "D1"]["ok"]
+    rows = [_cmp_row(i, what="layout") for i in range(5)]
+    for r in rows:                                                          # 複数枚の解がない
+        r.update(ndet=1, used=1)
+        r["main"].update(ndet=1, used=1)
+    assert not _by_id(ev.judge_what("layout", rows))["Y0"]["ok"]
+    it = _by_id(ev.judge_what("single", [_cmp_row(i) for i in range(3)]))
+    assert it["E3"]["ok"] and it["X1"]["ok"] and it["X2"]["ok"]            # 0 件でなければ合格する
+    tp_less = [_cmp_row(i) for i in range(3)]
+    for r in tp_less:
+        del r["tp"], r["main"]["tp"]
+    assert not _by_id(ev.judge_what("single", tp_less))["E3"]["ok"]       # E3 が項目ごと消えない
+
+
+def _bend_row(i, cov_scale=1.0, amb=False, used=True):
+    R = np.eye(3)
+    return dict(spec="s", size=48, tilt=0, seed=1, i=i, Rt=R, pose=[np.zeros(3), np.zeros(3)], poses=[[np.zeros(3), np.zeros(3), 0.1]],
+                cov=(np.eye(6) * cov_scale).tolist(), amb=amb, used=used)
+
+
+def test_judge_bend_catches_a_changed_cov_a_removed_flag_and_empty_input():
+    M = [_bend_row(i) for i in range(4)]
+    it = _by_id(ev.judge_bend(M, [_bend_row(i) for i in range(4)]))
+    assert all(it[k]["ok"] for k in ("B1", "B2", "B3", "B3b"))
+    it = _by_id(ev.judge_bend(M, [_bend_row(i, cov_scale=2.0 if i == 0 else 1.0) for i in range(4)]))
+    assert not it["B3"]["ok"] and it["B3"]["new"] == "1" and it["B2"]["ok"]
+    N = [_bend_row(i) for i in range(4)]
+    M2 = [_bend_row(i, amb=i == 1) for i in range(4)]
+    it = _by_id(ev.judge_bend(M2, N))                                         # main の印が新で外れた
+    assert not it["B3b"]["ok"] and "印あり → なし 1" in it["B3b"]["new"]
+    it = _by_id(ev.judge_bend(M, [_bend_row(i, amb=i == 1) for i in range(4)]))   # 印が増えるだけなら合格（報告に変化 1）
+    assert it["B3b"]["ok"] and "変化 1" in it["B3b"]["new"]
+    it = _by_id(ev.judge_bend([], []))
+    assert not any(it[k]["ok"] for k in ("B1", "B2", "B3", "B3b"))
+    it = _by_id(ev.judge_bend(M, [_bend_row(i, used=False) for i in range(4)]))   # 円筒を使ったタグが 0 枚
+    assert not it["B1"]["ok"]

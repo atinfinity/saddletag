@@ -291,7 +291,8 @@ def judge_single(rows):
     out = {}
     s = _stats(U)
     out["C1"] = dict(values=dict(cover=s["cover"], n=s["n"]), passed=CRIT["C1"]["lo"] <= s["cover"] <= CRIT["C1"]["hi"])
-    sm, mi, bg = _cov_of(U, 20, 30), _cov_of(U, 40, 55), _cov_of(U, 80, 200)
+    empty = dict(cover=float("nan"))                  # その大きさの検出が 0 件なら、落ちずに不合格（nan の比較は偽）
+    sm, mi, bg = (_cov_of(U, lo, hi) or empty for lo, hi in ((20, 30), (40, 55), (80, 200)))
     c2 = CRIT["C2"]
     out["C2"] = dict(values=dict(small=sm["cover"], mid=mi["cover"], big=bg["cover"]),
                      passed=sm["cover"] >= c2["small"] and mi["cover"] >= c2["mid"] and bg["cover"] >= c2["big"])
@@ -608,32 +609,33 @@ def _f3(v):
     return "nan" if v is None or v != v else f"{v:.3f}"
 
 
-def _exact_items(rows, probe_pose=True):
+def _exact_items(rows, probe_pose=True, what=None):
     """動作の完全一致: 検出の一覧、pose・poses、Tracker.pose（または Layout.pose）、blur が None の検出と q が 0.45 以上の検出の pose_cov。"""
     items = []
     n = len(rows)
     bad = sum(r["dsig"] != r["main"]["dsig"] for r in rows)
-    items.append(_it("E1", f"detect の結果（順番・ID・四隅・H）が main と完全一致、不一致の場面 / {n}", "-", str(bad), bad == 0))
+    need = what != "calib"        # calib は報告だけ（0 件でも不合格にしない）
+    items.append(_it("E1", f"detect の結果（順番・ID・四隅・H）が main と完全一致、不一致の場面 / {n}。0 件は不合格", "-", str(bad), bad == 0 and (n > 0 or not need)))
     both = [r for r in rows if "ph" in r and "ph" in r["main"]]
     if probe_pose:
         bad = sum(r["ph"] != r["main"]["ph"] for r in both)
         lost = sum(("ph" in r) != ("ph" in r["main"]) for r in rows)
         items.append(_it("E2", f"pose・poses（Layout は Layout.pose の rvec・tvec・ids）が完全一致、不一致 / 両方で測れた {len(both)}、片方だけ {lost}",
-                         "-", str(bad), bad == 0 and lost == 0))
+                         "-", str(bad), bad == 0 and lost == 0 and bool(both)))
     tp = [r for r in rows if "tp" in r or "tp" in r["main"]]
-    if tp:
+    if tp or (need and what not in ("layout", "layoutbg")):     # Layout の行には Tracker.pose がない。それ以外で 0 件は不合格
         bad = sum(r.get("tp") != r["main"].get("tp") for r in tp)
-        items.append(_it("E3", f"Tracker.pose（最初のフレーム）が完全一致、不一致 / {len(tp)}", "-", str(bad), bad == 0))
+        items.append(_it("E3", f"Tracker.pose（最初のフレーム）が完全一致、不一致 / {len(tp)}。0 件は不合格", "-", str(bad), bad == 0 and bool(tp)))
     # X1: 両方で測れた検出の pose_cov の 6x6（ch の先頭 16 文字）が main と完全一致（Layout の行は d2 と z）
     cm = [r for r in rows if "ch" in r and "ch" in r["main"]]
     lm = [r for r in rows if r["what"] in ("layout", "layoutbg") and r.get("d2") is not None and r["main"].get("d2") is not None]
     cm = [r for r in cm if r["what"] not in ("layout", "layoutbg")]
     bad = sum(r["ch"][:16] != r["main"]["ch"][:16] for r in cm) + sum(r["d2"] != r["main"]["d2"] or r["z"] != r["main"]["z"] for r in lm)
-    items.append(_it("X1", f"pose_cov の 6x6 が main と完全一致（Layout の行は d2・z）、不一致 / {len(cm) + len(lm)}", "-", str(bad), bad == 0))
+    items.append(_it("X1", f"pose_cov の 6x6 が main と完全一致（Layout の行は d2・z）、不一致 / {len(cm) + len(lm)}。0 件は不合格", "-", str(bad), bad == 0 and (bool(cm or lm) or not need)))
     # X2: main で曖昧の印が付いた検出は、新でも付く
     am = [r for r in rows if "amb" in r and "amb" in r["main"]]
     bad = sum(bool(r["main"]["amb"]) and not r["amb"] for r in am)
-    items.append(_it("X2", f"main で曖昧の印が付いた検出が新で外れた数 / {len(am)}", "-", str(bad), bad == 0))
+    items.append(_it("X2", f"main で曖昧の印が付いた検出が新で外れた数 / {len(am)}。0 件は不合格", "-", str(bad), bad == 0 and (bool(am) or not need)))
     return items
 
 
@@ -731,11 +733,12 @@ def _is_swap(r):
 
 def _m1(P, id, label):
     """M1・L1・D1: 両方で曖昧の印が付かない検出（Q）の c95（d2 が CHI95 以下の割合）が main と新で等しい。"""
-    Q = [r for r in P if not r["amb"] and not r["main"]["amb"]]
+    Q = [r for r in P if not r["amb"] and not r["main"]["amb"] and r.get("d2") is not None and r["main"].get("d2") is not None]
     km = sum(r["main"]["d2"] <= CHI95 for r in Q)
     kn = sum(r["d2"] <= CHI95 for r in Q)
     n = max(len(Q), 1)
-    return _it(id, f"{label}: 両方で曖昧の印が付かない検出（n {len(Q)}）の c95 が main と等しい", f"{km} / {len(Q)} = {_f3(km / n)}", f"{kn} / {len(Q)} = {_f3(kn / n)}", km == kn)
+    return _it(id, f"{label}: 両方で曖昧の印が付かない検出（n {len(Q)}）の c95 が main と等しい。0 件は不合格",
+               f"{km} / {len(Q)} = {_f3(km / n)}", f"{kn} / {len(Q)} = {_f3(kn / n)}", bool(Q) and km == kn)
 
 
 def _flag_report(P, id, label):
@@ -756,6 +759,9 @@ def _judge_single(rows, what):
     c = CMP_CRIT["single"]
     P = [r for r in rows if r.get("det") == 1 and r["main"].get("det") == 1]
     mn = {w: [s for s in (_side(r, w) for r in P) if not s["amb"]] for w in ("main", "new")}
+    if not mn["main"] or not mn["new"]:      # 印なしの検出が 0 件では c95 などが測れない。落ちずに不合格にする
+        return [_it("S0", "場面 / 両方で 1 つ検出 / 曖昧を除く（main・新）。印なしが 0 件は不合格", f"{len(rows)}",
+                    f"{len(P)} / {len(mn['main'])} / {len(mn['new'])}", False), _m1(P, "M1", "単一タグ")]
     sm, sn = _stats2(mn["main"]), _stats2(mn["new"])
     its = []
     its.append(_it("S0", "場面 / 両方で 1 つ検出 / 曖昧を除く（main・新）", f"{len(rows)}", f"{len(P)} / {len(mn['main'])} / {len(mn['new'])}", None))
@@ -816,7 +822,7 @@ def _judge_single(rows, what):
         shn = sum(_is_swap(r) for r in Nn) / len(Nn) if Nn else float("nan")
         shf = sum(_is_swap(_side(r, "main")) for r in Ff) / len(Ff) if Ff else 0.0
         its.append(_it("S13", f"20〜30 px: 新しく印が付いた検出（N {len(Nn)}）の取り違えの割合が、main で印が付いた検出（F {len(Ff)}）以上",
-                       f"F {shf:.4f}", f"N {shn:.4f}", bool(Nn) and shn >= shf, ">= F"))
+                       f"F {shf:.4f}", f"N {shn:.4f}", bool(Nn) and bool(Ff) and shn >= shf, ">= F"))
         Nall = [r for r in P if r["amb"] and not r["main"]["amb"]]
         by = lambda S, w: " ".join(f"{nm}:{_f3(_rate([_side(r, w) for r in S if lo <= r['px'] <= hi]))}" for nm, (lo, hi) in SIZE_CLASSES.items())
         its.append(_it("S14", "新しく印が付いた検出の数・c95・最初の解が 5 度超ずれている割合、大きさ別の印の率（報告）", by(P, "main"),
@@ -851,7 +857,7 @@ def judge_layout(rows, what="layout"):
     # Y0: 両方で複数枚の解（1 枚に落ちない）の場面は、誤差の見積もりが main と完全一致する
     P0 = [r for r in rows if ok2(r) and r.get("used", 0) >= 2 and r["main"].get("used", 0) >= 2]
     bad = sum(r["d2"] != r["main"]["d2"] or r["z"] != r["main"]["z"] or r["amb"] != r["main"]["amb"] for r in P0)
-    its.append(_it("Y0", f"{nm}: 複数枚の解（両方で 1 枚に落ちない場面 {len(P0)}）で d2・z・amb が main と完全一致、不一致 / {len(P0)}", "-", str(bad), bad == 0))
+    its.append(_it("Y0", f"{nm}: 複数枚の解（両方で 1 枚に落ちない場面 {len(P0)}）で d2・z・amb が main と完全一致、不一致 / {len(P0)}。0 件は不合格", "-", str(bad), bad == 0 and bool(P0)))
     # Y0b: 検出した配置内のタグを 1 枚ずつ Layout.pose に渡した結果（使ったタグ 1 枚）。姿勢・cov は main と完全一致、印は減らず、
     # Layout の印は同じタグの Detection.pose_cov の印と一致（main・新とも）。該当 0 件は不合格。
     pairs = [(a, b) for r in rows if "one" in r and "one" in r["main"] for a, b in zip(r["one"], r["main"]["one"])
@@ -919,7 +925,7 @@ def judge_what(what, rows):
         its = judge_dark(rows)
     else:
         its = []
-    return its + _exact_items(rows, probe_pose=what != "calib")
+    return its + _exact_items(rows, probe_pose=what != "calib", what=what)
 
 
 def judge_bend(M, N):
@@ -943,10 +949,10 @@ def judge_bend(M, N):
     badc = sum(not eq(a["cov"], b["cov"]) for a, b in zip(M, N))
     chg = sum(bool(a["amb"]) != bool(b["amb"]) for a, b in zip(M, N))
     off = sum(bool(a["amb"]) and not bool(b["amb"]) for a, b in zip(M, N))
-    return [_it("B1", f"曲がった紙: 円筒を使ったタグ {len(un)} 枚（全 {len(N)} 枚）の回転の被覆が main -{c['vs']} 以上", _f3(cm), _f3(cn), cn >= cm - c["vs"]),
-            _it("B2", f"曲がった紙: pose・poses が完全一致、不一致 / {len(N)}", "-", str(bad), bad == 0),
-            _it("B3", f"曲がった紙: pose_cov の 6x6 の不一致 / {len(N)}", "-", str(badc), badc == 0),
-            _it("B3b", f"曲がった紙: 印が変わった画像（報告）と、印あり → なしの数 / {len(N)}", "-", f"変化 {chg}、印あり → なし {off}", off == 0)]
+    return [_it("B1", f"曲がった紙: 円筒を使ったタグ {len(un)} 枚（全 {len(N)} 枚）の回転の被覆が main -{c['vs']} 以上", _f3(cm), _f3(cn), bool(un) and cn >= cm - c["vs"]),
+            _it("B2", f"曲がった紙: pose・poses が完全一致、不一致 / {len(N)}", "-", str(bad), bad == 0 and bool(N)),
+            _it("B3", f"曲がった紙: pose_cov の 6x6 の不一致 / {len(N)}", "-", str(badc), badc == 0 and bool(N)),
+            _it("B3b", f"曲がった紙: 印が変わった画像（報告）と、印あり → なしの数 / {len(N)}", "-", f"変化 {chg}、印あり → なし {off}", off == 0 and bool(N))]
 
 
 def rot3(r):

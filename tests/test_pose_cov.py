@@ -446,3 +446,40 @@ def test_layout_of_several_tags_has_no_stretch_step(monkeypatch):
     monkeypatch.setattr(_cov, "STEP_LO", 1.0)
     assert not np.allclose(one, d.pose_cov(K, None, SIZE)[0])        # a single tag does depend on it
     assert np.array_equal(p.cov, lay.pose(dets, K).cov)              # several tags do not
+
+
+def _second_solution_at(d, deg, k=0):
+    """`sols` of `d` whose other solution is the first one turned by `deg` degrees about the camera x axis, with the same rms."""
+    sols = d.poses(K, None, SIZE)
+    r, t, rms = sols[k]
+    r2 = cv2.Rodrigues(rodr([np.radians(deg), 0, 0]) @ _cov._rot(r))[0].ravel()
+    out = [sols[k], (r2, t, rms)]
+    return out if k == 0 else out[::-1]
+
+
+@pytest.mark.parametrize("deg,flagged", [(2.9, False), (3.1, True)])
+def test_rotation_rule_has_its_edge_at_three_degrees_inside_the_range(monkeypatch, deg, flagged):
+    """#257: with the 95% range out of the way (it contains the other solution), only the rotation decides; exactly
+    `AMB_ROT_DEG` is not enough (more than 3 degrees)."""
+    d, _, _ = detect_one(55, 20, seed=4)
+    monkeypatch.setattr(_cov, "CHI2_95", 1e12)
+    for k in (0, 1):                                      # also for the second solution (the k = 1 path of Tracker.pose_cov)
+        sols = _second_solution_at(d, deg, k)
+        assert _cov.pose_cov(d, K, None, SIZE, sols, k)[1] is flagged
+
+
+def test_other_solution_inside_the_range_and_close_in_rotation_is_not_flagged():
+    d, _, _ = detect_one(55, 20, seed=4)
+    sols = _second_solution_at(d, 0.02)
+    assert _cov.pose_cov(d, K, None, SIZE, sols, 0)[1] is False
+
+
+def test_tracker_cov_flag_is_the_same_for_the_second_solution():
+    img = scene(24, 20, blur=1.5, noise=5, seed=0)[0]
+    trk = st.Tracker(K=K, size=SIZE)
+    d, = trk.update(img)
+    e, sols, k = trk._cov_src[id(d)]
+    assert len(sols) == 2
+    flags = [_cov.pose_cov(e, K, None, SIZE, sols, kk)[1] for kk in (0, 1)]
+    assert flags == [True, True]
+    assert trk.pose_cov(d)[1] is True

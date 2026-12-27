@@ -70,8 +70,8 @@ class LayoutPose:
             the `Detection.pose_cov` of that tag moved to the layout frame.
         ambiguous: for several tags, True when another candidate pose of the layout (at least 3 degrees away in rotation,
             from the other plane solution of a tag) is outside the 95% range of `cov` and its residual does not rule it
-            out. When the layout falls back to one tag, it is the `Detection.pose_cov` flag of that tag: the other plane
-            solution is outside the 95% range, or more than 3 degrees away in rotation even inside it.
+            out. When the layout falls back to one tag, it is the `Detection.pose_cov` flag of that tag: the reprojection error cannot rule out the other plane
+            solution, and that solution is outside the 95% range or more than 3 degrees away in rotation even inside it.
     """
     __slots__ = ("rvec", "tvec", "ids", "rejected", "rms", "scale", "cov", "ambiguous")
 
