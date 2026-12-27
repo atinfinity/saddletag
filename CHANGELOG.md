@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.2](https://github.com/atinfinity/saddletag/compare/v0.8.1...v0.8.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* pose_cov() の並進の見積もりを実際の誤差に近づける ([#258](https://github.com/atinfinity/saddletag/issues/258)) ([6fda81f](https://github.com/atinfinity/saddletag/commit/6fda81f7bfb9812015c1085fb3f0e4c0b55bade8))
+* 強くぼけたタグを直線のブレと読み違えて向きがずれるのを直す ([#254](https://github.com/atinfinity/saddletag/issues/254)) ([b064a74](https://github.com/atinfinity/saddletag/commit/b064a745b1df8faf8d8976fcf1e11166369dedae))
+
 ## [0.8.1](https://github.com/atinfinity/saddletag/compare/v0.8.0...v0.8.1) (2026-12-27)
 
 
