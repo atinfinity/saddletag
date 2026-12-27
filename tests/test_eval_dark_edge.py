@@ -216,7 +216,7 @@ def test_a_missing_seed(out):
 
 
 def test_a_seed_not_asked_for_is_an_error_without_final(out):
-    assert _sum(out, seeds=(8840013,)) == 2
+    assert _sum(out, seeds=(8850017,)) == 2
     assert _sum(out, seeds=(1,)) == 2
 
 
@@ -375,7 +375,7 @@ def test_no_dense_isotropic_detection_to_compare_in_b6(out):
 
 
 def test_gen_refuses_a_non_tuning_seed_without_final(tmp_path):
-    assert E.main(["gen", "--label", "main", "--seeds", "8840013", "--out", str(tmp_path), "--cond", E.CONDS[0].name, "--per", "1"]) == 2
+    assert E.main(["gen", "--label", "main", "--seeds", "8850017", "--out", str(tmp_path), "--cond", E.CONDS[0].name, "--per", "1"]) == 2
     assert not list(tmp_path.iterdir())
 
 

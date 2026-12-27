@@ -2664,19 +2664,26 @@ class _Model:
             g = self._g = _grid(self.mask)
         return g
 
+    def dark_on(self, sigma):
+        """True when some side of the quiet zone is dark enough for `align_dark` to act (`EDGE_GATE`)."""
+        c = getattr(self, "_dk", None)
+        if c is None or c[0] != sigma:
+            c = self._dk = (sigma, float(np.abs(self.edge_rho(sigma)).max()) >= EDGE_GATE)
+        return c[1]
+
     def align_dark(self, sigma):
-        """`align` for an isotropic blur with the brightness outside the quiet zone solved along (see `_dense`).
-        The score, fit and blur are not touched; only the corners change. Falls back to `align`."""
-        grid, W0 = self._grid(), None
-        if float(np.abs(self.edge_rho(sigma)).max()) < EDGE_GATE:
-            E, s = np.zeros((0, len(self._edge_geo()[0])), np.float32), sigma
-        else:
-            s = self.edge_sigma(sigma)
-            E = self._edge_bases(s)
-            W0 = _ic_align(self._model(sigma), self.real, self.mask, grid=grid)
-            if W0 is None:
-                return None
-        W = _ic_align_dark(self._model(s), self.real, self.mask, E, W0=W0, grid=grid)
+        """`align` for an isotropic blur, with the brightness outside the quiet zone solved along (see `_dense`).
+        Outside the gate (`dark_on` is False) it is `align`, bit for bit. Inside, it starts from the plain alignment and
+        changes only the size of the tag, about the centre of the crop. The score, fit and blur are not touched; only
+        the corners change. Returns None when the plain alignment fails, and falls back to `align` when the dark one does."""
+        if not self.dark_on(sigma):
+            return self.align(sigma)
+        grid = self._grid()
+        W0 = _ic_align(self._model(sigma), self.real, self.mask, grid=grid)
+        if W0 is None:
+            return None
+        s = self.edge_sigma(sigma)
+        W = _ic_align_dark(self._model(s), self.real, self.mask, self._edge_bases(s), W0, grid=grid)
         if W is None:
             return self.align(sigma)
         return np.linalg.inv(self.G) @ W @ self.G @ self.H
@@ -2764,15 +2771,12 @@ def _proj(A):
     return A, np.linalg.inv(G)
 
 
-def _ic_align_dark(tmpl, real, mask, E, *, W0=None, grid=None, iters=10):
-    """`_ic_align` with the offset, the rows of `E` (the brightness outside each side) and the blur width
-    (the template's Laplacian) solved along instead of normalised away, and the gain (the template itself)
-    taken out of the Jacobian. Rows are projected out of both the residual and the Jacobian.
-    With rows of `E` (a dark surround) it starts from `W0`, the plain alignment, and moves only the size
-    of the tag about the centre of the crop: that is what the dark surround biases, and the tilt, the
-    shear and the shift stay as the plain alignment found them (the extra unknowns would otherwise scatter
-    them, and a small tag picks the wrong one of its two pose solutions more often). Without `E` all eight
-    parameters move, from the identity."""
+def _ic_align_dark(tmpl, real, mask, E, W0, *, grid=None, iters=10):
+    """The plain alignment `W0` refined with the offset, the rows of `E` (the brightness outside each side) and the blur
+    width (the template's Laplacian) solved along instead of normalised away, and the gain (the template itself) taken
+    out of the Jacobian. Only one parameter moves: the size of the tag, about the centre of the crop. That is what a
+    dark surround biases. The tilt, the shear and the shift stay as `W0` has them: moving them too lets the extra
+    unknowns scatter them, and a small tag then picks the wrong one of its two pose solutions more often."""
     h, w = tmpl.shape
     idx, x, y, cx, cy, s = grid if grid is not None else _grid(mask)
     n = len(idx)
@@ -2780,44 +2784,32 @@ def _ic_align_dark(tmpl, real, mask, E, *, W0=None, grid=None, iters=10):
         return None
     gx = cv2.Sobel(tmpl, cv2.CV_32F, 1, 0, ksize=3).ravel()[idx] * np.float32(s / 8.0)
     gy = cv2.Sobel(tmpl, cv2.CV_32F, 0, 1, ksize=3).ravel()[idx] * np.float32(s / 8.0)
-    if W0 is None:
-        q = -(gx * x + gy * y)
-        J = np.stack([gx * x, gx * y, gx, gy * x, gy * y, gy, q * x, q * y])
-    else:
-        J = (gx * x + gy * y)[None]                         # the scale about the centre of the crop
+    J = gx * x + gy * y
     t0 = tmpl.ravel()[idx]
     lap = cv2.Laplacian(tmpl, cv2.CV_32F, ksize=3).ravel()[idx]
     A, Gi = _proj(np.vstack([np.ones((1, n), np.float32), E, lap[None]]))
     Gi32 = Gi.astype(np.float32)
-    Jp = J - ((J @ A.T) @ Gi32) @ A
+    Jp = J - ((A @ J) @ Gi32) @ A
     t0p = t0 - ((A @ t0) @ Gi32) @ A
     tt = float(t0p @ t0p)
-    t0u = t0p / np.float32(math.sqrt(max(tt, 1e-12)))
-    Jp = Jp - np.outer(Jp @ t0u, t0u)
-    try:
-        Hinv = np.linalg.inv((Jp @ Jp.T).astype(np.float64) + 1e-9 * np.eye(len(J)))
-    except np.linalg.LinAlgError:
-        return None
-    Jt0 = (Jp @ t0p).astype(np.float64)
+    Jp = Jp - (Jp @ t0p) / np.float32(max(tt, 1e-12)) * t0p      # the gain is solved along: no part of J along the template
+    jj = float(Jp @ Jp) + 1e-9
     Nm = np.array([[1 / s, 0, -cx / s], [0, 1 / s, -cy / s], [0, 0, 1]])
     Ni = np.array([[s, 0, cx], [0, s, cy], [0, 0, 1]])
-    P = np.eye(3) if W0 is None else W0 / W0[2, 2]
+    P = W0 / W0[2, 2]
     flags = cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP
     for _ in range(iters):
         iw = cv2.warpPerspective(real, P, (w, h), flags=flags, borderMode=cv2.BORDER_REPLICATE).ravel()[idx]
         qi = (A @ iw).astype(np.float64)
         ii = max(float(iw @ iw) - float(qi @ Gi @ qi), 1e-9)
         g = math.sqrt(tt / ii)
-        dp = Hinv @ ((g * (Jp @ iw)).astype(np.float64) - Jt0)
-        if W0 is not None:
-            dp = np.array([dp[0], 0, 0, 0, dp[0], 0, 0, 0])
-        dWi = _inv3(np.array([[1 + dp[0], dp[1], dp[2]], [dp[3], 1 + dp[4], dp[5]], [dp[6], dp[7], 1.0]]))
+        d = g * float(Jp @ iw) / jj
+        dWi = _inv3(np.array([[1 + d, 0, 0], [0, 1 + d, 0], [0, 0, 1.0]]))
         if dWi is None:
             return None
         P = P @ Ni @ dWi @ Nm
         P /= P[2, 2]
-        if (abs(dp[0]) + abs(dp[1]) + abs(dp[2]) + abs(dp[3]) + abs(dp[4]) + abs(dp[5])
-                + 2 * (abs(dp[6]) + abs(dp[7]))) * s < IC_EPS:
+        if 2 * abs(d) * s < IC_EPS:
             break
     return P
 
@@ -2888,6 +2880,7 @@ def _dense(gray, d, H, mpx):
         # image and the other aligner keep the plain alignment)
         dark = it == ROUNDS - 1 and L <= 0 and not m.clipped and ALIGNER == "ic"
         H2 = m.align_dark(s) if dark else m.align(s)
+        dark = dark and m.dark_on(s)                             # outside the gate `align_dark` is `align`: nothing to re-judge
         pre = H1                                                 # where the plain alignment would have started
         if H2 is None:
             if it > 0 and coarse_first:

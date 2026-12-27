@@ -10,7 +10,7 @@ B8 (速さ) は time が `detect` 1 枚の時間を測り、sum が読む。
   python benchmarks/eval_dark_edge.py sum --seeds 777 778 --out DIR [--skip-time] [--final]
 
 gen は --part I/N (条件を N 組に分けた I 番目) と --groups (B1 B2 B3 B4 B5 B9 B11) で分けて並列に回せる。1 つの乱数・1 つの組で 1 分ほど。
-time は 1 スレッドで、ほかに CPU を使う処理がない状態で単独で回す (SPEED_LOCK などは呼ぶ側で置く)。main と new を交互に、3 回ずつ以上 (--pass-id を変える)。
+time は 1 スレッドで、ほかに CPU を使う処理がない状態で単独で回す (SPEED_LOCK などは呼ぶ側で置く)。time は必ず main、new、main、new … の順に、3 回ずつ以上 (--pass-id を変える。順が違うと sum が拒否する)。
 調整用でない乱数 (TUNING_SEEDS 以外) は --final が要る。sum の --final は FINAL_SEEDS の 3 つ全部がそろい、全条件・全枚数・時間のデータがあるときだけ判定する。
 sum の終了コード: 0 = 全部通った、1 = 外れた (表は出す)、2 = データの不備 (乱数・条件・枚数がそろわない、重複、同じ画像でない、src が同じ・混ざっている、
 判定する数が 0、--final で時間がない、など)。
@@ -35,7 +35,7 @@ import saddletag as st  # noqa: E402
 
 cv2.setNumThreads(1)
 TUNING_SEEDS = (777, 778, 246801, 7730011, 7730029)
-FINAL_SEEDS = (8840013, 8840037, 8840059)
+FINAL_SEEDS = (8850017, 8850041, 8850071)
 W, H, SIZE, SS, PPM = 640, 480, 0.05, 3, 16
 K = np.array([[600.0, 0, 319.5], [0, 600.0, 239.5], [0, 0, 1]])
 NOISE = 2.0

@@ -250,15 +250,52 @@ def test_gate_opens_only_for_a_dark_surround(bg, opens, calls):
         assert calls["sigma"] == 0
 
 
-def test_closed_gate_does_not_re_measure_the_blur_nor_use_the_bases(monkeypatch):
+def test_closed_gate_does_not_run_the_dark_solve_and_an_open_one_starts_from_the_plain_alignment(monkeypatch):
     seen = []
     orig = st._ic_align_dark
-    monkeypatch.setattr(st, "_ic_align_dark", lambda t, r, m, E, **k: (seen.append(len(E)), orig(t, r, m, E, **k))[1])
-    for bg, rows in ((255, 0), (0, 4)):
+    monkeypatch.setattr(st, "_ic_align_dark", lambda t, r, m, E, W0, **k: (seen.append((len(E), W0.shape)), orig(t, r, m, E, W0, **k))[1])
+    for bg, want in ((255, []), (0, [(4, (3, 3))])):
         seen.clear()
         tid, R, t, img = _scene(bg=bg)
-        _mine(img, tid)
-        assert seen == [rows]
+        d = _mine(img, tid)
+        assert seen == want
+        assert (d._pre is not None) == bool(want)
+
+
+def _gate_model(bg):
+    tid, R, t, img = _scene(bg=bg)
+    m = _model(img, _mine(img, tid))
+    return m
+
+
+def test_outside_the_gate_the_corners_are_those_of_the_plain_alignment_bit_for_bit():
+    for bg in (255, 230):
+        m = _gate_model(bg)
+        assert not m.dark_on(1.5)
+        assert np.array_equal(m.align_dark(1.5), m.align(1.5))
+    assert _gate_model(0).dark_on(1.5)
+
+
+def test_a_failed_plain_alignment_gives_none(monkeypatch):
+    m = _gate_model(0)
+    assert m.dark_on(1.5)
+    monkeypatch.setattr(st, "_ic_align", lambda *a, **k: None)
+    assert m.align_dark(1.5) is None
+
+
+def test_inside_the_gate_only_the_size_about_the_centre_of_the_crop_moves():
+    m = _gate_model(0)
+    s = m.edge_sigma(1.5)
+    grid = st._grid(m.mask)
+    W0 = st._ic_align(m._model(1.5), m.real, m.mask, grid=grid)
+    P = st._ic_align_dark(m._model(s), m.real, m.mask, m._edge_bases(s), W0, grid=grid)
+    _, _, _, cx, cy, sc = grid
+    Nm = np.array([[1 / sc, 0, -cx / sc], [0, 1 / sc, -cy / sc], [0, 0, 1]])
+    Ni = np.array([[sc, 0, cx], [0, sc, cy], [0, 0, 1]])
+    Q = Nm @ np.linalg.inv(W0 / W0[2, 2]) @ P @ Ni
+    Q /= Q[2, 2]
+    assert np.abs(Q - np.diag([Q[0, 0], Q[0, 0], 1.0])).max() < 1e-9
+    assert 1e-4 < abs(Q[0, 0] - 1) < 0.2
 
 
 # ---- a flat tag is not a bent sheet (the corners of the edge are read only where the plain alignment sees a bend too) ----
@@ -356,11 +393,12 @@ def test_the_plain_alignment_starts_where_the_last_round_did_while_h_is_its_resu
 def test_the_plain_alignment_reproduces_the_one_before_the_fix():
     """Bit for bit: the `H` that `_dense`'s last round made without `align_dark`, for dark-surround tags of several blurs."""
     n = 0
-    for name, i in (("m1_50px_b1.5_bg0", 3), ("m1_50px_b1.5_bg0", 9), ("m2_50px_b3_bg0", 1), ("m1_50px_b3_bg255", 2)):
+    for name, i in (("m1_50px_b1.5_bg0", 3), ("m1_50px_b1.5_bg0", 9), ("m2_50px_b3_bg0", 1), ("m1_50px_b3_bg255", 2),
+                    ("m1_50px_b2.25_bg0", 4), ("m1_50px_b0.6_bg110", 5)):
         tid, R, t, img = ede.scene(ede.BY_NAME[name], 778, i)
         d = _mine(img, tid)
         if d._pre is None:
-            continue
+            continue                              # outside the gate there is no second look: `H` is the plain one already
         n += 1
         assert np.array_equal(st._plain_H(img, d), _old_H(img, tid))
     assert n >= 3
