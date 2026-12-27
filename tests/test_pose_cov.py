@@ -127,6 +127,22 @@ def test_ambiguous():
     assert d.pose_cov(K, None, SIZE)[1] is True
 
 
+@pytest.mark.parametrize("seed,i", [(777, 2864), (9920003, 2832), (778, 311)])
+def test_swapped_tilt_inside_a_wide_covariance_is_still_flagged(seed, i):
+    """#257: small blurred tags whose covariance is so wide that it contains the other solution (20-36 degrees away) returned
+    the wrong tilt without a flag. These scenes are from the tuning seeds of eval_pose_cov (single, 20-24 px, blur 1.5)."""
+    cv2.setRNGSeed((seed * 100003 + i) % 2147483647)
+    img, tid, R0, t0, row = ev.single_scene(seed, i, "single")
+    d, = [d for d in st.detect(img) if d.id == tid]
+    sols = d.poses(K, None, SIZE)
+    rot = [np.degrees(np.linalg.norm(ev.err6(s[0], s[1], R0, t0)[:3])) for s in sols]
+    assert len(sols) == 2 and rot[0] > 5 > rot[1]                # the first solution has the wrong tilt
+    cov, amb = d.pose_cov(K, None, SIZE)
+    e = _cov._err6(sols[1][0], sols[1][1], _cov._rot(sols[0][0]), sols[0][1])
+    assert e @ np.linalg.solve(cov, e) < _cov.CHI2_95            # inside the 95% range, so the old test did not flag it
+    assert amb is True
+
+
 def test_pose_calls_are_not_changed_and_nothing_is_modified():
     d, _, _ = detect_one(55, 40, seed=7)
     before = (d.pose(K, None, SIZE), d.poses(K, None, SIZE), d.saddles.copy(), d.H.copy(), d.corners.copy())

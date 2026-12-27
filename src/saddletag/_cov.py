@@ -28,6 +28,8 @@ STEP_LO, STEP_Q0, STEP_Q1 = 0.25, 0.25, 0.45   # stretch term of a dense fit: fa
 STEP_LINE = 1.0   # straight-blur length (modules) from which the step is not applied
 AMB_T = 3.5                          # ambiguous when the other solution is within this many sigma (per coordinate) in residual ... (#229: 2.5 * sqrt(2), the value for the old sigma)
 CHI2_95 = 12.59                      # ... and outside the 95% range (6 dof) of the covariance
+AMB_ROT_DEG = 3.0                    # ... or (single tag) at least this many degrees away in rotation, even inside the range: a wide covariance
+                                     # (small or blurred tag, hidden side) contains the other solution and still cannot tell which one is right (#257)
 
 
 def _rot(r):
@@ -115,7 +117,7 @@ def pose_cov(d, K, dist, size, sols, k=0):
         T = (rms2 - rms) * np.sqrt(n) / si
         if T < AMB_T:
             e = _err6(r2, t2, _rot(r), t)
-            amb = bool(e @ np.linalg.solve(C, e) > CHI2_95)
+            amb = bool(e @ np.linalg.solve(C, e) > CHI2_95 or np.degrees(np.linalg.norm(e[:3])) > AMB_ROT_DEG)
     return C, amb
 
 
