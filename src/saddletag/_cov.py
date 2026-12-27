@@ -49,15 +49,16 @@ def stretch_step(q):
     return STEP_LO + (1.0 - STEP_LO) * x * x * (3.0 - 2.0 * x)
 
 
-def _sigmas(d, rms, n):
-    """(independent, common shift, common stretch) of the image points of `d`, px. `rms`: reprojection RMS of the fit."""
+def _sigmas(d, rms, n, step=True):
+    """(independent, common shift, common stretch) of the image points of `d`, px. `rms`: reprojection RMS of the fit.
+    `step=False` leaves the stretch term without the small-q factor."""
     sres = rms * np.sqrt(n / max(2 * n - 6, 1))     # `rms` is the RMS of the 2-D point error, so one coordinate is 1/sqrt(2) of it
     if _is_measured(d):
         return max(sres, MEAS_FLOOR), MEAS_SHIFT, MEAS_STRETCH
     s = BLUR_NONE if d.blur is None else max(float(np.hypot(d.blur[0], d.blur[1] / np.sqrt(12.0))), BLUR_MIN)
     m = float(_geom(d.H)[1])
     wi, wc = (WEAK_IND, WEAK_COMMON) if getattr(d, "_weak", False) else (1.0, 1.0)
-    st = 1.0 if d.blur is None or d.blur[1] >= STEP_LINE or getattr(d, "_weak", False) else stretch_step(s / m)
+    st = 1.0 if not step or d.blur is None or d.blur[1] >= STEP_LINE or getattr(d, "_weak", False) else stretch_step(s / m)
     return (float(np.hypot(sres, wi * IND_COEF * s ** IND_S / m ** IND_M)), wc * SHIFT_COEF * s ** SHIFT_S / m ** SHIFT_M,
             st * wc * STRETCH_COEF * s ** STRETCH_S / m ** STRETCH_M)
 

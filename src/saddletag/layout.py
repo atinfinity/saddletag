@@ -350,7 +350,8 @@ class Layout:
         rej = tuple(sorted(set(dup) | {u.id for u, k in zip(use, kb) if not k}))
         sig = np.zeros((T, 3))
         for i in np.flatnonzero(kb):
-            sig[i] = _sigmas(use[i], float(rms[b][i]), int(ns[i]))
+            # no small-q step here: the sigmas of several tags already fit (the step would make them too small)
+            sig[i] = _sigmas(use[i], float(rms[b][i]), int(ns[i]), step=False)
         cov = layout_cov(R[b], t[b], s[b], C, D, f, ti, kb, sig)
         amb = False
         si = float(np.sqrt((ns[kb] * sig[kb, 0] ** 2).sum() / ns[kb].sum()))

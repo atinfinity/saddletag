@@ -414,3 +414,19 @@ def test_layout_of_one_tag_runs_poses_once(monkeypatch):
     monkeypatch.setattr(st.Detection, "_poses_ev", lambda self, *a: calls.append(1) or orig(self, *a))
     lay.pose([d], K)
     assert len(calls) == 1
+
+
+def test_layout_of_several_tags_has_no_stretch_step(monkeypatch):
+    lay = st.Layout.grid([[0, 1], [2, 3]], 0.04, 0.25)
+    R0, t0 = rodr([0.3, -0.2, 0.1]), np.array([0.01, 0.0, 0.5])
+    tags = [(i,) + lay._tags[i][:2] + (0.04,) for i in lay.ids]
+    img = ev.L.render(tags, R0, t0, 0.8, 2, np.random.default_rng(5), 110.0)
+    dets = st.detect(img)
+    p = lay.pose(dets, K)
+    assert len(p.ids) >= 3
+    d = next(d for d in dets if d.id == p.ids[0])
+    assert float(_cov._geom(d.H)[1]) > 0 and 0.8 / float(_cov._geom(d.H)[1]) < _cov.STEP_Q0   # the step would apply to one tag
+    one = d.pose_cov(K, None, SIZE)[0]
+    monkeypatch.setattr(_cov, "STEP_LO", 1.0)
+    assert not np.allclose(one, d.pose_cov(K, None, SIZE)[0])        # a single tag does depend on it
+    assert np.array_equal(p.cov, lay.pose(dets, K).cov)              # several tags do not
