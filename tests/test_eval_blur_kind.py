@@ -20,6 +20,7 @@ CORNERS = np.array([[0.0, 0], [10, 0], [10, 10], [0, 10]])
 
 @pytest.fixture(autouse=True)
 def small(monkeypatch):
+    monkeypatch.setattr(E, "ISSUE", 248)         # `main` sets it from --issue
     """Few scenes per condition: enough for the file logic, quick."""
     monkeypatch.setattr(E, "PER", 12)
     monkeypatch.setattr(E, "C7_N", 14)
@@ -443,3 +444,196 @@ def test_final_makes_the_lock_only_for_the_time_passes_and_removes_it(tmp_path, 
     a, b = tmp_path / "a", tmp_path / "b"
     assert E.main(["final", "--rehearsal", "--seeds", "777", "778", "246801", "--main-src", str(a), "--new-src", str(b), "--out", str(tmp_path / "o"), "--lock", str(lock)]) == 0
     assert all(held == (kind == "time") for kind, held in seen) and any(k == "time" for k, _ in seen) and not lock.exists()
+
+
+# ---------------------------------------------------------------- #253 (--issue 253: judge253)
+def _target(c):
+    """The 'target' of #253: margin 1, background 0 or 110, a line of 4, 6 or 8 px."""
+    return c.name in E.r_names(1.0, ("0", "110"), (4, 6, 8))
+
+
+def _both253(out, new_fix=None, main_fix=None, seeds=SEEDS):
+    """main reads the target conditions of R as isotropic (a bad pose), new as a line (a good pose); everything else is the same."""
+    def main(s, c, seed, i, row):
+        if s == "R" and _target(c):
+            row = _row(s, c, seed, i, "iso", rot=3.0, z=2.0, cerr=1.0)
+        return (main_fix or (lambda *a: a[-1]))(s, c, seed, i, row)
+
+    def new(s, c, seed, i, row):
+        row = _row(s, c, seed, i, _kinds(s), rot=0.2, z=0.0, cerr=0.1)
+        return (new_fix or (lambda *a: a[-1]))(s, c, seed, i, row)
+    for seed in seeds:
+        _dump(out, "main", seed, _rows([seed], main))
+        _dump(out, "new", seed, _rows([seed], new))
+
+
+def _sum253(out, capsys, *extra, seeds=SEEDS):
+    code = E.main(["sum", "--issue", "253", "--out", str(out), "--seeds", *map(str, seeds), "--skip-fp", "--skip-time", "--skip-de", *extra])
+    return code, capsys.readouterr()
+
+
+def _failed(o, start):
+    return any(line.startswith(start) and "外れ" in line for line in o.out.splitlines())
+
+
+def test_253_isotropic_to_line_passes_and_every_group_is_judged(tmp_path, capsys):
+    _both253(tmp_path)
+    code, o = _sum253(tmp_path, capsys)
+    assert code == 0, o.out
+    for cid in ("A1", "A2", "A3", "A4", "A5", "A6", "B1", "B2", "B3", "B4", "B5", "K1", "K2", "K3", "K4", "G1", "N1", "N2", "S1"):
+        assert f"\n{cid} | " in o.out, cid
+    assert "iso→line" in o.out
+
+
+def test_253_still_isotropic_fails_a(tmp_path, capsys):
+    def keep(s, c, seed, i, row):
+        return _row(s, c, seed, i, "iso", rot=3.0, z=2.0, cerr=1.0) if s == "R" and _target(c) else row
+    _both253(tmp_path, new_fix=keep)
+    code, o = _sum253(tmp_path, capsys)
+    assert code == 1 and _failed(o, "A1 | ") and _failed(o, "A3 | ")
+
+
+def test_253_line_to_isotropic_fails_k4(tmp_path, capsys):
+    def turn(s, c, seed, i, row):
+        return _row(s, c, seed, i, "iso") if s == "R" and not _target(c) else row
+    _both253(tmp_path, new_fix=turn)
+    code, o = _sum253(tmp_path, capsys)
+    assert code == 1 and _failed(o, "K4 | ")
+
+
+def test_253_isotropic_read_with_other_corners_fails_k2(tmp_path, capsys):
+    def move(s, c, seed, i, row):
+        if s == "N" and i == 0 and seed == SEEDS[0]:
+            row["dets"] = [(row["dets"][0][0], "iso", row["dets"][0][2] + 0.01)]
+        return row
+    _both253(tmp_path, new_fix=move)
+    code, o = _sum253(tmp_path, capsys)
+    assert code == 1 and _failed(o, "K2 | 等方 → 等方")
+
+
+def test_253_a_line_that_moves_more_than_a_pixel_fails_k3(tmp_path, capsys):
+    def move(s, c, seed, i, row):
+        if s == "R" and not _target(c) and i == 0 and seed == SEEDS[0]:
+            row["dets"] = [(row["dets"][0][0], "line", row["dets"][0][2] + 1.5)]
+        return row
+    _both253(tmp_path, new_fix=move)
+    code, o = _sum253(tmp_path, capsys)
+    assert code == 1 and _failed(o, "K3 | 直線 → 直線の四隅")
+
+
+def test_253_ordinary_tags_read_as_lines_are_limited(tmp_path, capsys):
+    def lines(s, c, seed, i, row):
+        return _row(s, c, seed, i, "line") if s == "N" and i < 3 else row
+    _both253(tmp_path, new_fix=lines)
+    code, o = _sum253(tmp_path, capsys)
+    assert code == 1 and _failed(o, "N1 | N ("), o.out
+
+
+def test_253_more_motion_searches_than_twice_fail_s1(tmp_path, capsys):
+    def calls(s, c, seed, i, row):
+        if s == "N":
+            row["calls"] = (3, 3)
+        return row
+    _both253(tmp_path, new_fix=calls)
+    code, o = _sum253(tmp_path, capsys)
+    assert code == 1 and _failed(o, "S1 | N:")
+
+
+def test_253_time_has_the_two_new_conditions(tmp_path, capsys):
+    assert [n for n, *_ in E.TIME_CONDS][-2:] == ["tline_m1", "tn30"] and len(E.TIME_CONDS) == 9
+    _both253(tmp_path)
+    _time_files(tmp_path)
+    args = ["sum", "--issue", "253", "--out", str(tmp_path), "--seeds", *map(str, SEEDS), "--skip-fp", "--skip-de"]
+    code, o = E.main(args), capsys.readouterr()
+    assert code == 0 and "T | tline_m1" in o.out and "T | tn30" in o.out, o.out
+    for name, extra, ok in (("tline_m1", 2.0, True), ("tline_m1", 3.0, False), ("tn30", 0.5, True), ("tn30", 1.0, False)):
+        for f in pathlib.Path(tmp_path).glob("blurkind_time_new_*.pkl"):
+            d = pickle.load(open(f, "rb"))
+            d["ms"][name] = [2.0 + extra] * E.TIME_PER
+            pickle.dump(d, open(f, "wb"))
+        code, o = E.main(args), capsys.readouterr()
+        assert (code == 0) == ok and _failed(o, f"T | {name}") == (not ok), (name, extra, o.out)
+        _time_files(tmp_path)
+
+
+def test_253_the_first_issue_still_reads_only_its_seven_time_conditions(tmp_path, capsys):
+    _both(tmp_path)
+    _time_files(tmp_path)
+    code, o = (E.main(["sum", "--out", str(tmp_path), "--seeds", *map(str, SEEDS), "--skip-fp", "--skip-de"]), capsys.readouterr())
+    assert code == 0 and "tline_m1" not in o.out and "tn30" not in o.out
+
+
+def test_253_dark_edge_rows(tmp_path, capsys):
+    args = ["sum", "--issue", "253", "--out", str(tmp_path), "--seeds", *map(str, SEEDS), "--skip-fp", "--skip-time"]
+    _both253(tmp_path)
+
+    def b9_line(c, seed, i, row):                      # the real straight blur: main reads it as isotropic, new as a line
+        return _de_row(c, seed, i, "line", z=0.1, rot=0.2) if "B9" in c.groups else row
+
+    def both(extra=None):
+        def fix(c, seed, i, row):
+            row = b9_line(c, seed, i, row)
+            return extra(c, seed, i, row) if extra else row
+        return fix
+    _de_files(tmp_path, new_fix=both())
+    code, o = E.main(args), capsys.readouterr()
+    assert code == 0 and any(line.startswith("D2 | B9") for line in o.out.splitlines()) and any(line.startswith("D1 B5 | 別の ID") for line in o.out.splitlines()), o.out
+    _de_files(tmp_path)                                  # nothing changed: B9 is not read as fewer isotropic tags
+    code, o = E.main(args), capsys.readouterr()
+    assert code == 1 and _failed(o, "D2 | B9: 等方"), o.out
+
+    def to_line(c, seed, i, row):
+        return _de_row(c, seed, i, "line", z=0.1, rot=0.2) if c.name == B5 and i < 5 else row
+    _de_files(tmp_path, new_fix=both(to_line))
+    code, o = E.main(args), capsys.readouterr()
+    assert code == 0 and "等方 → 直線に変わった検出" in o.out, o.out
+
+    def move(c, seed, i, row):
+        if c.name == B5 and i == 0:
+            row["dets"] = [(row["dets"][0][0], "iso", row["dets"][0][2] + 0.01, row["dets"][0][3])]
+        return row
+    _de_files(tmp_path, new_fix=both(move))
+    code, o = E.main(args), capsys.readouterr()
+    assert code == 1 and _failed(o, "D1 B5 | main が等方"), o.out
+
+
+def test_253_the_label_is_told_by_motion_from_dark(monkeypatch, tmp_path, capsys):
+    """For #253 main also has `_gate_line`: the tree with `MOTION_FROM_DARK` is new (this repository's is)."""
+    assert hasattr(E.st, "MOTION_FROM_DARK")
+    assert E.main(["tree", "--issue", "253", "--label", "main", "--out", str(tmp_path)]) == 2
+    assert "does not match the tree" in capsys.readouterr().err
+    assert E.main(["tree", "--issue", "253", "--label", "new", "--out", str(tmp_path)]) == 0
+    monkeypatch.delattr(E.st, "MOTION_FROM_DARK")
+    assert E.main(["tree", "--issue", "253", "--label", "main", "--out", str(tmp_path)]) == 0
+    capsys.readouterr()
+
+
+def test_the_one_command_check_plans_every_stage_and_keeps_the_limits(tmp_path, capsys):
+    """#253: 最終確認を 1 つの命令で流す（check_line_blur.py）。段の順番、同時 3 本まで、時間の前に単独を待つこと、調整用でない乱数のときの許可を確かめる。"""
+    import check_line_blur as C
+    base = ["--main-src", str(tmp_path / "m"), "--new-src", str(tmp_path / "n"), "--out", str(tmp_path / "o"), "--pose-seeds", "1", "2", "3", "4", "5",
+            "--bend-seeds", "1", "2", "3", "--blur-seeds", "6", "7", "8", "9", "10", "--dry"]
+    assert C.main(base + ["--rehearsal", "--lock", "L"]) == 0
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert [ln.split("]")[0] for ln in lines] == ["[pose_cov 回す", "[pose_cov 回す（曲がった紙）", "[pose_cov 判定", "[blur-kind と時間"]
+    assert "--what single occ layout line layoutbg dark tgt shade" in lines[0] and "--jobs 3" in lines[0] and "--allow-seed" not in lines[0]
+    assert "--what bend" in lines[1] and "--seeds 1 2 3" in lines[1]
+    assert "--kind-changes" in lines[2] and "--bend-seeds 1 2 3" in lines[2] and "--tuning" not in lines[2]
+    assert "--wait-alone" in lines[3] and "--lock L" in lines[3] and "--rehearsal" in lines[3] and "--issue 253" in lines[3] and "--seeds 6 7 8 9 10" in lines[3]
+    assert C.main(base) == 0                                                         # 調整用でない乱数: 許可を付ける
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert "--allow-seed" in lines[0] and "--allow-seed" in lines[1] and "--rehearsal" not in lines[3]
+    with pytest.raises(SystemExit):
+        C.main(base[:-1] + ["--pose-seeds", "1", "2"])                                # 乱数は 5 つ
+    (tmp_path / "o").mkdir()
+    (tmp_path / "o" / "old.txt").write_text("x")
+    with pytest.raises(SystemExit):
+        C.main(base)                                                                  # 前の結果の入った dir は使わない
+
+
+def test_wait_alone_waits_for_other_python_processes(monkeypatch):
+    calls = iter([["python other.py"], ["python other.py"], [], [], [], [], [], [], []])
+    monkeypatch.setattr(E, "other_python", lambda: next(calls))
+    monkeypatch.setattr(E.time, "sleep", lambda s: None)
+    E.wait_alone(quiet=3)
+    assert next(calls, None) == []                                                   # 2 回待って、静かな 3 回で出た（残りは 4 つ）

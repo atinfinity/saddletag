@@ -1,7 +1,7 @@
 """#246: 周りが暗いとき、密な合わせ込みのタグが小さく読まれる(奥行きが遠く出る)のを、最後の合わせ込みで直す。
 
 最後の round の align だけを、余白の外の明るさを未知として一緒に解く `_Model.align_dark` に置き換えた。score・fit・blur・iso と採否は
-今のまま。直線ブレと読んだタグ、白飛びした画像、別の合わせ込み(ECC)は今の `align` のまま。画像は benchmarks/eval_dark_edge.py の合成。
+今のまま。白飛びした画像、別の合わせ込み(ECC)は今の `align` のまま。画像は benchmarks/eval_dark_edge.py の合成。
 """
 import importlib.util
 import pathlib
@@ -195,15 +195,15 @@ def test_score_fit_blur_and_selection_are_those_of_the_plain_alignment(kw, monke
     assert all(g for g in got[0])
 
 
-def test_straight_blur_keeps_the_plain_alignment(monkeypatch):
-    def boom(self, s):
-        raise AssertionError("align_dark ran on a straight-line blur")
-    monkeypatch.setattr(st._Model, "align_dark", boom)
+def test_straight_blur_uses_it_as_well(calls):
+    """A straight blur on a dark surround is aligned with `align_dark` too (#253): its model, with the line, is what is solved."""
     n = 0
     for i in range(4):
+        calls["dark"] = 0
         tid, R, t, img = _scene(i, margin=3, bg=0, blur=0.8, line=12)
         d = _mine(img, tid)
         assert d.blur[1] > 0
+        assert calls["dark"] >= 1       # asked; whether it acts is its gate (dark_on)
         n += 1
     assert n == 4
 

@@ -529,3 +529,250 @@ def test_judge_bend_catches_a_changed_cov_a_removed_flag_and_empty_input():
     assert not any(it[k]["ok"] for k in ("B1", "B2", "B3", "B3b"))
     it = _by_id(ev.judge_bend(M, [_bend_row(i, used=False) for i in range(4)]))   # 円筒を使ったタグが 0 枚
     assert not it["B1"]["ok"]
+
+
+def test_xb1_counts_dense_to_saddle_and_fails_on_zero_rows():
+    """#253: XB1 は、前の版で blur があった検出が新で blur が None（サドル点）に戻った数。0 件でなければ不合格、比べる検出が 0 件も不合格。"""
+    rows = _single_rows(60)
+    assert _by_id(ev.judge_what("single", rows))["XB1"]["ok"]
+    rows[5]["main"]["bn"], rows[5]["bn"] = False, True              # bn は blur が None
+    it = _by_id(ev.judge_what("single", rows))["XB1"]
+    assert not it["ok"] and it["new"] == "1"
+    rows = _single_rows(60)
+    for r in rows:
+        del r["bn"]
+    assert not _by_id(ev.judge_what("single", rows))["XB1"]["ok"]
+
+
+def test_kind_changes_judges_exact_items_on_same_fingerprint_rows_and_reports_the_rest():
+    rows = _single_rows(300)
+    for k in (3, 7):                                                   # 指紋が違う場面（新しく読み方が変わった）
+        rows[k]["dsig"] = "other"
+        rows[k]["ph"] = "other"
+        rows[k]["ch"] = "ffffffffffffffffTrue"
+    plain = _by_id(ev.judge_what("single", rows))
+    assert not plain["E1"]["ok"] and not plain["E2"]["ok"]
+    kc = _by_id(ev.judge_what("single", rows, kc=True))
+    assert kc["E1"]["ok"] and kc["E2"]["ok"] and kc["X1"]["ok"] and "298 / 300" in kc["E1"]["text"]
+    assert kc["KC"]["ok"] is None and "2 / 300" in kc["KC"]["text"]
+    rows[11]["tp"] = "other"                                           # 指紋が同じ場面での違いは不合格のまま
+    assert not _by_id(ev.judge_what("single", rows, kc=True))["E3"]["ok"]
+
+
+def test_kind_changes_makes_s13_report_only():
+    rows = _single_rows(300)
+    kc = _by_id(ev.judge_what("single", rows, kc=True))
+    assert kc["S13"]["ok"] is None and "報告だけ" in kc["S13"]["text"]
+
+
+def _small_rows(n=40, what="tgt"):
+    """tgt・shade の対比つきの行（前と新が同じ）。"""
+    rows = []
+    for i in range(n):
+        base = dict(det=1, amb=False, rot=[0.5, 20.0], meas=True, weak=False, bn=False, kd="i", ce=0.2, tz=0.2, q=0.2, dsig="d", dk=[[7, 0, "i", "h"]], d2=3.0, z=[0.5] * 6)
+        r = dict(base, seed=1, i=i, what=what, px=30.0, tilt=20.0, blur=1.5, noise=2.0, bg=30.0, tid=7)
+        r["main"] = dict(base)
+        rows.append(r)
+    return rows
+
+
+def test_judge_small_fails_on_a_lost_detection_a_new_event_a_worse_rotation_or_depth_and_on_zero_rows():
+    """#253（design4）: tgt・影は、読めなくなった検出 0、前になくて新にある事象 0（1 件ずつ）、変わった検出の回転 5° 超・奥行き 1 ポイント超の悪化 0。"""
+    for what, q in (("tgt", "TG"), ("shade", "SH")):
+        ok = _by_id(ev.judge_what(what, _small_rows(40, what), kc=True))
+        assert all(ok[f"{q}{k}"]["ok"] for k in (1, 2, 3, 4)) and ok["XB1"]["ok"]
+        rows = _small_rows(40, what)
+        rows[3]["det"] = 0                                                  # 読めなくなった
+        assert not _by_id(ev.judge_what(what, rows))[f"{q}1"]["ok"]
+        rows = _small_rows(40, what)
+        rows[4]["z"] = [0.5, 0.5, 0.5, 9.0, 0.5, 0.5]                       # 新しい事象（新だけ）
+        it = _by_id(ev.judge_what(what, rows))[f"{q}2"]
+        assert not it["ok"] and "新だけ 1" in it["new"]
+        rows[5]["main"]["z"] = [0.5, 0.5, 0.5, 9.0, 0.5, 0.5]               # 別の検出で事象が解消しても、差し引きにはしない
+        it = _by_id(ev.judge_what(what, rows))[f"{q}2"]
+        assert not it["ok"] and "新だけ 1" in it["new"] and "解消）1" in it["text"]
+        rows = _small_rows(40, what)
+        rows[4]["z"] = [0.5, 0.5, 0.5, 9.0, 0.5, 0.5]
+        rows[4]["amb"] = True                                               # 印が付けば事象ではない
+        assert _by_id(ev.judge_what(what, rows))[f"{q}2"]["ok"]
+        rows = _small_rows(40, what)
+        rows[6]["dsig"], rows[6]["rot"] = "other", [5.6, 20.0]               # 変わった検出の回転が 5° 超悪い
+        assert not _by_id(ev.judge_what(what, rows))[f"{q}3"]["ok"]
+        rows[6]["rot"] = [5.4, 20.0]
+        assert _by_id(ev.judge_what(what, rows))[f"{q}3"]["ok"]
+        rows[6]["tz"] = 1.3                                                  # 奥行きが 1 ポイント超悪い
+        assert not _by_id(ev.judge_what(what, rows))[f"{q}4"]["ok"]
+        rows[6]["tz"] = 1.1
+        assert _by_id(ev.judge_what(what, rows))[f"{q}4"]["ok"]
+        rows[6]["tz"], rows[6]["amb"] = 1.3, True                           # 変更 A・B（承認済み）: 印のある悪化は、良くなった数以下ならよい
+        assert not _by_id(ev.judge_what(what, rows))[f"{q}4"]["ok"]        # 良くなった検出が 0 件なら 1 > 0 で不合格
+        rows[7]["dsig"], rows[7]["tz"] = "other", 0.0
+        rows[7]["main"]["tz"] = 1.3                                          # 1 ポイント超良くなった 1 件
+        assert _by_id(ev.judge_what(what, rows))[f"{q}4"]["ok"]
+        rows[8]["dsig"], rows[8]["tz"] = "other", 1.4                        # 印のない悪化はほかが良くなっても不合格
+        assert not _by_id(ev.judge_what(what, rows))[f"{q}4"]["ok"]
+        rows = _small_rows(40, what)
+        rows[7]["dsig"], rows[7]["rot"], rows[7]["tz"] = "other", [9.0, 20.0], 3.0   # 指紋が同じ検出の悪化は、ここでは見ない（変わった検出だけ）
+        rows[7]["dsig"] = "d"
+        assert _by_id(ev.judge_what(what, rows))[f"{q}3"]["ok"]
+        for r in _small_rows(40, what):
+            r["main"]["det"] = 0
+        none = _small_rows(40, what)
+        for r in none:
+            r["main"]["det"] = 0
+        it = _by_id(ev.judge_what(what, none))
+        assert not any(it[f"{q}{k}"]["ok"] for k in (1, 2, 3, 4))           # 比べる検出が 0 件は不合格
+
+
+def test_judge_small_reports_the_iso_to_line_detections_and_their_corner_error():
+    rows = _small_rows(40)
+    for k in range(10):
+        rows[k]["main"]["kd"], rows[k]["kd"] = "i", "l"
+        rows[k]["main"]["ce"], rows[k]["ce"] = 0.2, 0.2 + 0.06 * (k + 1)
+        rows[k]["dsig"] = "other"
+    it = _by_id(ev.judge_what("tgt", rows))["TG8"]
+    assert it["ok"] is None and "{'i→l': 10}" in it["text"] and "等方 → 直線 10 件" in it["text"]
+    assert it["main"] == "0.200" and it["new"].endswith("+0.600") and it["new"].split("、")[1] == "9・8"
+
+
+def test_kind_changes_explains_every_differing_scene_or_reports_it():
+    """#253: 指紋が前と違う場面は、読みの種類が変わった検出・直線 → 直線で四隅が動いた検出・検出の増減のどれかで説明する。説明できない場面は数えて報告する。"""
+    rows = _small_rows(60)
+    for k in (0, 1):                                                       # 種類が変わった（等方 → 直線）
+        rows[k]["dsig"], rows[k]["dk"] = "x", [[7, 0, "l", "h2"]]
+    for k in (2, 3, 4):                                                    # 直線 → 直線で四隅が動いた
+        rows[k]["dsig"], rows[k]["dk"] = "x", [[7, 0, "l", "h2"]]
+        rows[k]["main"]["dk"] = [[7, 0, "l", "h1"]]
+    rows[5]["dsig"], rows[5]["main"]["dsig"], rows[5]["dk"], rows[5]["main"]["dk"] = "x", "y", [[7, 0, "l", "h2"]], []     # 新しく読めた
+    rows[5]["main"]["det"] = 0
+    ex = _by_id(ev.judge_what("tgt", rows, kc=True))["KX"]
+    assert "読みの種類が変わった検出がある 2" in ex["text"] and "四隅が動いた検出だけ 3" in ex["text"] and "検出の増減（タグ 1 つの出入り）1" in ex["text"]
+    assert "説明できない 0" in ex["text"] and ex["new"] == "説明できない 0 / 6" and ex["ok"] is True
+    rows[6]["dsig"], rows[6]["dk"] = "x", [[7, 0, "i", "h2"]]               # 等方のまま四隅が動いた: 説明できない
+    rows[7]["dsig"], rows[7]["dk"] = "x", [[7, 0, "i", "h"], [9, 1, "i", "z"]]   # ほかの検出が増えた: 説明できない
+    ex = _by_id(ev.judge_what("tgt", rows, kc=True))["KX"]
+    assert ex["new"] == "説明できない 2 / 8" and len(ex["notes"]) == 2 and ex["ok"] is False
+    rows = _small_rows(10)
+    for r in rows:
+        del r["dk"]
+    assert _by_id(ev.judge_what("tgt", rows, kc=True))["KX"]["new"] == "説明できない 0 / 0"      # 指紋が同じなら違う場面は 0 件
+
+
+def test_small_scenes_are_the_designed_ones():
+    """tgt は背景 30・ぼけ 1.5・24〜55 px。同じ [seed, i] なら同じ場面。"""
+    for i in range(12):
+        img, tid, R0, t0, row = ev.single_scene(777, i, "tgt")
+        assert (row["bg"], row["blur"]) == (30.0, 1.5) and row["px"] in ev.SMALL_PX and row["what"] == "tgt"
+        _, tid2, _, t02, row2 = ev.single_scene(777, i, "tgt")
+        assert tid == tid2 and np.array_equal(t0, t02) and row == row2
+
+
+def test_shade_scenes_are_the_designed_ones():
+    """shade は 24〜80 px。"""
+    pytest.importorskip("scipy")   # the shadow edge needs it (bench group, not installed in CI)
+    for i in range(12):
+        img, tid, R0, t0, row = ev.single_scene(777, i, "shade")
+        assert row["px"] in ev.SHADE_PX and row["what"] == "shade" and img.shape == (480, 640) and img.dtype == np.uint8
+
+
+def _il_rows(n=100, k=4, worse=0.06, rotworse=0.5):
+    rows = _small_rows(n)
+    for j in range(k):
+        rows[j]["main"]["kd"], rows[j]["kd"] = "i", "l"
+        rows[j]["main"]["ce"], rows[j]["ce"] = 0.2, 0.2 + worse
+        rows[j]["rot"] = [0.5 + rotworse, 20.0]
+        rows[j]["dsig"] = "other"
+    return rows
+
+
+def test_tgt_limits_on_iso_to_line_detections_fail_when_exceeded():
+    """#253: TG5 等方 → 直線が検出の 4.5% 以下、TG6 四隅の中央値の悪化 +0.10 px 以下・0.5 px 超の悪化 0・回転 2° 超の悪化 0。0 件は不合格。"""
+    r = _by_id(ev.judge_what("tgt", _il_rows()))
+    assert r["TG5"]["ok"] and r["TG6"]["ok"]
+    assert not _by_id(ev.judge_what("tgt", _il_rows(100, 5)))["TG5"]["ok"]          # 5% > 4.5%
+    assert not _by_id(ev.judge_what("tgt", _il_rows(100, 0)))["TG5"]["ok"]          # 等方 → 直線 0 件
+    assert not _by_id(ev.judge_what("tgt", _il_rows(100, 4, worse=0.11)))["TG6"]["ok"]
+    rows = _il_rows(); rows[0]["ce"] = 0.75                                          # 1 件が 0.5 px 超悪い
+    assert not _by_id(ev.judge_what("tgt", rows))["TG6"]["ok"]
+    assert not _by_id(ev.judge_what("tgt", _il_rows(100, 4, rotworse=2.1)))["TG6"]["ok"]
+    assert _by_id(ev.judge_what("tgt", _il_rows(100, 4, rotworse=1.9)))["TG6"]["ok"]
+
+
+def _kc_rows(n=400, what="single"):
+    rows = []
+    for i in range(n):
+        base = dict(det=1, amb=False, rot=[0.5, 20.0], d2=3.0, z=[0.5] * 6, dsig="d", dk=[[7, 0, "l", "h"]])
+        r = dict(base, seed=1, i=i, what=what, px=30.0, tilt=20.0, blur=1.5, noise=2.0, bg=30.0, tid=7)
+        r["main"] = dict(base)
+        rows.append(r)
+    return rows
+
+
+def test_kind_changes_judges_the_differing_scenes_kc1_kc2_kc3():
+    """#253: dsig が違う場面にも合否を付ける。KC1 c95、KC2 回転 5° 超の悪化・読めなくなった検出、KC3 割合の上限と空の合格。"""
+    def judge(rows, what="single"):
+        return _by_id(ev._kc_judge(what, rows))
+    rows = _kc_rows(400)
+    for r in rows[:2]:                                    # 1%（4 件まで）以下
+        r["dsig"], r["dk"] = "x", [[7, 0, "l", "h2"]]
+    j = judge(rows)
+    assert j["KC2"]["ok"] and j["KC3"]["ok"] and j["KC1"]["ok"] is None and "判定なし" in j["KC1"]["new"]   # 30 件未満
+    rows[0]["rot"] = [6.0, 20.0]                          # 回転 5° 超の悪化で印なし
+    assert not judge(rows)["KC2"]["ok"]
+    rows[0]["amb"] = True                                 # 印が付けばよい
+    assert judge(rows)["KC2"]["ok"]
+    rows[1]["dk"] = []                                    # 読めなくなった
+    assert not judge(rows)["KC2"]["ok"]
+    rows = _kc_rows(400)
+    for r in rows[:5]:
+        r["dsig"], r["dk"] = "x", [[7, 0, "l", "h2"]]
+    assert not judge(rows)["KC3"]["ok"]                   # 1.25% > 1%
+    allsame = _kc_rows(400)
+    for r in allsame:
+        r["dsig"], r["dk"] = "x", [[7, 0, "l", "h2"]]
+    assert not judge(allsame, "line")["KC3"]["ok"]        # 同じ場面が 0 件
+    lines = _kc_rows(400, "line")
+    for r in lines[:100]:
+        r["dsig"], r["dk"] = "x", [[7, 0, "l", "h2"]]
+    j = judge(lines, "line")
+    assert j["KC1"]["ok"] and j["KC3"]["ok"]
+    for r in lines[:100]:
+        r["d2"] = 99.0                                    # 新の c95 が main より悪い
+    assert not judge(lines, "line")["KC1"]["ok"]
+
+
+def test_kind_changes_wires_kc_items_into_the_stage_judgement():
+    kc = _by_id(ev.judge_what("single", _single_rows(300), kc=True))
+    assert {"KX", "KC2", "KC3"} <= set(kc) and kc["KX"]["ok"] is True and kc["KC3"]["ok"] is not None
+
+
+def test_kind_changes_fails_when_a_gained_detection_is_not_a_shown_tag_and_reports_form_a():
+    """#253 (design6): 増えた検出の ID が見せたタグでないものは 0 件が合否。Layout で見せたタグが 1 つ増えただけの場面は KXa に報告（合否に入れない）。"""
+    rows = _small_rows(20)
+    for k in (0, 1):
+        r = rows[k]
+        r["dsig"], r["vis"], r["tid"] = "x", [7, 8], None
+        r["main"]["dk"] = [[8, 0, "i", "h"]]
+        r["dk"] = [[8, 0, "i", "h"], [7, 0, "l", "g"]]
+    by = _by_id(ev.judge_what("tgt", rows, kc=True))
+    assert by["KX2"]["ok"] is True and by["KX2"]["new"] == "0"
+    assert by["KX"]["ok"] is True and by["KXa"]["new"] == "Layout で見せたタグが増えただけの場面 2" and by["KXa"]["ok"] is None   # 変更 A: 説明できる
+    rows[1]["dk"] = [[8, 0, "i", "h"], [9, 0, "l", "g"]]                     # 見せていないタグ 9
+    by = _by_id(ev.judge_what("tgt", rows, kc=True))
+    assert by["KX2"]["ok"] is False and by["KX2"]["new"] == "1" and by["KX"]["ok"] is False and by["KX"]["new"] == "説明できない 1 / 2"
+
+
+def test_kind_changes_form_a_needs_every_main_detection_kept_and_one_shown_tag_added():
+    """#253 変更 A: main の検出の 1 つでも変わるか消える、増えたのが 2 つ、見せたタグでない、は説明できない。"""
+    rows = _small_rows(6)
+    for r in rows:
+        r["dsig"], r["vis"], r["tid"] = "x", [7, 8, 9], None
+        r["main"]["dk"] = [[8, 0, "i", "h"]]
+        r["dk"] = [[8, 0, "i", "h"], [7, 0, "l", "g"]]
+    rows[1]["dk"] = [[8, 0, "i", "h2"], [7, 0, "l", "g"]]                    # main の検出の四隅が動いた
+    rows[2]["dk"] = [[8, 0, "i", "h"], [7, 0, "l", "g"], [9, 0, "l", "k"]]    # 2 つ増えた
+    rows[3]["dk"] = [[7, 0, "l", "g"], [9, 0, "l", "k"]]                      # main の検出が消えた
+    rows[4]["dk"] = [[8, 0, "i", "h"], [5, 0, "l", "g"]]                      # 見せたタグでない
+    by = _by_id(ev.judge_what("tgt", rows, kc=True))
+    assert by["KX"]["new"] == "説明できない 4 / 6" and by["KX"]["ok"] is False
+    assert by["KX2"]["ok"] is False and by["KX2"]["new"] == "1"

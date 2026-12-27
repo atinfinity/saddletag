@@ -506,3 +506,35 @@ def test_the_rotation_of_b1_to_b5_is_shown_as_a_reference(out, capsys):
     t = capsys.readouterr().out
     lines = [x for x in t.splitlines() if x.startswith("| 回転 |")]
     assert len(lines) == sum(1 for c in E.CONDS if set(c.groups) & {"B1", "B2", "B3", "B4", "B5"}) and all("参考" in x and "p90" in x for x in lines)
+
+
+# ---- line_moves (#253) ------------------------------------------------------------------------------------------
+
+def _keyed(rows):
+    return {(r["cond"], r["seed"], r["i"]): r for r in rows}
+
+
+def test_line_moves_allows_a_small_corner_move_of_a_line_read_only_when_asked():
+    c = E.CONDS[:1]
+    Rm = _keyed(_rows(SEEDS[:1], "main", per=3, kind="line", conds=c))
+    small = _keyed(_rows(SEEDS[:1], "new", per=3, kind="line", conds=c, move=0.5))
+    big = _keyed(_rows(SEEDS[:1], "new", per=3, kind="line", conds=c, move=1.5))
+    assert E.b6(Rm, small)[0], "by default a line read must not move"
+    assert not E.b6(Rm, small, line_moves=True)[0]
+    assert E.b6(Rm, big, line_moves=True)[0]
+    assert E.b6(Rm, Rm, line_moves=True)[0] == []
+
+
+def test_line_moves_lets_an_isotropic_read_turn_into_a_line_and_a_line_keeps_its_fingerprint(out):
+    assert _sum(out, "--line-moves") == 0
+    c = E.CONDS[:1]
+    Rm = _keyed(_rows(SEEDS[:1], "main", per=3, conds=c))
+    to_line = _keyed(_rows(SEEDS[:1], "new", per=3, kind="line", conds=c))
+    for r in to_line.values():
+        r["dets"] = [((3, 0, 1.0, 0.1, (1.0, 8.0, 0.0), 0.0),) + tuple(r["dets"][0][1:])]
+    assert E.b6(Rm, to_line)[0], "by default a different fingerprint fails"
+    assert E.b6(Rm, to_line, line_moves=True)[0] == []
+    L = _keyed(_rows(SEEDS[:1], "main", per=3, kind="line", conds=c))
+    for r in to_line.values():
+        r["dets"] = [((3, 0, 1.0, 0.1, (1.0, 9.0), 0.0),) + tuple(r["dets"][0][1:])]
+    assert E.b6(L, to_line, line_moves=True)[0], "a line read of main must stay a line with the same fingerprint"

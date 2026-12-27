@@ -40,7 +40,7 @@ W, H, SIZE, SS, PPM = 640, 480, 0.05, 3, 16
 K = np.array([[600.0, 0, 319.5], [0, 600.0, 239.5], [0, 0, 1]])
 NOISE = 2.0
 CRIT = dict(B1=0.10, B2=0.30, B3=0.10, B4_mean=0.25, B5_rms_k=1.25, B5_rms_add=0.01, B5_mean_floor=0.05, B5_mean_add=0.03,
-            B6_show=0.6, B11_rot=0.03, B11_mul=1.1, B11_add=1, B10_p90=0.02, B10_bad=0.1, B10_share=0.01, B9_rot=0.8, B8_50=0.7, B8_80=1.2, B8_255=0.3, B8_saddle=0.02)
+            B6_show=0.6, B6_line=1.0, B11_rot=0.03, B11_mul=1.1, B11_add=1, B10_p90=0.02, B10_bad=0.1, B10_share=0.01, B9_rot=0.8, B8_50=0.7, B8_80=1.2, B8_255=0.3, B8_saddle=0.02)
 MIN_PASSES = 3
 B11_N = 400       # images per seed and condition of B11 (the others use 40 or 60)
 B11_OVER = 5.0    # a rotation error above this many degrees is counted
@@ -437,26 +437,57 @@ def rotover(x):
     return int((x[:, 1] > B11_OVER).sum())
 
 
-def b6(Rm, Rn):
+def b6(Rm, Rn, line_moves=False):
     """B6: every image has the same detections (fingerprints), and the same corners except the dense isotropic ones. For those
     the largest move (corners, saddles) is only reported, and so are the errors from the truth, before and after, of the tags
-    that moved more than B6_show (`moved`)."""
+    that moved more than B6_show (`moved`).
+    `line_moves` (#253: a straight blur is aligned with the dark surround too): a detection main read as a line keeps its
+    fingerprint and may move its corners by B6_line px; one main read as isotropic may turn into a line (its fingerprint
+    changes; `eval_blur_kind.py` counts and reports those); the saddle ones are as before."""
     bad, worst, worst_sad, n_dense_iso, moved = [], 0.0, 0.0, 0, []
     for k in sorted(Rm):
         a, b = Rm[k]["dets"], Rn[k]["dets"]
-        if [x[0] for x in a] != [x[0] for x in b] or [x[1] for x in a] != [x[1] for x in b]:
-            bad.append((k, "fingerprint"))
-            continue
-        for x, y in zip(a, b):
-            if x[1] == "iso":
+        if line_moves:
+            pairs = _pair_dets(a, b)
+            if pairs is None:
+                bad.append((k, "fingerprint"))
+                continue
+        else:
+            if [x[0] for x in a] != [x[0] for x in b] or [x[1] for x in a] != [x[1] for x in b]:
+                bad.append((k, "fingerprint"))
+                continue
+            pairs = list(zip(a, b))
+        for x, y in pairs:
+            if x[1] == "iso" and (y[1] == "iso" or not line_moves):
                 n_dense_iso += 1
                 mv = float(np.abs(x[2] - y[2]).max())
                 worst, worst_sad = max(worst, mv), max(worst_sad, float(np.abs(x[3] - y[3]).max()))
                 if mv > CRIT["B6_show"]:
                     moved.append((k, mv, corner_err(x[2], Rm[k]["gt"]), corner_err(y[2], Rm[k]["gt"])))
+            elif x[1] == "iso":
+                continue
+            elif line_moves and x[1] == "line":
+                if x[0] != y[0] or y[1] != "line":
+                    bad.append((k, "line fingerprint"))
+                elif float(np.abs(x[2] - y[2]).max()) > CRIT["B6_line"]:
+                    bad.append((k, "line corners moved"))
             elif not (np.array_equal(x[2], y[2]) and np.array_equal(x[3], y[3])):
                 bad.append((k, f"{x[1]} corners differ"))
     return bad, worst, worst_sad, n_dense_iso, moved
+
+
+def _pair_dets(a, b):
+    """[(main det, new det)] matched by tag id (and the nearest corners among those of one id), or None when the numbers of
+    detections or the ids differ."""
+    if sorted(x[0][0] for x in a) != sorted(y[0][0] for y in b):
+        return None
+    rest, out = list(b), []
+    for x in a:
+        cand = [y for y in rest if y[0][0] == x[0][0]]
+        y = min(cand, key=lambda y: float(np.abs(x[2] - y[2]).max()))
+        rest.remove(y)
+        out.append((x, y))
+    return out
 
 
 def b10(Rm, Rn, c):
@@ -488,7 +519,7 @@ def judged(r):
     return len(r) < 8 or r[7]
 
 
-def judge(Rm, Rn):
+def judge(Rm, Rn, line_moves=False):
     """The rows [(criterion, condition, old, new, limit text, ok)] and the notes about conditions that could not be judged."""
     rows, notes = [], []
     S = {}
@@ -558,11 +589,12 @@ def judge(Rm, Rn):
     if not any(r[7] for r in r10):
         raise DataError("B10: nothing could be judged")
     rows += r10
-    bad, worst, worst_sad, n_di, moved = b6(Rm, Rn)
+    bad, worst, worst_sad, n_di, moved = b6(Rm, Rn, line_moves)
     if n_di == 0:
         raise DataError("B6: no dense isotropic detections to compare")
     rows.append(("B6", f"画像 {len(Rm)} 枚", "-", f"違い {len(bad)}、等方の四隅の動き最大 {worst:.2f} px (鞍点は最大 {worst_sad:.2f} px、等方 {n_di} 個)",
-                 "検出の指紋が同じ、直線ブレ・鞍点の四隅は動かない (動いた量は参考)", not bad, float(len(bad))))
+                 ("直線と読んだタグは指紋が同じで四隅の動きは " + f"{CRIT['B6_line']:g} px 以下、等方 → 直線は許す、鞍点の四隅は動かない" if line_moves
+                  else "検出の指紋が同じ、直線ブレ・鞍点の四隅は動かない (動いた量は参考)"), not bad, float(len(bad))))
     notes += [f"B6 参考: {B6_show_fmt(m)}" for m in moved[:30]]
     return rows, notes, bad
 
@@ -644,7 +676,7 @@ def agg(a):
     Rm, srcm = load(a.out, "main", a.seeds)
     Rn, srcn = load(a.out, "new", a.seeds)
     check_pair(Rm, Rn, srcm, srcn, a.seeds, a.final)
-    rows, notes, bad = judge(Rm, Rn)
+    rows, notes, bad = judge(Rm, Rn, a.line_moves)
     if not a.skip_time:
         rows += judge_time(load_time(a.out, a.seeds))
     print("\n".join(table(rows) + [""] + summary(rows) + notes + [f"B6 の違い: {b}" for b in bad[:20]]))
@@ -670,6 +702,7 @@ def main(argv=None):
             p.add_argument("--pass-id", type=int, required=True)
         if nm == "sum":
             p.add_argument("--skip-time", action="store_true")
+            p.add_argument("--line-moves", action="store_true", help="#253: 直線と読んだタグの四隅は 1.0 px まで動いてよい (指紋は同じ)、等方 → 直線は許す")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "sum":

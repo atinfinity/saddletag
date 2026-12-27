@@ -1,0 +1,2270 @@
+{
+ "purpose": "#253: a straight blur read as a plain one (final check, synthetic images)",
+ "date": "2026-12-28",
+ "head": "665917ef68e5d5947e3a18d4bb9da450566c10ec",
+ "compared_with": {
+  "main": "0f05224 (before the change)",
+  "new": "665917e (the change; later commits change comments, tests and docs only)"
+ },
+ "seeds": [
+  9530017,
+  9530041,
+  9530063,
+  9530089,
+  9530107
+ ],
+ "criteria": {
+  "A1_mul": 0.2,
+  "A2_share": 0.15,
+  "A3_mul": 0.35,
+  "A4_med": 0.55,
+  "A4_p90": 0.6,
+  "A5_corner": 0.8,
+  "A5_depth": 0.9,
+  "B1_mul": 0.95,
+  "B2_rot1": 0.9,
+  "B2_rot5_add": 3,
+  "B3_share": 0.004,
+  "B4_add": 15,
+  "B5_mul": 0.8,
+  "K3_move": 1.0,
+  "K4_share": 0.005,
+  "G1_mul": 1.1,
+  "G1_add": 3,
+  "G1_iso_line": 5,
+  "N1_per": 16,
+  "N1_of": 16200,
+  "N1_depth": 0.5,
+  "N1_rot": 1.0,
+  "N1_corner": 0.15,
+  "N2_per": 50,
+  "N2_of": 20000,
+  "S1_N": 2.0,
+  "S1_C7": 1.2,
+  "S1_G": 1.05,
+  "D2_over": 5.0,
+  "D2_add": 2,
+  "D2_iso_mul": 0.5,
+  "T_t50": 0.7,
+  "T_tn30": 0.7,
+  "T_t80": 0.3,
+  "T_t255": 1.02,
+  "T_tsaddle": 1.02,
+  "T_tstrong": 0.2,
+  "T_tline": 0.5,
+  "T_tline12": 0.5,
+  "T_tline_m1": 2.5
+ },
+ "speed": {
+  "main": {
+   "t50": 2.555521030444652,
+   "t80": 4.32675052434206,
+   "t255": 1.8521875026635826,
+   "tsaddle": 1.2049999786540866,
+   "tstrong": 4.019562446046621,
+   "tline": 3.8414165028370917,
+   "tline12": 5.821437458507717,
+   "tline_m1": 2.7949170325882733,
+   "tn30": 1.5905624604783952
+  },
+  "new": {
+   "t50": 3.0592915136367083,
+   "t80": 4.339728562626988,
+   "t255": 1.8528335494920611,
+   "tsaddle": 1.205187989398837,
+   "tstrong": 4.009916505310684,
+   "tline": 3.994625003542751,
+   "tline12": 5.90327096870169,
+   "tline_m1": 4.5197500148788095,
+   "tn30": 1.6892499988898635
+  }
+ },
+ "summary": {
+  "note": "the final check FAILED on 1 item here (D1 B4 m1_20px_b1_bg110: +0.256% against 0.25%; main has the same value, all 200 scenes identical) and on 3 items of pose_cov (KX, B2, B3; see pose_cov.json). Recorded as it is, not re-measured",
+  "items": 242,
+  "misses": 1,
+  "missed": [
+   "D1 B4 m1_20px_b1_bg110"
+  ]
+ },
+ "rows": [
+  {
+   "item": "A1",
+   "what": "対象 (余白 1・背景 0/110・線 4/6/8 px) で等方と読んだ数",
+   "main": "1166",
+   "new": "154",
+   "rule": "<= 今 x 0.2",
+   "ok": true,
+   "margin": 79.2
+  },
+  {
+   "item": "A2",
+   "what": "線 6 px (余白 1・背景 0/110) で等方と読んだ割合",
+   "main": "91.8% (読めた 584)",
+   "new": "6.2% (読めた 584)",
+   "rule": "<= 15%",
+   "ok": true,
+   "margin": 0.08836
+  },
+  {
+   "item": "A2",
+   "what": "  (参考) 背景 0",
+   "main": "96.5%",
+   "new": "12.7%",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "A2",
+   "what": "  (参考) 背景 110",
+   "main": "87.3%",
+   "new": "0.0%",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "A3",
+   "what": "線 4・6 px (対象) の回転 1° 超の数",
+   "main": "348",
+   "new": "64",
+   "rule": "<= 今 x 0.35",
+   "ok": true,
+   "margin": 57.8
+  },
+  {
+   "item": "A4",
+   "what": "線 4・6 px の回転の中央値 (°)",
+   "main": "0.656",
+   "new": "0.236",
+   "rule": "<= 今 x 0.55",
+   "ok": true,
+   "margin": 0.12463
+  },
+  {
+   "item": "A4",
+   "what": "線 4・6 px の回転の 90% 点 (°)",
+   "main": "1.753",
+   "new": "0.747",
+   "rule": "<= 今 x 0.6",
+   "ok": true,
+   "margin": 0.30467
+  },
+  {
+   "item": "A5",
+   "what": "線 4・6 px の四隅の誤差の中央値 (px)",
+   "main": "0.104",
+   "new": "0.065",
+   "rule": "<= 今 x 0.8",
+   "ok": true,
+   "margin": 0.01854
+  },
+  {
+   "item": "A5",
+   "what": "線 4・6 px の |奥行き| 誤差の中央値 (%)",
+   "main": "0.111",
+   "new": "0.072",
+   "rule": "<= 今 x 0.9",
+   "ok": true,
+   "margin": 0.02828
+  },
+  {
+   "item": "A6",
+   "what": "対象の四隅 0.5 px 超の数",
+   "main": "24",
+   "new": "8",
+   "rule": "<= 今",
+   "ok": true,
+   "margin": 16.0
+  },
+  {
+   "item": "A6",
+   "what": "対象の |奥行き| 1% 超の数",
+   "main": "25",
+   "new": "0",
+   "rule": "<= 今",
+   "ok": true,
+   "margin": 25.0
+  },
+  {
+   "item": "B1",
+   "what": "R: 四隅 0.5 px 超の数",
+   "main": "251",
+   "new": "200",
+   "rule": "<= 今 x 0.95",
+   "ok": true,
+   "margin": 38.45
+  },
+  {
+   "item": "B1",
+   "what": "R: |奥行き| 1% 超の数",
+   "main": "231",
+   "new": "173",
+   "rule": "<= 今 x 0.95",
+   "ok": true,
+   "margin": 46.45
+  },
+  {
+   "item": "B2",
+   "what": "R: 回転 1° 超の数",
+   "main": "1608",
+   "new": "1311",
+   "rule": "<= 今 x 0.9",
+   "ok": true,
+   "margin": 136.2
+  },
+  {
+   "item": "B2",
+   "what": "R: 回転 5° 超の数",
+   "main": "87",
+   "new": "82",
+   "rule": "<= 今 + 3",
+   "ok": true,
+   "margin": 8.0
+  },
+  {
+   "item": "B3",
+   "what": "R: 同じ検出 7155 個で四隅が 0.1 px 超悪くなった数",
+   "main": "-",
+   "new": "5",
+   "rule": "<= 0.4% = 28.6",
+   "ok": true,
+   "margin": 23.62
+  },
+  {
+   "item": "B3",
+   "what": "R: 同じ検出 7155 個で|奥行き| が 0.5% 超悪くなった数",
+   "main": "-",
+   "new": "7",
+   "rule": "<= 0.4% = 28.6",
+   "ok": true,
+   "margin": 21.62
+  },
+  {
+   "item": "B3",
+   "what": "R: 同じ検出 7155 個で回転が 1° 超悪くなった数",
+   "main": "-",
+   "new": "2",
+   "rule": "<= 0.4% = 28.6",
+   "ok": true,
+   "margin": 26.62
+  },
+  {
+   "item": "B4",
+   "what": "余白 1・背景 110: 四隅 0.5 px 超の数",
+   "main": "29",
+   "new": "30",
+   "rule": "<= 今 + 15",
+   "ok": true,
+   "margin": 14.0
+  },
+  {
+   "item": "B4",
+   "what": "余白 1・背景 110: |奥行き| 1% 超の数",
+   "main": "12",
+   "new": "12",
+   "rule": "<= 今 + 15",
+   "ok": true,
+   "margin": 15.0
+  },
+  {
+   "item": "B5",
+   "what": "余白 1・背景 110: 四隅の誤差の中央値 (px)",
+   "main": "0.157",
+   "new": "0.094",
+   "rule": "<= 今 x 0.8",
+   "ok": true,
+   "margin": 0.03126
+  },
+  {
+   "item": "B5",
+   "what": "余白 1・背景 110: |奥行き| 誤差の中央値 (%)",
+   "main": "0.173",
+   "new": "0.084",
+   "rule": "<= 今 x 0.8",
+   "ok": true,
+   "margin": 0.05453
+  },
+  {
+   "item": "K1",
+   "what": "G: 今読めて読めなくなった数 (増えた 0)",
+   "main": "-",
+   "new": "0",
+   "rule": "= 0",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "K1",
+   "what": "G: 別の ID の検出",
+   "main": "0",
+   "new": "0",
+   "rule": "= 0",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "K1",
+   "what": "R: 今読めて読めなくなった数 (増えた 0)",
+   "main": "-",
+   "new": "0",
+   "rule": "= 0",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "K1",
+   "what": "R: 別の ID の検出",
+   "main": "0",
+   "new": "0",
+   "rule": "= 0",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "K1",
+   "what": "N: 今読めて読めなくなった数 (増えた 1)",
+   "main": "-",
+   "new": "0",
+   "rule": "= 0",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "K1",
+   "what": "N: 別の ID の検出",
+   "main": "0",
+   "new": "0",
+   "rule": "= 0",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "K1",
+   "what": "C7: 今読めて読めなくなった数 (増えた 2)",
+   "main": "-",
+   "new": "0",
+   "rule": "= 0",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "K1",
+   "what": "C7: 別の ID の検出",
+   "main": "0",
+   "new": "0",
+   "rule": "= 0",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "K2",
+   "what": "等方 → 等方 57226 個のうち、指紋・四隅・誤差が違う数",
+   "main": "-",
+   "new": "0",
+   "rule": "= 0",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "K2",
+   "what": "サドル点 → サドル点 1017 個のうち、四隅・誤差が違う数",
+   "main": "-",
+   "new": "0",
+   "rule": "= 0",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "K2",
+   "what": "  (参考) サドル点で指紋 (score など) だけ変わった数",
+   "main": "-",
+   "new": "0",
+   "rule": "報告だけ (参考)",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "K3",
+   "what": "直線 → 直線 5119 個のうち、指紋が違う数",
+   "main": "-",
+   "new": "0",
+   "rule": "= 0",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "K3",
+   "what": "直線 → 直線の四隅の動きの最大 (px)",
+   "main": "-",
+   "new": "0.728",
+   "rule": "<= 1.0",
+   "ok": true,
+   "margin": 0.27184
+  },
+  {
+   "item": "K4",
+   "what": "R: 今が直線と読んだ 5020 個が直線でなくなった数",
+   "main": "-",
+   "new": "0",
+   "rule": "<= 0.5% = 25.1",
+   "ok": true,
+   "margin": 25.1
+  },
+  {
+   "item": "K",
+   "what": "  (参考) 読みの移り変わり (今 → 新: 個数)",
+   "main": "-",
+   "new": "iso→iso 57226, iso→line 1029, line→line 5119, saddle→line 1, saddle→saddle 1017",
+   "rule": "報告だけ (参考)",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "G1",
+   "what": "G: ただのぼけを直線と読んだ数",
+   "main": "99",
+   "new": "99",
+   "rule": "<= 今 x 1.1 + 3",
+   "ok": true,
+   "margin": 12.9
+  },
+  {
+   "item": "G1",
+   "what": "G: 等方 → 直線に変わった数",
+   "main": "-",
+   "new": "0",
+   "rule": "<= 5",
+   "ok": true,
+   "margin": 5.0
+  },
+  {
+   "item": "N1",
+   "what": "N (16200 枚): 普通のタグを直線と読んだ数",
+   "main": "0",
+   "new": "4",
+   "rule": "<= 16 / 16200 枚 = 16.0",
+   "ok": true,
+   "margin": 12.0
+  },
+  {
+   "item": "N1",
+   "what": "N: 直線と読んだ 3 個で奥行きが 0.5 超悪くなった数",
+   "main": "-",
+   "new": "0",
+   "rule": "= 0",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "N1",
+   "what": "N: 直線と読んだ 3 個で回転が 1 超悪くなった数",
+   "main": "-",
+   "new": "0",
+   "rule": "= 0",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "N1",
+   "what": "N: 直線と読んだ 3 個で四隅が 0.15 超悪くなった数",
+   "main": "-",
+   "new": "0",
+   "rule": "= 0",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "N2",
+   "what": "C7 (20000 枚): 小さいタグを直線と読んだ数",
+   "main": "0",
+   "new": "17",
+   "rule": "<= 50 / 20000 枚 = 50.0",
+   "ok": true,
+   "margin": 33.0
+  },
+  {
+   "item": "N2",
+   "what": "m1_20px_b0.6_bg110: 回転の中央値 (°) (読めた 2000 → 2000)",
+   "main": "0.503",
+   "new": "0.503",
+   "rule": "<= 今 + 0.03",
+   "ok": true,
+   "margin": 0.03
+  },
+  {
+   "item": "N2",
+   "what": "m1_20px_b0.6_bg110: 回転 5° 超の数",
+   "main": "140",
+   "new": "140",
+   "rule": "<= 今 x 1.1 + 3",
+   "ok": true,
+   "margin": 17.0
+  },
+  {
+   "item": "N2",
+   "what": "m1_20px_b1_bg110: 回転の中央値 (°) (読めた 1932 → 1932)",
+   "main": "0.782",
+   "new": "0.782",
+   "rule": "<= 今 + 0.03",
+   "ok": true,
+   "margin": 0.03
+  },
+  {
+   "item": "N2",
+   "what": "m1_20px_b1_bg110: 回転 5° 超の数",
+   "main": "187",
+   "new": "187",
+   "rule": "<= 今 x 1.1 + 3",
+   "ok": true,
+   "margin": 21.7
+  },
+  {
+   "item": "N2",
+   "what": "m1_30px_b0.6_bg110: 回転の中央値 (°) (読めた 2000 → 2000)",
+   "main": "0.228",
+   "new": "0.228",
+   "rule": "<= 今 + 0.03",
+   "ok": true,
+   "margin": 0.03
+  },
+  {
+   "item": "N2",
+   "what": "m1_30px_b0.6_bg110: 回転 5° 超の数",
+   "main": "27",
+   "new": "27",
+   "rule": "<= 今 x 1.1 + 3",
+   "ok": true,
+   "margin": 5.7
+  },
+  {
+   "item": "N2",
+   "what": "m1_30px_b1_bg110: 回転の中央値 (°) (読めた 2000 → 2000)",
+   "main": "0.252",
+   "new": "0.252",
+   "rule": "<= 今 + 0.03",
+   "ok": true,
+   "margin": 0.03
+  },
+  {
+   "item": "N2",
+   "what": "m1_30px_b1_bg110: 回転 5° 超の数",
+   "main": "34",
+   "new": "34",
+   "rule": "<= 今 x 1.1 + 3",
+   "ok": true,
+   "margin": 6.4
+  },
+  {
+   "item": "N2",
+   "what": "m1_30px_b1.5_bg110: 回転の中央値 (°) (読めた 1984 → 1986)",
+   "main": "0.464",
+   "new": "0.464",
+   "rule": "<= 今 + 0.03",
+   "ok": true,
+   "margin": 0.02982
+  },
+  {
+   "item": "N2",
+   "what": "m1_30px_b1.5_bg110: 回転 5° 超の数",
+   "main": "50",
+   "new": "50",
+   "rule": "<= 今 x 1.1 + 3",
+   "ok": true,
+   "margin": 8.0
+  },
+  {
+   "item": "N2",
+   "what": "m1_20px_b0.6_bg255: 回転の中央値 (°) (読めた 2000 → 2000)",
+   "main": "0.381",
+   "new": "0.381",
+   "rule": "<= 今 + 0.03",
+   "ok": true,
+   "margin": 0.03
+  },
+  {
+   "item": "N2",
+   "what": "m1_20px_b0.6_bg255: 回転 5° 超の数",
+   "main": "103",
+   "new": "103",
+   "rule": "<= 今 x 1.1 + 3",
+   "ok": true,
+   "margin": 13.3
+  },
+  {
+   "item": "N2",
+   "what": "m1_20px_b1_bg255: 回転の中央値 (°) (読めた 1988 → 1988)",
+   "main": "0.434",
+   "new": "0.434",
+   "rule": "<= 今 + 0.03",
+   "ok": true,
+   "margin": 0.03
+  },
+  {
+   "item": "N2",
+   "what": "m1_20px_b1_bg255: 回転 5° 超の数",
+   "main": "111",
+   "new": "111",
+   "rule": "<= 今 x 1.1 + 3",
+   "ok": true,
+   "margin": 14.1
+  },
+  {
+   "item": "N2",
+   "what": "m1_30px_b0.6_bg255: 回転の中央値 (°) (読めた 2000 → 2000)",
+   "main": "0.202",
+   "new": "0.202",
+   "rule": "<= 今 + 0.03",
+   "ok": true,
+   "margin": 0.03
+  },
+  {
+   "item": "N2",
+   "what": "m1_30px_b0.6_bg255: 回転 5° 超の数",
+   "main": "21",
+   "new": "21",
+   "rule": "<= 今 x 1.1 + 3",
+   "ok": true,
+   "margin": 5.1
+  },
+  {
+   "item": "N2",
+   "what": "m1_30px_b1_bg255: 回転の中央値 (°) (読めた 2000 → 2000)",
+   "main": "0.215",
+   "new": "0.215",
+   "rule": "<= 今 + 0.03",
+   "ok": true,
+   "margin": 0.03
+  },
+  {
+   "item": "N2",
+   "what": "m1_30px_b1_bg255: 回転 5° 超の数",
+   "main": "24",
+   "new": "24",
+   "rule": "<= 今 x 1.1 + 3",
+   "ok": true,
+   "margin": 5.4
+  },
+  {
+   "item": "N2",
+   "what": "m1_30px_b1.5_bg255: 回転の中央値 (°) (読めた 2000 → 2000)",
+   "main": "0.229",
+   "new": "0.229",
+   "rule": "<= 今 + 0.03",
+   "ok": true,
+   "margin": 0.03
+  },
+  {
+   "item": "N2",
+   "what": "m1_30px_b1.5_bg255: 回転 5° 超の数",
+   "main": "27",
+   "new": "27",
+   "rule": "<= 今 x 1.1 + 3",
+   "ok": true,
+   "margin": 5.7
+  },
+  {
+   "item": "S1",
+   "what": "N: 直線の探索 (門の 1 回目) の回数",
+   "main": "2669",
+   "new": "4650 (1.74 倍)",
+   "rule": "<= 今 x 2.0",
+   "ok": true,
+   "margin": 688.0
+  },
+  {
+   "item": "S1",
+   "what": "C7: 直線の探索 (門の 1 回目) の回数",
+   "main": "3845",
+   "new": "4121 (1.07 倍)",
+   "rule": "<= 今 x 1.2",
+   "ok": true,
+   "margin": 493.0
+  },
+  {
+   "item": "S1",
+   "what": "G: 直線の探索 (門の 1 回目) の回数",
+   "main": "18438",
+   "new": "18627 (1.01 倍)",
+   "rule": "<= 今 x 1.05",
+   "ok": true,
+   "margin": 732.9
+  },
+  {
+   "item": "F1",
+   "what": "偽の画像 (fake3bit): 検出数",
+   "main": "159",
+   "new": "159",
+   "rule": "<= 今 x 1.1 + 3",
+   "ok": true,
+   "margin": 18.9
+  },
+  {
+   "item": "F1",
+   "what": "偽の画像 (fake2bit): 検出数",
+   "main": "1733",
+   "new": "1733",
+   "rule": "<= 今 x 1.1 + 3 (参考)",
+   "ok": true,
+   "margin": 176.3
+  },
+  {
+   "item": "F1",
+   "what": "偽の画像 (散らかした画像): 検出数",
+   "main": "0",
+   "new": "0",
+   "rule": "= 0",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "F1",
+   "what": "鏡像のタグ (4500 枚): 検出数",
+   "main": "422",
+   "new": "422",
+   "rule": "<= 今 x 1.1 + 3",
+   "ok": true,
+   "margin": 45.2
+  },
+  {
+   "item": "D1 B1",
+   "what": "m1_50px_b0.6_bg0",
+   "main": "-0.039 (n 300)",
+   "new": "-0.039 (n 300)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B1",
+   "what": "m1_50px_b0.6_bg110",
+   "main": "-0.031 (n 300)",
+   "new": "-0.031 (n 300)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B1",
+   "what": "m1_50px_b1.5_bg0",
+   "main": "+0.022 (n 300)",
+   "new": "+0.022 (n 300)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B1",
+   "what": "m1_50px_b1.5_bg110",
+   "main": "+0.004 (n 300)",
+   "new": "+0.004 (n 300)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B1",
+   "what": "m1_50px_b2.25_bg0",
+   "main": "+0.030 (n 161)",
+   "new": "+0.030 (n 161)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B1",
+   "what": "m1_50px_b2.25_bg110",
+   "main": "+0.058 (n 298)",
+   "new": "+0.058 (n 298)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B2",
+   "what": "m1_50px_b3_bg110",
+   "main": "-0.005 (n 274)",
+   "new": "-0.005 (n 274)",
+   "rule": "|平均| <= 0.30%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B3",
+   "what": "m1_50px_b0.6_bghalf0",
+   "main": "-0.022 (n 200)",
+   "new": "-0.022 (n 200)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B3",
+   "what": "m1_50px_b0.6_bghalf110",
+   "main": "-0.014 (n 200)",
+   "new": "-0.014 (n 200)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B3",
+   "what": "m1_50px_b0.6_bghalf0_110",
+   "main": "-0.034 (n 200)",
+   "new": "-0.034 (n 200)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B3",
+   "what": "m1_50px_b0.6_bgtex",
+   "main": "-0.022 (n 200)",
+   "new": "-0.022 (n 200)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B3",
+   "what": "m1_50px_b0.6_bgstripe",
+   "main": "-0.024 (n 200)",
+   "new": "-0.024 (n 200)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B3",
+   "what": "m1_50px_b0.6_bgtags",
+   "main": "+0.025 (n 200)",
+   "new": "+0.025 (n 200)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B3",
+   "what": "m1_50px_b1.5_bghalf0",
+   "main": "+0.006 (n 200)",
+   "new": "+0.006 (n 200)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B3",
+   "what": "m1_50px_b1.5_bghalf110",
+   "main": "+0.008 (n 200)",
+   "new": "+0.008 (n 200)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B3",
+   "what": "m1_50px_b1.5_bghalf0_110",
+   "main": "+0.012 (n 200)",
+   "new": "+0.012 (n 200)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B3",
+   "what": "m1_50px_b1.5_bgtex",
+   "main": "+0.005 (n 200)",
+   "new": "+0.005 (n 200)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B3",
+   "what": "m1_50px_b1.5_bgstripe",
+   "main": "+0.002 (n 200)",
+   "new": "+0.002 (n 200)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B3",
+   "what": "m1_50px_b1.5_bgtags",
+   "main": "+0.084 (n 200)",
+   "new": "+0.084 (n 200)",
+   "rule": "|平均| <= 0.10%",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B4",
+   "what": "m1_20px_b0.6_bg110",
+   "main": "+0.089 p90 0.510 (n 200)",
+   "new": "+0.089 p90 0.510 (n 200)",
+   "rule": "|平均| <= 0.25%、p90 <= 今",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B4",
+   "what": "m1_20px_b1_bg110",
+   "main": "+0.256 p90 0.928 (n 198)",
+   "new": "+0.256 p90 0.928 (n 198)",
+   "rule": "|平均| <= 0.25%、p90 <= 今",
+   "ok": false,
+   "margin": null
+  },
+  {
+   "item": "D1 B4",
+   "what": "m1_30px_b0.6_bg110",
+   "main": "-0.080 p90 0.215 (n 200)",
+   "new": "-0.080 p90 0.215 (n 200)",
+   "rule": "|平均| <= 0.25%、p90 <= 今",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B4",
+   "what": "m1_30px_b1_bg110",
+   "main": "+0.013 p90 0.205 (n 200)",
+   "new": "+0.013 p90 0.205 (n 200)",
+   "rule": "|平均| <= 0.25%、p90 <= 今",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B4",
+   "what": "m1_30px_b1.5_bg110",
+   "main": "+0.052 p90 0.329 (n 198)",
+   "new": "+0.052 p90 0.329 (n 199)",
+   "rule": "|平均| <= 0.25%、p90 <= 今",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B4",
+   "what": "m1_40px_b0.6_bg110",
+   "main": "-0.060 p90 0.113 (n 200)",
+   "new": "-0.060 p90 0.113 (n 200)",
+   "rule": "|平均| <= 0.25%、p90 <= 今",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B4",
+   "what": "m1_40px_b1_bg110",
+   "main": "-0.027 p90 0.097 (n 200)",
+   "new": "-0.027 p90 0.097 (n 200)",
+   "rule": "|平均| <= 0.25%、p90 <= 今",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B4",
+   "what": "m1_40px_b1.5_bg110",
+   "main": "+0.028 p90 0.145 (n 200)",
+   "new": "+0.028 p90 0.145 (n 200)",
+   "rule": "|平均| <= 0.25%、p90 <= 今",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B11",
+   "what": "m1_20px_b0.6_bg110_B11",
+   "main": "中央値 0.50° p90 2.50° 5° 超 132 (n 1999)",
+   "new": "中央値 0.50° p90 2.50° 5° 超 132 (n 1999)",
+   "rule": "回転の中央値 <= 今 + 0.03°、5° 超 <= 150",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B11",
+   "what": "m1_20px_b1_bg110_B11",
+   "main": "中央値 0.75° p90 3.80° 5° 超 162 (n 1933)",
+   "new": "中央値 0.75° p90 3.80° 5° 超 162 (n 1933)",
+   "rule": "回転の中央値 <= 今 + 0.03°、5° 超 <= 183",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B11",
+   "what": "m1_30px_b0.6_bg110_B11",
+   "main": "中央値 0.23° p90 1.07° 5° 超 30 (n 2000)",
+   "new": "中央値 0.23° p90 1.07° 5° 超 30 (n 2000)",
+   "rule": "回転の中央値 <= 今 + 0.03°、5° 超 <= 38",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B11",
+   "what": "m1_30px_b1_bg110_B11",
+   "main": "中央値 0.25° p90 1.07° 5° 超 38 (n 2000)",
+   "new": "中央値 0.25° p90 1.07° 5° 超 38 (n 2000)",
+   "rule": "回転の中央値 <= 今 + 0.03°、5° 超 <= 46",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B11",
+   "what": "m1_30px_b1.5_bg110_B11",
+   "main": "中央値 0.47° p90 1.41° 5° 超 51 (n 1994)",
+   "new": "中央値 0.47° p90 1.41° 5° 超 51 (n 1979)",
+   "rule": "回転の中央値 <= 今 + 0.03°、5° 超 <= 61",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b0.6_bg0",
+   "main": "中央値 0.05° p90 0.19° (n 300)",
+   "new": "中央値 0.05° p90 0.19° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b0.6_bg110",
+   "main": "中央値 0.05° p90 0.21° (n 300)",
+   "new": "中央値 0.05° p90 0.21° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b0.6_bg255",
+   "main": "中央値 0.05° p90 0.19° (n 300)",
+   "new": "中央値 0.05° p90 0.19° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b1.5_bg0",
+   "main": "中央値 0.09° p90 0.25° (n 300)",
+   "new": "中央値 0.09° p90 0.25° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b1.5_bg110",
+   "main": "中央値 0.07° p90 0.22° (n 300)",
+   "new": "中央値 0.07° p90 0.22° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b1.5_bg255",
+   "main": "中央値 0.06° p90 0.20° (n 300)",
+   "new": "中央値 0.06° p90 0.20° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b2.25_bg0",
+   "main": "中央値 0.30° p90 0.81° (n 161)",
+   "new": "中央値 0.30° p90 0.81° (n 161)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b2.25_bg110",
+   "main": "中央値 0.23° p90 0.51° (n 298)",
+   "new": "中央値 0.23° p90 0.51° (n 298)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b2.25_bg255",
+   "main": "中央値 0.12° p90 0.58° (n 300)",
+   "new": "中央値 0.12° p90 0.58° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b3_bg0",
+   "main": "中央値 nan° p90 nan° (n 0)",
+   "new": "中央値 nan° p90 nan° (n 0)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b3_bg110",
+   "main": "中央値 0.52° p90 1.04° (n 274)",
+   "new": "中央値 0.52° p90 1.04° (n 274)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b3_bg255",
+   "main": "中央値 0.18° p90 0.78° (n 287)",
+   "new": "中央値 0.18° p90 0.78° (n 287)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m2_50px_b0.6_bg0",
+   "main": "中央値 0.05° p90 0.26° (n 300)",
+   "new": "中央値 0.05° p90 0.26° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m2_50px_b0.6_bg110",
+   "main": "中央値 0.05° p90 0.25° (n 300)",
+   "new": "中央値 0.05° p90 0.25° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m2_50px_b0.6_bg255",
+   "main": "中央値 0.04° p90 0.24° (n 300)",
+   "new": "中央値 0.04° p90 0.24° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m2_50px_b1.5_bg0",
+   "main": "中央値 0.06° p90 0.29° (n 300)",
+   "new": "中央値 0.06° p90 0.29° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m2_50px_b1.5_bg110",
+   "main": "中央値 0.06° p90 0.23° (n 300)",
+   "new": "中央値 0.06° p90 0.23° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m2_50px_b1.5_bg255",
+   "main": "中央値 0.06° p90 0.27° (n 300)",
+   "new": "中央値 0.06° p90 0.27° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m2_50px_b2.25_bg0",
+   "main": "中央値 0.08° p90 0.28° (n 298)",
+   "new": "中央値 0.08° p90 0.28° (n 298)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m2_50px_b2.25_bg110",
+   "main": "中央値 0.08° p90 0.34° (n 300)",
+   "new": "中央値 0.08° p90 0.34° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m2_50px_b2.25_bg255",
+   "main": "中央値 0.12° p90 0.57° (n 300)",
+   "new": "中央値 0.12° p90 0.57° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m2_50px_b3_bg0",
+   "main": "中央値 0.20° p90 0.59° (n 252)",
+   "new": "中央値 0.20° p90 0.59° (n 252)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m2_50px_b3_bg110",
+   "main": "中央値 0.22° p90 0.97° (n 293)",
+   "new": "中央値 0.22° p90 0.97° (n 293)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m2_50px_b3_bg255",
+   "main": "中央値 0.17° p90 0.77° (n 286)",
+   "new": "中央値 0.17° p90 0.77° (n 286)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m3_50px_b0.6_bg0",
+   "main": "中央値 0.05° p90 0.21° (n 300)",
+   "new": "中央値 0.05° p90 0.21° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m3_50px_b0.6_bg110",
+   "main": "中央値 0.05° p90 0.19° (n 300)",
+   "new": "中央値 0.05° p90 0.19° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m3_50px_b0.6_bg255",
+   "main": "中央値 0.05° p90 0.26° (n 300)",
+   "new": "中央値 0.05° p90 0.26° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m3_50px_b1.5_bg0",
+   "main": "中央値 0.06° p90 0.25° (n 300)",
+   "new": "中央値 0.06° p90 0.25° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m3_50px_b1.5_bg110",
+   "main": "中央値 0.06° p90 0.27° (n 300)",
+   "new": "中央値 0.06° p90 0.27° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m3_50px_b1.5_bg255",
+   "main": "中央値 0.05° p90 0.31° (n 300)",
+   "new": "中央値 0.05° p90 0.31° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m3_50px_b2.25_bg0",
+   "main": "中央値 0.07° p90 0.32° (n 300)",
+   "new": "中央値 0.07° p90 0.32° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m3_50px_b2.25_bg110",
+   "main": "中央値 0.09° p90 0.34° (n 300)",
+   "new": "中央値 0.09° p90 0.34° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m3_50px_b2.25_bg255",
+   "main": "中央値 0.12° p90 0.47° (n 300)",
+   "new": "中央値 0.12° p90 0.47° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m3_50px_b3_bg0",
+   "main": "中央値 0.19° p90 0.75° (n 292)",
+   "new": "中央値 0.19° p90 0.75° (n 292)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m3_50px_b3_bg110",
+   "main": "中央値 0.17° p90 0.88° (n 293)",
+   "new": "中央値 0.17° p90 0.88° (n 293)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m3_50px_b3_bg255",
+   "main": "中央値 0.20° p90 1.06° (n 288)",
+   "new": "中央値 0.20° p90 1.06° (n 288)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m3_20px_b0.6_bg110",
+   "main": "中央値 0.36° p90 1.94° (n 300)",
+   "new": "中央値 0.36° p90 1.94° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m3_20px_b1_bg110",
+   "main": "中央値 0.47° p90 2.54° (n 300)",
+   "new": "中央値 0.47° p90 2.54° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m3_30px_b0.6_bg110",
+   "main": "中央値 0.23° p90 1.46° (n 300)",
+   "new": "中央値 0.23° p90 1.46° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m3_30px_b1_bg110",
+   "main": "中央値 0.18° p90 1.03° (n 300)",
+   "new": "中央値 0.18° p90 1.03° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m3_30px_b1.5_bg110",
+   "main": "中央値 0.22° p90 1.17° (n 300)",
+   "new": "中央値 0.22° p90 1.17° (n 300)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b0.6_bghalf0",
+   "main": "中央値 0.05° p90 0.16° (n 200)",
+   "new": "中央値 0.05° p90 0.16° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b0.6_bghalf110",
+   "main": "中央値 0.05° p90 0.18° (n 200)",
+   "new": "中央値 0.05° p90 0.18° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b0.6_bghalf0_110",
+   "main": "中央値 0.05° p90 0.27° (n 200)",
+   "new": "中央値 0.05° p90 0.27° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b0.6_bgtex",
+   "main": "中央値 0.04° p90 0.17° (n 200)",
+   "new": "中央値 0.04° p90 0.17° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b0.6_bgstripe",
+   "main": "中央値 0.05° p90 0.19° (n 200)",
+   "new": "中央値 0.05° p90 0.19° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b0.6_bgtags",
+   "main": "中央値 0.05° p90 0.23° (n 200)",
+   "new": "中央値 0.05° p90 0.23° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b1.5_bghalf0",
+   "main": "中央値 0.10° p90 0.34° (n 200)",
+   "new": "中央値 0.10° p90 0.34° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b1.5_bghalf110",
+   "main": "中央値 0.08° p90 0.24° (n 200)",
+   "new": "中央値 0.08° p90 0.24° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b1.5_bghalf0_110",
+   "main": "中央値 0.09° p90 0.30° (n 200)",
+   "new": "中央値 0.09° p90 0.30° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b1.5_bgtex",
+   "main": "中央値 0.08° p90 0.26° (n 200)",
+   "new": "中央値 0.08° p90 0.26° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b1.5_bgstripe",
+   "main": "中央値 0.08° p90 0.24° (n 200)",
+   "new": "中央値 0.08° p90 0.24° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_50px_b1.5_bgtags",
+   "main": "中央値 0.06° p90 0.21° (n 200)",
+   "new": "中央値 0.06° p90 0.21° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_20px_b0.6_bg110",
+   "main": "中央値 0.48° p90 2.39° (n 200)",
+   "new": "中央値 0.48° p90 2.39° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_20px_b1_bg110",
+   "main": "中央値 0.86° p90 12.21° (n 198)",
+   "new": "中央値 0.86° p90 12.21° (n 198)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_30px_b0.6_bg110",
+   "main": "中央値 0.22° p90 1.03° (n 200)",
+   "new": "中央値 0.22° p90 1.03° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_30px_b1_bg110",
+   "main": "中央値 0.24° p90 0.89° (n 200)",
+   "new": "中央値 0.24° p90 0.89° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_30px_b1.5_bg110",
+   "main": "中央値 0.43° p90 1.15° (n 198)",
+   "new": "中央値 0.42° p90 1.16° (n 197)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_40px_b0.6_bg110",
+   "main": "中央値 0.10° p90 0.42° (n 200)",
+   "new": "中央値 0.10° p90 0.42° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_40px_b1_bg110",
+   "main": "中央値 0.10° p90 0.43° (n 200)",
+   "new": "中央値 0.10° p90 0.43° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 回転",
+   "what": "m1_40px_b1.5_bg110",
+   "main": "中央値 0.18° p90 0.52° (n 200)",
+   "new": "中央値 0.18° p90 0.52° (n 200)",
+   "rule": "参考 (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b0.6_bg0",
+   "main": "p90 0.048 (n 300)",
+   "new": "p90 0.048、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b0.6_bg110",
+   "main": "p90 0.053 (n 300)",
+   "new": "p90 0.053、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b0.6_bg255",
+   "main": "p90 0.055 (n 300)",
+   "new": "p90 0.055、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b1.5_bg0",
+   "main": "p90 0.075 (n 300)",
+   "new": "p90 0.075、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b1.5_bg110",
+   "main": "p90 0.057 (n 300)",
+   "new": "p90 0.057、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b1.5_bg255",
+   "main": "p90 0.055 (n 300)",
+   "new": "p90 0.055、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b2.25_bg0",
+   "main": "p90 0.112 (n 161)",
+   "new": "p90 0.112、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b2.25_bg110",
+   "main": "p90 0.139 (n 298)",
+   "new": "p90 0.139、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b2.25_bg255",
+   "main": "p90 0.151 (n 300)",
+   "new": "p90 0.151、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b3_bg110",
+   "main": "p90 0.265 (n 274)",
+   "new": "p90 0.265、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b3_bg255",
+   "main": "p90 0.213 (n 287)",
+   "new": "p90 0.213、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m2_50px_b0.6_bg0",
+   "main": "p90 0.049 (n 300)",
+   "new": "p90 0.049、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m2_50px_b0.6_bg110",
+   "main": "p90 0.051 (n 300)",
+   "new": "p90 0.051、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m2_50px_b0.6_bg255",
+   "main": "p90 0.053 (n 300)",
+   "new": "p90 0.053、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m2_50px_b1.5_bg0",
+   "main": "p90 0.057 (n 300)",
+   "new": "p90 0.057、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m2_50px_b1.5_bg110",
+   "main": "p90 0.057 (n 300)",
+   "new": "p90 0.057、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m2_50px_b1.5_bg255",
+   "main": "p90 0.053 (n 300)",
+   "new": "p90 0.053、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m2_50px_b2.25_bg0",
+   "main": "p90 0.088 (n 298)",
+   "new": "p90 0.088、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m2_50px_b2.25_bg110",
+   "main": "p90 0.107 (n 300)",
+   "new": "p90 0.107、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m2_50px_b2.25_bg255",
+   "main": "p90 0.161 (n 300)",
+   "new": "p90 0.161、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m2_50px_b3_bg0",
+   "main": "p90 0.304 (n 252)",
+   "new": "p90 0.304、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m2_50px_b3_bg110",
+   "main": "p90 0.349 (n 293)",
+   "new": "p90 0.349、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m2_50px_b3_bg255",
+   "main": "p90 0.263 (n 286)",
+   "new": "p90 0.263、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_50px_b0.6_bg0",
+   "main": "p90 0.063 (n 300)",
+   "new": "p90 0.063、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_50px_b0.6_bg110",
+   "main": "p90 0.048 (n 300)",
+   "new": "p90 0.048、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_50px_b0.6_bg255",
+   "main": "p90 0.052 (n 300)",
+   "new": "p90 0.052、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_50px_b1.5_bg0",
+   "main": "p90 0.051 (n 300)",
+   "new": "p90 0.051、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_50px_b1.5_bg110",
+   "main": "p90 0.061 (n 300)",
+   "new": "p90 0.061、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_50px_b1.5_bg255",
+   "main": "p90 0.048 (n 300)",
+   "new": "p90 0.048、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_50px_b2.25_bg0",
+   "main": "p90 0.069 (n 300)",
+   "new": "p90 0.069、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_50px_b2.25_bg110",
+   "main": "p90 0.107 (n 300)",
+   "new": "p90 0.107、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_50px_b2.25_bg255",
+   "main": "p90 0.148 (n 300)",
+   "new": "p90 0.148、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_50px_b3_bg0",
+   "main": "p90 0.246 (n 292)",
+   "new": "p90 0.246、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_50px_b3_bg110",
+   "main": "p90 0.247 (n 293)",
+   "new": "p90 0.247、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_50px_b3_bg255",
+   "main": "p90 0.250 (n 288)",
+   "new": "p90 0.250、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_20px_b0.6_bg110",
+   "main": "p90 0.135 (n 300)",
+   "new": "p90 0.135、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_20px_b1_bg110",
+   "main": "p90 0.262 (n 300)",
+   "new": "p90 0.262、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_30px_b0.6_bg110",
+   "main": "p90 0.157 (n 300)",
+   "new": "p90 0.157、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_30px_b1_bg110",
+   "main": "p90 0.144 (n 300)",
+   "new": "p90 0.144、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_30px_b1.5_bg110",
+   "main": "p90 0.142 (n 300)",
+   "new": "p90 0.142、0.1 px 超の悪化 0 個 (許す 3)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b0.6_bghalf0",
+   "main": "p90 0.041 (n 200)",
+   "new": "p90 0.041、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b0.6_bghalf110",
+   "main": "p90 0.051 (n 200)",
+   "new": "p90 0.051、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b0.6_bghalf0_110",
+   "main": "p90 0.057 (n 200)",
+   "new": "p90 0.057、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b0.6_bgtex",
+   "main": "p90 0.050 (n 200)",
+   "new": "p90 0.050、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b0.6_bgstripe",
+   "main": "p90 0.048 (n 200)",
+   "new": "p90 0.048、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b0.6_bgtags",
+   "main": "p90 0.057 (n 200)",
+   "new": "p90 0.057、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b1.5_bghalf0",
+   "main": "p90 0.108 (n 200)",
+   "new": "p90 0.108、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b1.5_bghalf110",
+   "main": "p90 0.082 (n 200)",
+   "new": "p90 0.082、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b1.5_bghalf0_110",
+   "main": "p90 0.071 (n 200)",
+   "new": "p90 0.071、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b1.5_bgtex",
+   "main": "p90 0.074 (n 200)",
+   "new": "p90 0.074、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b1.5_bgstripe",
+   "main": "p90 0.062 (n 200)",
+   "new": "p90 0.062、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b1.5_bgtags",
+   "main": "p90 0.063 (n 200)",
+   "new": "p90 0.063、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_20px_b0.6_bg110",
+   "main": "p90 0.208 (n 200)",
+   "new": "p90 0.208、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_20px_b1_bg110",
+   "main": "p90 0.267 (n 198)",
+   "new": "p90 0.267、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_30px_b0.6_bg110",
+   "main": "p90 0.114 (n 200)",
+   "new": "p90 0.114、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_30px_b1_bg110",
+   "main": "p90 0.125 (n 200)",
+   "new": "p90 0.125、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_30px_b1.5_bg110",
+   "main": "p90 0.181 (n 197)",
+   "new": "p90 0.181、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_40px_b0.6_bg110",
+   "main": "p90 0.076 (n 200)",
+   "new": "p90 0.076、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_40px_b1_bg110",
+   "main": "p90 0.086 (n 200)",
+   "new": "p90 0.086、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_40px_b1.5_bg110",
+   "main": "p90 0.095 (n 200)",
+   "new": "p90 0.095、0.1 px 超の悪化 0 個 (許す 2)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m1_50px_b0.8_bg0_L6",
+   "main": "p90 0.207 (n 20)",
+   "new": "p90 0.207、0.1 px 超の悪化 0 個 (許す 1)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_50px_b0.8_bg110_L6",
+   "main": "p90 0.140 (n 2)",
+   "new": "p90 0.140、0.1 px 超の悪化 0 個 (許す 1)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ) (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B10",
+   "what": "m3_50px_b0.8_bg255_L6",
+   "main": "p90 0.116 (n 1)",
+   "new": "p90 0.116、0.1 px 超の悪化 0 個 (許す 1)",
+   "rule": "p90 <= 今 + 0.02 px、悪化 <= 1% (切り上げ) (参考)",
+   "ok": true,
+   "margin": null
+  },
+  {
+   "item": "D1 B5",
+   "what": "main が等方・サドル点と読み新も同じ種類の検出 11722 個のうち、指紋・四隅・誤差が違う数",
+   "main": "-",
+   "new": "0",
+   "rule": "= 0",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "D1 B5",
+   "what": "別の ID の検出",
+   "main": "0",
+   "new": "0",
+   "rule": "= 0",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "D1 B5",
+   "what": "等方 → 直線に変わった検出 0 個 (等方・サドル点が別の種類になった 0 個)",
+   "main": "-",
+   "new": "-",
+   "rule": "報告だけ (参考)",
+   "ok": true,
+   "margin": 0.0
+  },
+  {
+   "item": "D2",
+   "what": "B9 (本物の直線のブレ): 回転の中央値 (°) (読めた 2001 → 2001)",
+   "main": "0.384",
+   "new": "0.300",
+   "rule": "<= 今",
+   "ok": true,
+   "margin": 0.08381
+  },
+  {
+   "item": "D2",
+   "what": "B9: 回転 5° 超の数",
+   "main": "15",
+   "new": "14",
+   "rule": "<= 今 + 2",
+   "ok": true,
+   "margin": 3.0
+  },
+  {
+   "item": "D2",
+   "what": "B9: 等方と読んだ数",
+   "main": "360",
+   "new": "23",
+   "rule": "<= 今 x 0.5",
+   "ok": true,
+   "margin": 157.0
+  },
+  {
+   "item": "T",
+   "what": "t50 (ms、パスごとの中央値の中央値)",
+   "main": "2.556",
+   "new": "3.059",
+   "rule": "<= 今 + 0.7 ms",
+   "ok": true,
+   "margin": 0.19623
+  },
+  {
+   "item": "T",
+   "what": "t80 (ms、パスごとの中央値の中央値)",
+   "main": "4.327",
+   "new": "4.340",
+   "rule": "<= 今 + 0.3 ms",
+   "ok": true,
+   "margin": 0.28702
+  },
+  {
+   "item": "T",
+   "what": "t255 (ms、パスごとの中央値の中央値)",
+   "main": "1.852",
+   "new": "1.853",
+   "rule": "<= 今 x 1.02",
+   "ok": true,
+   "margin": 0.0364
+  },
+  {
+   "item": "T",
+   "what": "tsaddle (ms、パスごとの中央値の中央値)",
+   "main": "1.205",
+   "new": "1.205",
+   "rule": "<= 今 x 1.02",
+   "ok": true,
+   "margin": 0.02391
+  },
+  {
+   "item": "T",
+   "what": "tstrong (ms、パスごとの中央値の中央値)",
+   "main": "4.020",
+   "new": "4.010",
+   "rule": "<= 今 + 0.2 ms",
+   "ok": true,
+   "margin": 0.20965
+  },
+  {
+   "item": "T",
+   "what": "tline (ms、パスごとの中央値の中央値)",
+   "main": "3.841",
+   "new": "3.995",
+   "rule": "<= 今 + 0.5 ms",
+   "ok": true,
+   "margin": 0.34679
+  },
+  {
+   "item": "T",
+   "what": "tline12 (ms、パスごとの中央値の中央値)",
+   "main": "5.821",
+   "new": "5.903",
+   "rule": "<= 今 + 0.5 ms",
+   "ok": true,
+   "margin": 0.41817
+  },
+  {
+   "item": "T",
+   "what": "tline_m1 (ms、パスごとの中央値の中央値)",
+   "main": "2.795",
+   "new": "4.520",
+   "rule": "<= 今 + 2.5 ms",
+   "ok": true,
+   "margin": 0.77517
+  },
+  {
+   "item": "T",
+   "what": "tn30 (ms、パスごとの中央値の中央値)",
+   "main": "1.591",
+   "new": "1.689",
+   "rule": "<= 今 + 0.7 ms",
+   "ok": true,
+   "margin": 0.60131
+  }
+ ]
+}
