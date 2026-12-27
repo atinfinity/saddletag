@@ -60,6 +60,7 @@
   }
  },
  "summary": {
+  "note": "the one miss is the same value before and after the change (all 120 images identical); accepted as an exception, not re-measured",
   "items": 242,
   "misses": 1,
   "missed": [
