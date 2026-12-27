@@ -2227,6 +2227,12 @@ ROUNDS = 2
 IC_EPS = 4e-3           # stop the aligner when an update moves the corners by less than about this (px)
 ALIGNER = 'ic'          # 'ic' (own inverse-compositional Gauss-Newton) or 'ecc' (OpenCV)
 QUIET_USED = 1.0        # modules of quiet zone included in the dense fit
+EDGE_GATE = 0.15        # the last alignment solves for the outside brightness when it differs from the paper by this
+                        # fraction of the black-white range (a flatter surround is left to the plain alignment)
+EDGE_WIDTH = 1.08       # the outside edge is a little wider than the blur estimate, which reads low there
+EDGE_FLOOR = 0.4        # px: the mask outline is rounded to whole pixels
+EDGE_SCAN = (0.9, 1.8, 4)   # the blur is measured again over these multiples of sigma (log-spaced points)
+EDGE_SCAN_WIDTH = 1.25  # during that scan the outside edge keeps this multiple of the old sigma
 CLIP_MIN_STD = 2.0       # the clipping model needs this much spread (grey levels) in the unsaturated pixels
 SMALL_MPX = 4.0         # below this module size the saddle fit is not trusted blindly
 LINEARIZE = None         # optional 256-entry float32 LUT: encoded pixel value -> linear light (see set_gamma)
@@ -2428,6 +2434,7 @@ class _Model:
         real = real.astype(np.float32)
         c = cv2.perspectiveTransform(c.reshape(-1, 1, 2), G).reshape(4, 2)
         cc = c.mean(0) + (c - c.mean(0)) * (1 + 2.0 * QUIET_USED / M)   # tag + part of the quiet zone
+        self.cc = cc
         self.mask = np.zeros(real.shape, np.uint8)
         cv2.fillConvexPoly(self.mask, np.round(cc).astype(np.int32), 255)
         m = self.mask.astype(bool)
@@ -2566,6 +2573,79 @@ class _Model:
                 return None
         return np.linalg.inv(self.G) @ W @ self.G @ self.H
 
+    def _edge_geo(self):
+        """Mask pixel indices and, per side of the mask outline, their distance inward from that side (model px)."""
+        g = getattr(self, "_geo", None)
+        if g is None:
+            idx = np.flatnonzero(self.mask.ravel() > 0)
+            w = self.mask.shape[1]
+            ys = (idx // w).astype(np.float32)
+            xs = idx.astype(np.float32) - ys * np.float32(w)
+            cen = self.cc.mean(0)
+            ds = []
+            for k in range(4):
+                a, b = self.cc[k], self.cc[(k + 1) % 4]
+                nrm = np.array([a[1] - b[1], b[0] - a[0]])
+                nrm /= np.linalg.norm(nrm) + 1e-12
+                if (cen - a) @ nrm < 0:
+                    nrm = -nrm
+                ds.append((xs - np.float32(a[0])) * np.float32(nrm[0]) + (ys - np.float32(a[1])) * np.float32(nrm[1]))
+            g = self._geo = (idx, ds)
+        return g
+
+    def _edge_bases(self, sigma):
+        """(4, n) what a uniform brightness outside each side adds inside the mask: an edge blurred by sigma."""
+        sg = max(float(np.hypot(sigma * EDGE_WIDTH, EDGE_FLOOR)), 1e-3)
+        k = np.float32(50.0 / sg)
+        return np.array([_PHI[np.clip(d * k + np.float32(300.5), 0, 600).astype(np.intp)]
+                         for d in self._edge_geo()[1]], np.float32)
+
+    def edge_rho(self, sigma):
+        """Brightness outside each side as a fraction of the model's black-white range: 0 = paper white,
+        -1 = as dark as the black modules. Solved with the model's gain and offset. Zeros if the gain is lost."""
+        idx = self._edge_geo()[0]
+        v = self._model(sigma).ravel()[idx]
+        A = np.vstack([v[None], np.ones((1, len(idx)), np.float32), self._edge_bases(sigma)]).astype(np.float64)
+        co = np.linalg.solve(A @ A.T + 1e-9 * np.eye(len(A)), A @ self.realf[idx].astype(np.float64))
+        if co[0] * self.top < 1e-3 * 255.0:
+            return np.zeros(4)
+        return co[2:] / (co[0] * self.top)
+
+    def edge_sigma(self, sigma):
+        """Blur sigma measured again with the offset and the outside brightness solved out of the correlation
+        (the outside edge reads as blur otherwise, and the sigma comes out too small)."""
+        idx = self._edge_geo()[0]
+        lo, hi, n = EDGE_SCAN
+        r = self.realf[idx]
+        A, Gi = _proj(np.vstack([np.ones((1, len(idx)), np.float32), self._edge_bases(EDGE_SCAN_WIDTH * sigma)]))
+        ar = (A @ r).astype(np.float64)
+        rr = float(r @ r) - ar @ Gi @ ar
+        x = np.linspace(math.log(lo * sigma), math.log(hi * sigma), n)
+        y = []
+        for xv in x:
+            v = self._model(math.exp(xv)).ravel()[idx]
+            av = (A @ v).astype(np.float64)
+            vv = float(v @ v) - av @ Gi @ av
+            y.append((float(v @ r) - av @ Gi @ ar) / (math.sqrt(max(vv * rr, 0.0)) + 1e-9))
+        i = int(np.clip(np.argmax(y), 1, n - 2))
+        den = y[i - 1] - 2 * y[i] + y[i + 1]
+        if den >= -1e-12:
+            return math.exp(x[int(np.argmax(y))])
+        return math.exp(float(np.clip(x[i] + 0.5 * (x[i] - x[i - 1]) * (y[i - 1] - y[i + 1]) / den, x[i - 1], x[i + 1])))
+
+    def align_dark(self, sigma):
+        """`align` for an isotropic blur with the brightness outside the quiet zone solved along (see `_dense`).
+        The score, fit and blur are not touched; only the corners change. Falls back to `align`."""
+        if float(np.abs(self.edge_rho(sigma)).max()) < EDGE_GATE:
+            E, s = np.zeros((0, len(self._edge_geo()[0])), np.float32), sigma
+        else:
+            s = self.edge_sigma(sigma)
+            E = self._edge_bases(s)
+        W = _ic_align_dark(self._model(s), self.real, self.mask, E)
+        if W is None:
+            return self.align(sigma)
+        return np.linalg.inv(self.G) @ W @ self.G @ self.H
+
 
 def _inv3(m):
     a, b, c, d, e, f, g, h, i = m.ravel().tolist()
@@ -2625,6 +2705,71 @@ def _ic_align(tmpl, real, mask, iters=10):
         P = P @ Ni @ dWi @ Nm
         P /= P[2, 2]
         # largest corner motion of this update, in pixels
+        if (abs(dp[0]) + abs(dp[1]) + abs(dp[2]) + abs(dp[3]) + abs(dp[4]) + abs(dp[5])
+                + 2 * (abs(dp[6]) + abs(dp[7]))) * s < IC_EPS:
+            break
+    return P
+
+
+_PHI = np.array([0.5 * math.erfc(z / math.sqrt(2.0)) for z in np.arange(-6, 6.001, 0.02)], np.float32)   # P(N > z)
+
+
+def _proj(A):
+    """(rows of A that are not flat, inverse of their Gram matrix): for projecting those rows out of a vector."""
+    A = A[np.einsum('ij,ij->i', A, A) > 1e-6 * A.shape[1]]
+    G = (A @ A.T).astype(np.float64)
+    G += 1e-9 * np.trace(G) / len(G) * np.eye(len(G))
+    return A, np.linalg.inv(G)
+
+
+def _ic_align_dark(tmpl, real, mask, E, iters=10):
+    """`_ic_align` with the offset, the rows of `E` (the brightness outside each side) and the blur width
+    (the template's Laplacian) solved along instead of normalised away, and the gain (the template itself)
+    taken out of the Jacobian. Rows are projected out of both the residual and the Jacobian."""
+    h, w = tmpl.shape
+    idx = np.flatnonzero(mask.ravel() > 0)
+    n = len(idx)
+    if n < 50:
+        return None
+    cx, cy, s = (w - 1) / 2.0, (h - 1) / 2.0, max(w, h) / 2.0
+    ys = idx.astype(np.int32) // np.int32(w)
+    xs = idx.astype(np.int32) - ys * np.int32(w)
+    x = ((np.arange(w) - cx) / s).astype(np.float32)[xs]
+    y = ((np.arange(h) - cy) / s).astype(np.float32)[ys]
+    gx = cv2.Sobel(tmpl, cv2.CV_32F, 1, 0, ksize=3).ravel()[idx] * np.float32(s / 8.0)
+    gy = cv2.Sobel(tmpl, cv2.CV_32F, 0, 1, ksize=3).ravel()[idx] * np.float32(s / 8.0)
+    q = -(gx * x + gy * y)
+    J = np.empty((8, n), np.float32)
+    J[0], J[1], J[2], J[3], J[4], J[5], J[6], J[7] = gx * x, gx * y, gx, gy * x, gy * y, gy, q * x, q * y
+    t0 = tmpl.ravel()[idx]
+    lap = cv2.Laplacian(tmpl, cv2.CV_32F, ksize=3).ravel()[idx]
+    A, Gi = _proj(np.vstack([np.ones((1, n), np.float32), E, lap[None]]))
+    Gi32 = Gi.astype(np.float32)
+    Jp = J - ((J @ A.T) @ Gi32) @ A
+    t0p = t0 - ((A @ t0) @ Gi32) @ A
+    tt = float(t0p @ t0p)
+    t0u = t0p / np.float32(math.sqrt(max(tt, 1e-12)))
+    Jp = Jp - np.outer(Jp @ t0u, t0u)
+    try:
+        Hinv = np.linalg.inv((Jp @ Jp.T).astype(np.float64) + 1e-9 * np.eye(8))
+    except np.linalg.LinAlgError:
+        return None
+    Jt0 = (Jp @ t0p).astype(np.float64)
+    Nm = np.array([[1 / s, 0, -cx / s], [0, 1 / s, -cy / s], [0, 0, 1]])
+    Ni = np.array([[s, 0, cx], [0, s, cy], [0, 0, 1]])
+    P = np.eye(3)
+    flags = cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP
+    for _ in range(iters):
+        iw = cv2.warpPerspective(real, P, (w, h), flags=flags, borderMode=cv2.BORDER_REPLICATE).ravel()[idx]
+        qi = (A @ iw).astype(np.float64)
+        ii = max(float(iw @ iw) - float(qi @ Gi @ qi), 1e-9)
+        g = math.sqrt(tt / ii)
+        dp = Hinv @ ((g * (Jp @ iw)).astype(np.float64) - Jt0)
+        dWi = _inv3(np.array([[1 + dp[0], dp[1], dp[2]], [dp[3], 1 + dp[4], dp[5]], [dp[6], dp[7], 1.0]]))
+        if dWi is None:
+            return None
+        P = P @ Ni @ dWi @ Nm
+        P /= P[2, 2]
         if (abs(dp[0]) + abs(dp[1]) + abs(dp[2]) + abs(dp[3]) + abs(dp[4]) + abs(dp[5])
                 + 2 * (abs(dp[6]) + abs(dp[7]))) * s < IC_EPS:
             break
@@ -2692,7 +2837,10 @@ def _dense(gray, d, H, mpx):
             # the correlation: such a fit may lift the score only if it is very good
             if fit >= BLUR_MIN_FIT[min(d.hamming, 1)] or sigma * sigma + L * L / 12.0 < (BLUR_WIDE * mpx) ** 2:
                 d.score = max(d.score, fit)
-        H2 = m.align(s)
+        # last round, isotropic blur: the dark or bright surround must not pull the corners (a line blur, a clipped
+        # image and the other aligner keep the plain alignment)
+        dark = it == ROUNDS - 1 and L <= 0 and not m.clipped and ALIGNER == "ic"
+        H2 = m.align_dark(s) if dark else m.align(s)
         if H2 is None:
             if it > 0 and coarse_first:
                 H1 = _dense_fine_first(gray, d.id, H, mpx, sd, sigma0, L, theta)

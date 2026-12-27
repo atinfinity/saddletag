@@ -1,0 +1,328 @@
+"""benchmarks/eval_dark_edge.py: the judgement must never pass on missing, thin or mixed-up data. All data here is made by hand."""
+import importlib.util
+import pathlib
+import pickle
+
+import numpy as np
+import pytest
+
+_B = pathlib.Path(__file__).resolve().parents[1] / "benchmarks"
+_spec = importlib.util.spec_from_file_location("eval_dark_edge", _B / "eval_dark_edge.py")
+E = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(E)
+
+SEEDS = E.TUNING_SEEDS[:2]
+PER = 6      # scenes per condition: enough for the file logic (B9 wants 10 tags over two seeds), small enough to be quick
+
+
+def _row(c, seed, i, zerr=0.0, move=0.2, kind="iso"):
+    corners = np.array([[0.0, 0], [10, 0], [10, 10], [0, 10]])
+    return dict(cond=c.name, seed=seed, i=i, tid=3, h=f"{c.name}-{seed}-{i}",
+                dets=[((3, 0, 1.0, 0.1, (1.0, 0.0), 0.0), kind, corners, corners + 1)], tag=(kind, zerr, 0.5)), move
+
+
+def _rows(seeds, label, per=PER, zerr=0.0, move=0.2, kind="iso", conds=None):
+    rows = []
+    for s in seeds:
+        for c in (conds or E.CONDS):
+            for i in range(per):
+                r, mv = _row(c, s, i, zerr, move, kind)
+                if label == "new":
+                    cs = r["dets"][0][2] + mv
+                    r["dets"] = [(r["dets"][0][0], kind, cs, r["dets"][0][3] + mv)]
+                rows.append(r)
+    return rows
+
+
+def _dump(out, label, seed, rows, src=None, name=None):
+    pickle.dump(dict(label=label, seed=seed, src=src or f"/{label}/saddletag/__init__.py", n_per=None, rows=[r for r in rows if r["seed"] == seed]),
+                open(pathlib.Path(out) / (name or f"dark_{label}_{seed}_p0of1.pkl"), "wb"))
+
+
+def _times(out, passes=3, new_extra=(0.0, 0.0, 0.0, 0.0), dense_saddle=0, seed=None, srcs=("/main/x", "/new/x")):
+    for lab, src in zip(("main", "new"), srcs):
+        for p in range(passes):
+            ms, dense = {}, {}
+            for (name, *_), ex in zip(E.TIME_CONDS, new_extra if lab == "new" else (0.0,) * 4):
+                base = 1.0 if name == "tsaddle" else 2.0
+                ms[name] = [base + ex] * E.TIME_PER if name != "tsaddle" else [base * (1 + ex)] * E.TIME_PER
+                dense[name] = dense_saddle if name == "tsaddle" else E.TIME_PER
+            pickle.dump(dict(label=lab, seed=seed or SEEDS[0], src=src, pass_id=p, ms=ms, dense=dense), open(pathlib.Path(out) / f"dark_time_{lab}_{p}.pkl", "wb"))
+
+
+@pytest.fixture(scope="module")
+def good(tmp_path_factory):
+    """A directory with good data of SEEDS; copied per test."""
+    d = tmp_path_factory.mktemp("good")
+    for s in SEEDS:
+        _dump(d, "main", s, _rows([s], "main"))
+        _dump(d, "new", s, _rows([s], "new"))
+    _times(d)
+    return d
+
+
+@pytest.fixture
+def out(good, tmp_path):
+    for f in good.iterdir():
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    return tmp_path
+
+
+def _sum(out, *more, seeds=SEEDS, skip_time=False):
+    a = ["sum", "--out", str(out), "--seeds", *map(str, seeds), *more]
+    return E.main(a + (["--skip-time"] if skip_time else []))
+
+
+def _rewrite(out, label, seed, fn):
+    f = next(pathlib.Path(out).glob(f"dark_{label}_{seed}_*.pkl"))
+    d = pickle.load(open(f, "rb"))
+    fn(d)
+    pickle.dump(d, open(f, "wb"))
+
+
+# ---- the pass / fail --------------------------------------------------------------------------------------------
+
+def test_good_data_passes(out):
+    assert _sum(out) == 0
+
+
+def test_a_bias_over_the_limit_fails(out):
+    def worse(d):
+        for r in d["rows"]:
+            if r["cond"].startswith("m1_50px_b0.6_bg0"):
+                r["tag"] = ("iso", 0.5, 0.5)
+    _rewrite(out, "new", SEEDS[0], worse)
+    _rewrite(out, "new", SEEDS[1], worse)
+    assert _sum(out) == 1
+
+
+def test_a_corner_move_over_the_limit_fails(out):
+    def far(d):
+        r = d["rows"][0]
+        f, k, c, s = r["dets"][0]
+        r["dets"][0] = (f, k, c + 0.9, s)
+    _rewrite(out, "new", SEEDS[0], far)
+    assert _sum(out) == 1
+
+
+def test_a_saddle_move_alone_is_only_reported(out, capsys):
+    def far(d):
+        r = d["rows"][0]
+        f, k, c, s = r["dets"][0]
+        r["dets"][0] = (f, k, c, s + 0.9)
+    _rewrite(out, "new", SEEDS[0], far)
+    assert _sum(out) == 0
+    assert "鞍点は最大 1.10" in capsys.readouterr().out
+
+
+def test_a_different_detection_fails(out):
+    def other(d):
+        r = d["rows"][0]
+        f, k, c, s = r["dets"][0]
+        r["dets"][0] = ((f[0], f[1], f[2] + 1e-9) + f[3:], k, c, s)
+    _rewrite(out, "new", SEEDS[0], other)
+    assert _sum(out) == 1
+
+
+def test_a_changed_non_dense_corner_fails(out):
+    def sad(d):
+        for r in d["rows"][:3]:
+            r["dets"] = [(f, "saddle", c, s) for f, k, c, s in r["dets"]]
+    _rewrite(out, "main", SEEDS[0], sad)
+    _rewrite(out, "new", SEEDS[0], sad)          # both saddle-only, but new moved its corners by 0.2
+    assert _sum(out) == 1
+
+
+def test_too_slow_fails(out):
+    for f in out.glob("dark_time_*"):
+        f.unlink()
+    _times(out, new_extra=(1.0, 0.0, 0.0, 0.0))
+    assert _sum(out) == 1
+
+
+def test_the_saddle_only_image_is_checked_to_be_saddle_only(out):
+    for f in out.glob("dark_time_*"):
+        f.unlink()
+    _times(out, dense_saddle=1)
+    assert _sum(out) == 2
+
+
+# ---- data that must not be judged -------------------------------------------------------------------------------
+
+def test_empty_directory(tmp_path):
+    assert _sum(tmp_path) == 2
+
+
+def test_a_missing_seed(out):
+    for f in out.glob(f"dark_new_{SEEDS[1]}_*"):
+        f.unlink()
+    assert _sum(out) == 2
+
+
+def test_a_seed_not_asked_for_is_an_error_without_final(out):
+    assert _sum(out, seeds=(8840013,)) == 2
+    assert _sum(out, seeds=(1,)) == 2
+
+
+def test_a_scene_in_two_files(out):
+    d = pickle.load(open(next(out.glob(f"dark_main_{SEEDS[0]}_*")), "rb"))
+    pickle.dump(d, open(out / f"dark_main_{SEEDS[0]}_again.pkl", "wb"))
+    assert _sum(out) == 2
+
+
+def test_the_same_tree_for_both(out):
+    _rewrite(out, "new", SEEDS[0], lambda d: d.update(src="/main/saddletag/__init__.py"))
+    _rewrite(out, "new", SEEDS[1], lambda d: d.update(src="/main/saddletag/__init__.py"))
+    assert _sum(out) == 2
+
+
+def test_two_trees_in_one_side(out):
+    _rewrite(out, "new", SEEDS[1], lambda d: d.update(src="/other/saddletag/__init__.py"))
+    assert _sum(out) == 2
+
+
+def test_not_the_same_image(out):
+    def h(d):
+        d["rows"][5]["h"] = "x"
+    _rewrite(out, "new", SEEDS[0], h)
+    assert _sum(out) == 2
+
+
+def test_not_the_same_scenes(out):
+    _rewrite(out, "new", SEEDS[0], lambda d: d.update(rows=d["rows"][:-1]))
+    assert _sum(out) == 2
+
+
+def test_a_condition_missing_for_a_seed(out):
+    name = E.CONDS[3].name
+    for lab in ("main", "new"):
+        _rewrite(out, lab, SEEDS[0], lambda d: d.update(rows=[r for r in d["rows"] if r["cond"] != name]))
+    assert _sum(out) == 2
+
+
+def test_a_hole_in_the_image_numbers(out):
+    for lab in ("main", "new"):
+        _rewrite(out, lab, SEEDS[0], lambda d: d.update(rows=[r for r in d["rows"] if not (r["cond"] == E.CONDS[0].name and r["i"] == 0)]))
+    assert _sum(out) == 2
+
+
+def test_a_file_with_the_wrong_label_or_seed(out):
+    _rewrite(out, "new", SEEDS[0], lambda d: d.update(label="main"))
+    assert _sum(out) == 2
+
+
+def test_no_isotropic_tag_where_one_is_needed(out):
+    for lab in ("main", "new"):
+        for s in SEEDS:
+            _rewrite(out, lab, s, lambda d: [r.update(tag=("saddle", 0.0, 0.5)) if r["cond"] == "m1_50px_b0.6_bg0" else None for r in d["rows"]])
+            _rewrite(out, lab, s, lambda d: [r.update(dets=[(f, "saddle", c, s_) for f, k, c, s_ in r["dets"]]) if r["cond"] == "m1_50px_b0.6_bg0" else None for r in d["rows"]])
+    assert _sum(out) == 2
+
+
+def test_every_tag_missing(out):
+    for lab in ("main", "new"):
+        for s in SEEDS:
+            _rewrite(out, lab, s, lambda d: [r.update(tag=None) for r in d["rows"]])
+    assert _sum(out) == 2
+
+
+def test_nothing_to_judge_in_b5_and_b9(out):
+    for lab in ("main", "new"):
+        for s in SEEDS:
+            _rewrite(out, lab, s, lambda d: [r.update(tag=("line", 0.0, 0.5)) if "B5" in E.BY_NAME[r["cond"]].groups or "B9" in E.BY_NAME[r["cond"]].groups else None for r in d["rows"]])
+    # the B1-B4 conditions are the B5 ones: the first error to come is a missing isotropic tag
+    assert _sum(out) == 2
+
+
+def test_b9_with_few_tags_is_not_judged(out):
+    def few(d):
+        for r in d["rows"]:
+            if "B9" in E.BY_NAME[r["cond"]].groups and r["i"] > 0:
+                r["tag"] = ("line", 0.0, 0.5)
+    _rewrite(out, "main", SEEDS[0], few)
+    _rewrite(out, "new", SEEDS[0], few)
+    _rewrite(out, "main", SEEDS[1], few)
+    _rewrite(out, "new", SEEDS[1], few)
+    assert _sum(out) == 2      # nothing in B9 left to judge: never a pass
+
+
+def test_missing_or_thin_time_data(out):
+    for f in sorted(out.glob("dark_time_new_*"))[1:]:
+        f.unlink()
+    assert _sum(out) == 2
+    for f in out.glob("dark_time_*"):
+        f.unlink()
+    assert _sum(out) == 2
+    assert _sum(out, skip_time=True) == 0
+
+
+def test_time_files_of_the_same_tree(out):
+    for f in out.glob("dark_time_new_*"):
+        d = pickle.load(open(f, "rb"))
+        d["src"] = "/main/x"
+        pickle.dump(d, open(f, "wb"))
+    assert _sum(out) == 2
+
+
+# ---- --final: hand-made data only -------------------------------------------------------------------------------
+
+def _full(d, drop=0):
+    """Hand-made data of the three final seeds with every scene of every condition (drop: scenes left out of each)."""
+    for s in E.FINAL_SEEDS:
+        for lab in ("main", "new"):
+            _dump(d, lab, s, [r for c in E.CONDS for r in _rows([s], lab, per=c.n - drop, conds=[c])])
+    return d
+
+
+@pytest.fixture(scope="module")
+def final_dir(tmp_path_factory):
+    d = _full(tmp_path_factory.mktemp("final"))
+    _times(d, seed=E.FINAL_SEEDS[0])
+    return d
+
+
+def _fcopy(final_dir, tmp_path):
+    for f in final_dir.iterdir():
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    return tmp_path
+
+
+def test_final_seeds_need_final_flag(final_dir):
+    assert _sum(final_dir, seeds=E.FINAL_SEEDS) == 2
+
+
+def test_final_needs_every_scene_of_every_condition(tmp_path):
+    _full(tmp_path, drop=1)
+    _times(tmp_path, seed=E.FINAL_SEEDS[0])
+    assert _sum(tmp_path, "--final", seeds=E.FINAL_SEEDS) == 2
+    assert _sum(tmp_path, seeds=E.FINAL_SEEDS) == 2           # and without the flag the seeds are refused
+
+
+def test_final_needs_the_three_seeds(tmp_path):
+    assert _sum(tmp_path, "--final", seeds=E.FINAL_SEEDS[:2]) == 2
+    assert _sum(tmp_path, "--final", seeds=E.TUNING_SEEDS) == 2
+
+
+def test_final_does_not_take_skip_time(final_dir, tmp_path):
+    assert _sum(_fcopy(final_dir, tmp_path), "--final", seeds=E.FINAL_SEEDS, skip_time=True) == 2
+
+
+def test_final_with_all_data_can_pass(final_dir, tmp_path):
+    assert _sum(_fcopy(final_dir, tmp_path), "--final", seeds=E.FINAL_SEEDS) == 0
+
+
+def test_no_dense_isotropic_detection_to_compare_in_b6(out):
+    for lab in ("main", "new"):
+        for s in SEEDS:
+            _rewrite(out, lab, s, lambda d: [r.update(dets=[(f, "line", c, s_) for f, k, c, s_ in r["dets"]]) for r in d["rows"]])
+    assert _sum(out) == 2
+
+
+def test_gen_refuses_a_non_tuning_seed_without_final(tmp_path):
+    assert E.main(["gen", "--label", "main", "--seeds", "8840013", "--out", str(tmp_path), "--cond", E.CONDS[0].name, "--per", "1"]) == 2
+    assert not list(tmp_path.iterdir())
+
+
+def test_gen_and_time_refuse_a_split_that_selects_nothing(tmp_path):
+    assert E.main(["gen", "--label", "main", "--seeds", "777", "--out", str(tmp_path), "--cond", "nope"]) == 2
+    assert E.main(["gen", "--label", "main", "--seeds", "777", "--out", str(tmp_path), "--part", "3/2"]) == 2
