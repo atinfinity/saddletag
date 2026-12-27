@@ -25,7 +25,7 @@ STRETCH_COEF, STRETCH_S, STRETCH_M = 0.34, 1.7, 1.1
 WEAK_IND, WEAK_COMMON = 6.5, 2.5     # times the independent / the common errors above for a dense fit whose frame check failed (a hidden side)
 BLUR_MIN, BLUR_NONE = 0.3, 0.6      # lowest blur used; blur taken when the detection has none
 STEP_LO, STEP_Q0, STEP_Q1 = 0.25, 0.25, 0.45   # stretch term of a dense fit: factor at small q = s / m (blur in px per module px), q where it starts to rise, q where it is 1 (smoothstep between)
-STEP_LINE = 1.0   # straight-blur length (modules) from which the step is not applied
+STEP_LINE = 1.0   # straight-blur length (image px) from which the step is not applied: in practice every detection read as a straight blur
 AMB_T = 3.5                          # ambiguous when the other solution is within this many sigma (per coordinate) in residual ... (#229: 2.5 * sqrt(2), the value for the old sigma)
 CHI2_95 = 12.59                      # ... and outside the 95% range (6 dof) of the covariance
 
