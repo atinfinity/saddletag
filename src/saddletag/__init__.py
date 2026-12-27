@@ -306,9 +306,10 @@ class Detection:
     def pose_cov(self, K, dist, size):
         """`(cov, ambiguous)`: the error of `pose()`. `cov` is a 6x6 float64 covariance of `(dtheta, dt)` with the true pose
         `R = exp([dtheta]x) R_hat`, `t = t_hat + dt`: a small rotation (rad) applied from the left, in camera axes, and a
-        shift in the camera frame (the unit of `size`); not the components of `rvec`. `ambiguous` is True when the other
-        plane solution (`poses()[1]`, the opposite tilt) is outside the 95% range of `cov` but its residual does not rule
-        it out; `cov` is then only the spread around the returned solution. `K`, `dist`, `size` are as for `pose()`.
+        shift in the camera frame (the unit of `size`); not the components of `rvec`. `ambiguous` is True when the residual
+        does not rule out the other plane solution (`poses()[1]`, the opposite tilt) and that solution is either outside
+        the 95% range of `cov` or, even inside it, more than 3 degrees away in rotation; `cov` is then only the spread
+        around the returned solution. `K`, `dist`, `size` are as for `pose()`.
         When `poses()` finds no solution (`pose()` returns NaN), `cov` is a 6x6 array of NaN and `ambiguous` is False.
         Estimated on synthetic images only (see the user guide). `cov` is the one of the first plane solution of `poses()`
         (a flat-sheet estimate). Where `pose()` is the pose of a fitted cylinder, that solution is the one nearer to it,
