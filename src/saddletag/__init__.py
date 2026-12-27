@@ -2252,8 +2252,8 @@ ROUNDS = 2
 IC_EPS = 4e-3           # stop the aligner when an update moves the corners by less than about this (px)
 ALIGNER = 'ic'          # 'ic' (own inverse-compositional Gauss-Newton) or 'ecc' (OpenCV)
 QUIET_USED = 1.0        # modules of quiet zone included in the dense fit
-EDGE_GATE = 0.15        # the last alignment solves for the outside brightness when it differs from the paper by this
-                        # fraction of the black-white range (a flatter surround is left to the plain alignment)
+EDGE_GATE = 0.15        # the last alignment solves for the outside brightness when it is darker than the paper by this
+                        # fraction of the black-white range (a flatter or brighter surround is left to the plain alignment)
 EDGE_WIDTH = 1.08       # the outside edge is a little wider than the blur estimate, which reads low there
 EDGE_FLOOR = 0.4        # px: the mask outline is rounded to whole pixels
 EDGE_SCAN = (0.9, 1.8, 4)   # the blur is measured again over these multiples of sigma (log-spaced points)
@@ -2665,10 +2665,12 @@ class _Model:
         return g
 
     def dark_on(self, sigma):
-        """True when some side of the quiet zone is dark enough for `align_dark` to act (`EDGE_GATE`)."""
+        """True when some side of the quiet zone is darker than the paper by `EDGE_GATE` of the black-white range, so that
+        `align_dark` acts. A brighter side does not open it: on a small tag the band outside the mask overlaps the tail of the
+        blurred black frame, and the blur then reads as a brighter surround."""
         c = getattr(self, "_dk", None)
         if c is None or c[0] != sigma:
-            c = self._dk = (sigma, float(np.abs(self.edge_rho(sigma)).max()) >= EDGE_GATE)
+            c = self._dk = (sigma, float(-self.edge_rho(sigma).min()) >= EDGE_GATE)
         return c[1]
 
     def align_dark(self, sigma):
@@ -2876,7 +2878,7 @@ def _dense(gray, d, H, mpx):
             # the correlation: such a fit may lift the score only if it is very good
             if fit >= BLUR_MIN_FIT[min(d.hamming, 1)] or sigma * sigma + L * L / 12.0 < (BLUR_WIDE * mpx) ** 2:
                 d.score = max(d.score, fit)
-        # last round, isotropic blur: the dark or bright surround must not pull the corners (a line blur, a clipped
+        # last round, isotropic blur: the dark surround must not pull the corners (a line blur, a clipped
         # image and the other aligner keep the plain alignment)
         dark = it == ROUNDS - 1 and L <= 0 and not m.clipped and ALIGNER == "ic"
         H2 = m.align_dark(s) if dark else m.align(s)

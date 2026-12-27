@@ -276,6 +276,32 @@ def test_outside_the_gate_the_corners_are_those_of_the_plain_alignment_bit_for_b
     assert _gate_model(0).dark_on(1.5)
 
 
+@pytest.mark.parametrize("rho, opens", [([-0.15, 0, 0, 0], True), ([0, 0, -0.5, 0.3], True), ([-0.1499, 0, 0, 0], False),
+                                        ([0.5, 0.1, 0, 0], False), ([0.9, 0.9, 0.9, 0.9], False), ([0, 0, 0, 0], False)])
+def test_only_a_darker_surround_opens_the_gate(rho, opens, monkeypatch):
+    m = _gate_model(255)
+    monkeypatch.setattr(st._Model, "edge_rho", lambda self, s: np.array(rho, float))
+    assert m.dark_on(1.5) is opens
+
+
+# 20 px, margin 3, blur 1.0, bg 110: the band outside the mask overlaps the tail of the black frame, and rho reads brighter than the paper
+_BRIGHT_READ = (("m3_20px_b1_bg110", 777, 1007), ("m3_20px_b1_bg110", 777, 1024), ("m3_20px_b1_bg110", 778, 1003), ("m3_20px_b1_bg110", 778, 1053))
+
+
+@pytest.mark.parametrize("name, seed, i", _BRIGHT_READ)
+def test_a_brighter_reading_of_the_surround_keeps_the_plain_alignment(name, seed, i, monkeypatch):
+    tid, R, t, img = ede.scene(ede.BY_NAME[name], seed, i)
+    rho = []
+    er = st._Model.edge_rho
+    monkeypatch.setattr(st._Model, "edge_rho", lambda self, s: (rho.append(er(self, s)), rho[-1])[1])
+    d = _mine(img, tid)
+    assert max(r.max() for r in rho) >= st.EDGE_GATE > -min(r.min() for r in rho)       # bright reading, no dark side
+    assert d._pre is None
+    monkeypatch.setattr(st._Model, "edge_rho", er)
+    monkeypatch.setattr(st._Model, "align_dark", st._Model.align)
+    assert np.array_equal(_mine(img, tid).corners, d.corners)
+
+
 def test_a_failed_plain_alignment_gives_none(monkeypatch):
     m = _gate_model(0)
     assert m.dark_on(1.5)
