@@ -28,6 +28,25 @@ run_lint() {
       echo "$extra" >&2
       exit 1
     fi
+    # PyPI は sdist に pax 形式を求める。GNU 形式の見出しや、許されない種類の項目がないか確かめる
+    uv run --locked python - "$dist"/*.tar.gz <<'PY'
+import gzip
+import sys
+
+raw = gzip.open(sys.argv[1]).read()
+pos = n = 0
+while raw[pos:pos + 512].strip(b"\0"):
+    head = raw[pos:pos + 512]
+    magic, kind = head[257:265], head[156:157]
+    # 0: ファイル、5: ディレクトリ、x・g: pax の追加の見出し
+    if magic != b"ustar\x0000" or kind not in (b"0", b"5", b"x", b"g"):
+        sys.exit(f"sdist is not in pax format: magic {magic!r}, type {kind!r} at byte {pos}")
+    size = int(head[124:136].strip(b"\0 ") or b"0", 8)
+    pos += 512 + (size + 511) // 512 * 512
+    n += 1
+if not n:
+    sys.exit("sdist is empty")
+PY
     uv run --isolated --no-project --with "$(ls "$dist"/*.whl)" saddletag
   )
 }

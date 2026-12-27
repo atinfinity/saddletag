@@ -49,7 +49,7 @@ GitHub Actions（`.github/workflows/ci.yml`）で、`main` への push と pull 
 | `test (ubuntu, py3.12)`、`test (ubuntu, py3.13)`、`test (ubuntu, py3.14)` | ubuntu-latest | `scripts/ci.sh test`: `uv sync --locked` と `uv run --locked pytest` |
 | `test (ubuntu-arm64, py3.12)` | ubuntu-24.04-arm | 同じ。Linux arm64 での確認 |
 | `test (macos, py3.12)` | macos-latest | 同じ。別のワークフロー `.github/workflows/macos.yml` で、毎日 1 回（03:17 JST）と手動実行（Actions の画面の「Run workflow」）のときだけ回ります。push や pull request では回りません |
-| `lint-build (ubuntu, py3.12)` | ubuntu-latest | `scripts/ci.sh lint`: `ruff check .`、`src` `tests` `benchmarks` の `compileall`、`uv build` で sdist と wheel を作り、中身が `src/saddletag`・README・LICENSE などだけか確認し、その wheel だけを入れた環境で `saddletag` が起動するか確認 |
+| `lint-build (ubuntu, py3.12)` | ubuntu-latest | `scripts/ci.sh lint`: `ruff check .`、`src` `tests` `benchmarks` の `compileall`、`uv build` で sdist と wheel を作り、中身が `src/saddletag`・README・LICENSE などだけか、sdist が PyPI の求める pax 形式かを確認し、その wheel だけを入れた環境で `saddletag` が起動するか確認 |
 
 - Python の版は環境変数 `UV_PYTHON` で渡します。
 - 同じ pull request で新しい push があると、古い実行は取り消します（`concurrency`）。

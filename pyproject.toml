@@ -66,7 +66,8 @@ docs = [
 default-groups = ["dev"]
 
 [build-system]
-requires = ["uv_build>=0.9,<0.13"]
+# 0.12 以前は sdist を古い GNU 形式で書く。PyPI は pax 形式を求めている
+requires = ["uv_build>=0.13,<0.15"]
 build-backend = "uv_build"
 
 [tool.pytest.ini_options]
