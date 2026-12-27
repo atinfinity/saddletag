@@ -240,6 +240,57 @@ def test_sigmas_follow_blur_and_size():
     assert all(y > x for x, y in zip(b, c))
 
 
+def _stretch_ratio(d, q):
+    """(stretch sigma) / (stretch sigma without the step) of a dense fit whose blur makes s / m = `q`."""
+    m = float(_cov._geom(d.H)[1])
+    d.blur = (q * m, 0.0, 0.0)
+    assert q * m >= _cov.BLUR_MIN
+    ss = _cov._sigmas(d, 0.0, 30)[2]
+    return ss / (_cov.STRETCH_COEF * (q * m) ** _cov.STRETCH_S / m ** _cov.STRETCH_M)
+
+
+def test_stretch_step_ends_and_continuity():
+    d = fake(np.array([0.1, -0.1, 0.0]), np.array([0.0, 0.0, 0.3]))
+    lo, q0, q1 = _cov.STEP_LO, _cov.STEP_Q0, _cov.STEP_Q1
+    assert _stretch_ratio(d, q0 * 0.5) == pytest.approx(lo)          # small q: lo times
+    assert _stretch_ratio(d, q0) == pytest.approx(lo)
+    assert _stretch_ratio(d, q1) == pytest.approx(1.0)               # large q: unchanged
+    assert _stretch_ratio(d, q1 * 2) == pytest.approx(1.0)
+    mid = _stretch_ratio(d, (q0 + q1) / 2)
+    assert mid == pytest.approx((1 + lo) / 2) and lo < mid < 1
+    qs = np.linspace(q0 - 0.05, q1 + 0.05, 400)
+    f = np.array([_cov.stretch_step(q) for q in qs])
+    assert np.all(np.diff(f) >= -1e-12) and np.abs(np.diff(f)).max() < 0.01      # monotone, no jump at the edges
+
+
+def test_stretch_step_only_for_dense_fit_with_blur():
+    d = fake(np.array([0.1, -0.1, 0.0]), np.array([0.0, 0.0, 0.3]))
+    m = float(_cov._geom(d.H)[1])
+    # a large q (blur 3 modules): unchanged
+    d.blur = (3.0 * m, 0.0, 0.0)
+    ss_big = _cov._sigmas(d, 0.0, 30)[2]
+    assert ss_big == pytest.approx(_cov.STRETCH_COEF * (3.0 * m) ** _cov.STRETCH_S / m ** _cov.STRETCH_M)
+    # no blur (the 0.6 default): unchanged
+    d.blur = None
+    s = _cov.BLUR_NONE
+    assert _cov._sigmas(d, 0.0, 30)[2] == pytest.approx(_cov.STRETCH_COEF * s ** _cov.STRETCH_S / m ** _cov.STRETCH_M)
+    # a weak fit: unchanged (6.5 / 2.5 times the common errors only)
+    d.blur = (0.4 * m, 0.0, 0.0)
+    d._weak = True
+    assert _cov._sigmas(d, 0.0, 30)[2] == pytest.approx(
+        _cov.WEAK_COMMON * _cov.STRETCH_COEF * (0.4 * m) ** _cov.STRETCH_S / m ** _cov.STRETCH_M)
+    # a straight-blur fit (blur length from `STEP_LINE`): unchanged; a shorter one: stepped
+    d.blur, d._weak = (0.0, _cov.STEP_LINE, 0.0), False
+    sl = max(float(np.hypot(0.0, _cov.STEP_LINE / np.sqrt(12.0))), _cov.BLUR_MIN)
+    assert sl / m < _cov.STEP_Q0
+    assert _cov._sigmas(d, 0.0, 30)[2] == pytest.approx(_cov.STRETCH_COEF * sl ** _cov.STRETCH_S / m ** _cov.STRETCH_M)
+    d.blur = (0.0, _cov.STEP_LINE - 0.1, 0.0)
+    assert _cov._sigmas(d, 0.0, 30)[2] < _cov.STRETCH_COEF * sl ** _cov.STRETCH_S / m ** _cov.STRETCH_M
+    # points measured one by one: the fixed values
+    d2 = measured(np.array([0.1, -0.1, 0.0]), np.array([0.0, 0.0, 0.3]), 0.05, np.random.default_rng(0))
+    assert _cov._sigmas(d2, 0.0, 30)[1:] == (_cov.MEAS_SHIFT, _cov.MEAS_STRETCH)
+
+
 # ---------------------------------------------------------------- known noise: the size of cov (#229 review)
 def measured(pose_r, pose_t, sig, rng, tid=5):
     """A hand-built measured Detection: the saddles are the projection plus noise of `sig` px per coordinate."""
@@ -363,3 +414,19 @@ def test_layout_of_one_tag_runs_poses_once(monkeypatch):
     monkeypatch.setattr(st.Detection, "_poses_ev", lambda self, *a: calls.append(1) or orig(self, *a))
     lay.pose([d], K)
     assert len(calls) == 1
+
+
+def test_layout_of_several_tags_has_no_stretch_step(monkeypatch):
+    lay = st.Layout.grid([[0, 1], [2, 3]], 0.04, 0.25)
+    R0, t0 = rodr([0.3, -0.2, 0.1]), np.array([0.01, 0.0, 0.5])
+    tags = [(i,) + lay._tags[i][:2] + (0.04,) for i in lay.ids]
+    img = ev.L.render(tags, R0, t0, 0.8, 2, np.random.default_rng(5), 110.0)
+    dets = st.detect(img)
+    p = lay.pose(dets, K)
+    assert len(p.ids) >= 3
+    d = next(d for d in dets if d.id == p.ids[0])
+    assert float(_cov._geom(d.H)[1]) > 0 and 0.8 / float(_cov._geom(d.H)[1]) < _cov.STEP_Q0   # the step would apply to one tag
+    one = d.pose_cov(K, None, SIZE)[0]
+    monkeypatch.setattr(_cov, "STEP_LO", 1.0)
+    assert not np.allclose(one, d.pose_cov(K, None, SIZE)[0])        # a single tag does depend on it
+    assert np.array_equal(p.cov, lay.pose(dets, K).cov)              # several tags do not
