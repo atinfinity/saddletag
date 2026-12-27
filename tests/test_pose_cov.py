@@ -459,8 +459,8 @@ def _second_solution_at(d, deg, k=0):
 
 @pytest.mark.parametrize("deg,flagged", [(2.9, False), (3.1, True)])
 def test_rotation_rule_has_its_edge_at_three_degrees_inside_the_range(monkeypatch, deg, flagged):
-    """#257: with the 95% range out of the way (it contains the other solution), only the rotation decides; exactly
-    `AMB_ROT_DEG` is not enough (more than 3 degrees)."""
+    """#257: with the 95% range out of the way (it contains the other solution), only the rotation decides:
+    not at 2.9 degrees, but at 3.1."""
     d, _, _ = detect_one(55, 20, seed=4)
     monkeypatch.setattr(_cov, "CHI2_95", 1e12)
     for k in (0, 1):                                      # also for the second solution (the k = 1 path of Tracker.pose_cov)
