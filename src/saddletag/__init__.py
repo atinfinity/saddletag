@@ -2922,10 +2922,13 @@ def _dense(gray, d, H, mpx):
     the id is known the whole pattern is known, so fit it directly. Returns the refined H or None.
 
     When the gate takes a straight blur, that was seen from the saddle pose, and a strongly blurred tag with a poor
-    pose looks straight (#248). So the straight reading is refined as it always was, the tag is also aligned as
+    pose looks straight (#248). So the straight reading is refined (its last round is `align_dark`'s since #253), the tag is also aligned as
     isotropic (a plain alignment, no `align_dark`), and the kind of blur is judged again from that pose. If no
     straight blur is taken there, the isotropic reading is returned (aligned again with `align_dark` when the surround
     is dark); otherwise the straight reading, as before. Without a straight gate the result is as before.
+    Since #253 a straight reading is aligned with `align_dark` too, so its corners are no longer those of `align`, also on a
+    white surround: the smear of the line can make a side of the quiet zone read dark, and the gate (`dark_on`) is judged on the
+    model with its line. Tuning images (white, two seeds): 15 of the 287 straight readings had corners move (at most 0.56 px).
     The straight blur is looked for from `MOTION_FROM`, or from the lower `MOTION_FROM_DARK` when the surround is dark: there
     the blur reads low (the dark edge reads as blur), and a straight blur of a few px passes for a plain one (#253).
     A tag that entered the search only through `MOTION_FROM_DARK` keeps the straight reading only when it fits better than the
@@ -2953,7 +2956,7 @@ def _dense(gray, d, H, mpx):
         return _finish(d, _rounds(gray, d, H, mpx, g, sigma / sg, 0.0, 0.0, sc, score), 0.0, 0.0, mpx)
     sig_line, L_line, th_line = r[0] / sg, g.L / sg, g.theta     # image px
     d._gate_line = L_line > 0.5
-    line = _rounds(gray, d, H, mpx, g, sig_line, L_line, th_line, sc, score)       # the reading as it always was
+    line = _rounds(gray, d, H, mpx, g, sig_line, L_line, th_line, sc, score)       # the straight reading (its last alignment may be `align_dark`'s, #253)
     iso = _rounds(gray, d, H, mpx, g, sigma / sg, 0.0, 0.0, sc, score, dark_ok=False)
     if iso.ok:
         g2 = _Model(gray, d.id, iso.H, mpx, sg)                  # the same judgement from the aligned pose

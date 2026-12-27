@@ -50,8 +50,9 @@ def test_weak_tag_the_gate_read_as_a_line_is_still_detected(i):
 
 @pytest.mark.parametrize("i", [1, 5, 25])
 def test_real_straight_blur_stays_a_line(i):
-    """Still a line, and a good one. That it is the very same reading as before the fix (every field, the corners) is judged by
-    `eval_blur_kind.py` (C5), which compares with the other tree; one tree cannot show it here."""
+    """Still a line, and a good one. The kind and the fit are the same as before #248; the corners are not (since #253 a straight
+    reading is aligned with `align_dark`, so they may move: K3 of `eval_pose_cov.py` allows 1.0 px). One tree cannot show that
+    here; the benchmarks compare with the other tree."""
     d, z, rot, cerr = _read(LINE, i)
     assert d.blur[1] > 0.5, d.blur
     assert rot < 2.0 and cerr < 0.5, (rot, cerr)
@@ -160,10 +161,25 @@ def test_the_trial_isotropic_reading_stays_plain(monkeypatch):
         assert seen[0] > 0 and sum(v > 0 for v in seen) == 1 and len(seen) <= 2, seen
 
 
-def test_a_straight_blur_on_a_white_surround_leaves_no_dark_mark():
-    """Outside the gate `align_dark` is `align`: the reading keeps no `_pre`."""
+def test_a_straight_blur_on_a_white_surround_with_the_gate_shut_leaves_no_dark_mark():
+    """`align_dark` is `align` where the gate (`dark_on`) is shut: the reading keeps no `_pre`. This scene is one of those; a
+    white surround does not shut the gate for every straight reading (next test)."""
     d, z, rot, cerr = _read(_cond(3, 50, 0.8, 255, 8), 0)
     assert d.blur[1] > 0.5 and d._pre is None
+
+
+def test_a_straight_blur_on_a_white_surround_can_still_be_aligned_with_align_dark():
+    """#253 aligns a straight reading with `align_dark` too, and the gate is judged on the model with its line: the smear of the
+    line can make a side of the quiet zone read dark even on white. Tuning seed 778, 50 px, blur 0.6, line 8 px: the corners move
+    (0.31 px) and the depth error falls from -1.13% to -0.27%. This pins what limitations.md says (15 of 287 straight readings
+    on white moved in the tuning images, at most 0.56 px); it is not a promise that white is unchanged."""
+    c = _cond(1, 50, 0.6, 255, 8)
+    tid, R, t, img = ev.scene(c, 778, 1)
+    ds = [d for d in st.detect(img) if d.id == tid]
+    assert len(ds) == 1
+    d = ds[0]
+    assert d.blur[1] > 0.5 and d._pre is not None
+    assert abs(ev.depth_rot(d, R, t)[0]) < 0.5
 
 
 def test_an_isotropic_reading_on_a_dark_surround_keeps_align_dark():
@@ -213,8 +229,10 @@ def test_a_useless_line_reading_from_the_lower_limit_is_read_again_as_isotropic(
 @pytest.mark.parametrize("what,seed,i,line", [("tgt", 778, 2686, False), ("tgt", 9920021, 915, False), ("tgt", 9940003, 152, False),
                                               ("tgt", 246801, 3018, False)])
 def test_a_tag_that_entered_the_line_search_only_by_the_lower_limit_is_not_lost(what, seed, i, line):
-    """#253: these small tags on a dark surround (blur 1.5) read as a line of about 3 px that is no better than the plain
-    reading; taking it lost the detection (score under `MIN_SCORE`). The plain reading is kept, so they are found as before."""
+    """#253: these small tags (hamming 1) on a dark surround (blur 1.5) read as a line of about 3 px with a score of 0.82 to 0.825,
+    under `MIN_SCORE[1]` (0.83), and the plain reading scores higher (0.85 to 0.88); taking the line lost the detection (checked
+    without the rule: none of the four is found; the fit of the line is higher in one scene, 0.887 against 0.883, but its score is not).
+    The plain reading is kept, so they are found as before. The seeds are tuning seeds (9940003 is #256's)."""
     import cv2
     import eval_pose_cov as pc
     cv2.setRNGSeed((seed * 100003 + i) % 2147483647)
@@ -257,3 +275,32 @@ def test_a_dark_only_search_that_returns_isotropic_is_read_as_on_main(what, seed
     assert not d._weak and d.blur is not None and d.blur[1] == 0.0 and abs(d.blur[0] - want[0]) < 1e-3
     if want[1] is not None:
         assert abs(d.fit - want[1]) < 1e-3
+
+
+def test_a_dark_only_search_whose_plain_reading_fails_is_not_replaced_by_the_trial_reading(monkeypatch):
+    """#253 (design6): `iso = full if (full.ok or new_in) else iso`. For a tag that entered the line search only through
+    `MOTION_FROM_DARK`, the reading to return is the one main makes (`full`, with `align_dark`), good or not. When it fails (`ok`
+    False) main finds no dense reading and keeps the saddle solution; the trial reading (`iso`, plain alignment, made only to
+    judge the kind) must not take its place. A real failure is rare (none in 9000 scenes of seed 777), so it is forced here:
+    tuning seed 777, tgt scene 68, whose `full` is the last `_rounds` call of `_dense` with no line and `dark_ok`."""
+    import cv2
+    import eval_pose_cov as pc
+    rounds = st._rounds
+    state = {"trial": False, "forced": 0}
+
+    def fake(gray, d, H, mpx, g, sigma, L, theta, fit, score, dark_ok=True):
+        rd = rounds(gray, d, H, mpx, g, sigma, L, theta, fit, score, dark_ok)
+        if not dark_ok:
+            state["trial"] = True
+        elif state["trial"] and L == 0.0:
+            state["trial"] = False
+            state["forced"] += 1
+            return rd._replace(ok=False)
+        return rd
+
+    monkeypatch.setattr(st, "_rounds", fake)
+    cv2.setRNGSeed((777 * 100003 + 68) % 2147483647)
+    img, tid, R0, t0, row = pc.single_scene(777, 68, "tgt")
+    ds = [d for d in st.detect(img) if d.id == tid]
+    assert state["forced"] == 1, state
+    assert all(d.fit is None for d in ds), [(d.fit, d.blur) for d in ds]      # the saddle solution, no dense reading
