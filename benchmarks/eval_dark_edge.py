@@ -40,9 +40,9 @@ W, H, SIZE, SS, PPM = 640, 480, 0.05, 3, 16
 K = np.array([[600.0, 0, 319.5], [0, 600.0, 239.5], [0, 0, 1]])
 NOISE = 2.0
 CRIT = dict(B1=0.10, B2=0.30, B3=0.10, B4_mean=0.25, B5_rms_k=1.25, B5_rms_add=0.01, B5_mean_floor=0.05, B5_mean_add=0.03,
-            B6_move=0.6, B9_rot=0.8, B8_50=0.7, B8_80=1.2, B8_255=0.3, B8_saddle=0.02)
+            B6_show=0.6, B10_p90=0.02, B10_bad=0.1, B10_share=0.01, B9_rot=0.8, B8_50=0.7, B8_80=1.2, B8_255=0.3, B8_saddle=0.02)
 MIN_PASSES = 3
-B9_MIN_N = 10        # a p90 of fewer isotropic tags than this is noise: the condition is listed but not judged
+MIN_N = 10        # a p90 of fewer isotropic tags than this is noise: B9 and B10 print the numbers of such a condition but do not judge it
 
 Cond = namedtuple("Cond", "name margin px blur bg line n groups")
 
@@ -213,6 +213,19 @@ def kind_of(d):
     return "line" if d.blur is not None and d.blur[1] > 0 else "iso"
 
 
+def truth_corners(R, t):
+    """Where the 4 corners of the tag (outer edge of the black border) are in the image, from the pose of the scene."""
+    h = SIZE / 2
+    q = (R @ np.array([[-h, -h, 0], [h, -h, 0], [h, h, 0], [-h, h, 0]]).T).T + t
+    p = (K @ q.T).T
+    return p[:, :2] / p[:, 2:]
+
+
+def corner_err(corners, gt):
+    """The largest distance of the 4 corners from the true ones (the cyclic order is matched)."""
+    return min(float(np.linalg.norm(np.roll(gt, r, 0) - corners, axis=1).max()) for r in range(4))
+
+
 def depth_rot(d, R, t):
     r, tt = d.pose(K, None, SIZE)
     zerr = (float(np.ravel(tt)[2]) - t[2]) / t[2] * 100
@@ -223,12 +236,12 @@ def depth_rot(d, R, t):
 def run_one(cond, seed, i):
     tid, R, t, img = scene(cond, seed, i)
     ds = st.detect(img)
-    row = dict(cond=cond.name, seed=seed, i=i, tid=tid, h=hashlib.sha1(img.tobytes()).hexdigest(),
+    row = dict(cond=cond.name, seed=seed, i=i, tid=tid, h=hashlib.sha1(img.tobytes()).hexdigest(), gt=truth_corners(R, t),
                dets=sorted(((fp(d), kind_of(d), np.array(d.corners, np.float64), np.array(d.saddles, np.float64)) for d in ds),
                            key=lambda x: repr(x[0])), tag=None)
     mine = [d for d in ds if d.id == tid]
     if len(mine) == 1:
-        row["tag"] = (kind_of(mine[0]),) + depth_rot(mine[0], R, t)
+        row["tag"] = (kind_of(mine[0]),) + depth_rot(mine[0], R, t) + (corner_err(mine[0].corners, truth_corners(R, t)),)
     return row
 
 
@@ -262,6 +275,36 @@ def gen(args):
 
 
 # ------------------------------------------------------------------ time
+def bend_images(seed, n):
+    """n images of a tag on a cylinder-bent sheet (margin 1, black surround, blur 1.5, 50 px), rendered by eval_paper_curve."""
+    import eval_camera_still as ec
+    import eval_paper_curve as pc
+    cond = pc.COND["cyl+0.8@0"] if "cyl+0.8@0" in pc.COND else pc._cond("cyl", 0.8, 0)
+    pc.QUIET = 1
+    for i in range(n):
+        sc, ids, phi0, sign = pc.scene_of(seed, 50, 0, i, pc.W0, pc.H0)
+        sc["bg"] = np.zeros_like(sc["bg"])
+        geo = pc.geometry(sc, cond, phi0, sign, 10)
+        im = pc.render_curved(st.module_matrix(ids["SaddleTag"]), sc, geo["prof"], geo["phi"], None)
+        im = cv2.GaussianBlur(im, (0, 0), float(np.sqrt(1.5 ** 2 - 0.49)))
+        yield ec.to_u8(im + pc.noise_for(sc["bg"].shape, 50, 0, i, 7, NOISE))
+
+
+def bend_times(seed):
+    """(ms per image, number of detections whose corners were measured on the edge of a bent sheet) of `bend_images`."""
+    ms, bent = [], 0
+    for img in bend_images(seed, TIME_PER):
+        st.detect(img)
+        best = 1e9
+        for _ in range(3):
+            t = time.perf_counter()
+            ds = st.detect(img)
+            best = min(best, (time.perf_counter() - t) * 1e3)
+        ms.append(best)
+        bent += sum(not np.array_equal(d.corners, d._plane) for d in ds)
+    return ms, bent
+
+
 def time_pass(args):
     """`detect` of one image, best of 3, for each condition of TIME_CONDS (the same images for every label and pass)."""
     check_seeds(args.seeds, args.final)
@@ -280,6 +323,7 @@ def time_pass(args):
             ms.append(best)
             dense += sum(d.fit is not None for d in ds)
         out[name], kinds[name] = ms, dense
+    out["tbend"], kinds["tbend"] = bend_times(args.seeds[0])
     pickle.dump(dict(label=args.label, seed=args.seeds[0], src=st.__file__, pass_id=args.pass_id, ms=out, dense=kinds),
                 open(Path(args.out) / f"dark_time_{args.label}_{args.pass_id}.pkl", "wb"))
     print(args.label, args.pass_id, {k: round(float(np.median(v)), 3) for k, v in out.items()}, flush=True)
@@ -304,6 +348,8 @@ def load(out, label, seeds):
                     raise DataError(f"{fn}: a row of another seed or an unknown condition {k}")
                 if k in rows:
                     raise DataError(f"scene {k} of {label} is in the files twice")
+                if "gt" not in r or (r["tag"] is not None and len(r["tag"]) != 4):
+                    raise DataError(f"{fn}: scene {k} has no true corners (made by an older eval_dark_edge.py)")
                 rows[k] = r
     if not rows:
         raise DataError(f"no scenes of {label}")
@@ -335,8 +381,8 @@ def check_pair(Rm, Rn, srcm, srcn, seeds, final):
 def stats(rows):
     """rows of one tree and one condition -> dict of arrays: depth error % and rotation error of the tags read as iso / all."""
     z = [r["tag"] for r in rows if r["tag"] is not None]
-    it = np.array([t[1:] for t in z if t[0] == "iso"], float).reshape(-1, 2)
-    al = np.array([t[1:] for t in z], float).reshape(-1, 2)
+    it = np.array([t[1:3] for t in z if t[0] == "iso"], float).reshape(-1, 2)
+    al = np.array([t[1:3] for t in z], float).reshape(-1, 2)
     return dict(n_img=len(rows), n=len(al), n_iso=len(it), it=it, al=al)
 
 
@@ -357,9 +403,10 @@ def rotmed(x):
 
 
 def b6(Rm, Rn):
-    """B6: every image has the same detections (fingerprints) and the same corners except the dense isotropic ones (<= 0.6 px).
-    The saddles of the dense isotropic ones are only reported (worst_sad)."""
-    bad, worst, worst_sad, n_dense_iso = [], 0.0, 0.0, 0
+    """B6: every image has the same detections (fingerprints), and the same corners except the dense isotropic ones. For those
+    the largest move (corners, saddles) is only reported, and so are the errors from the truth, before and after, of the tags
+    that moved more than B6_show (`moved`)."""
+    bad, worst, worst_sad, n_dense_iso, moved = [], 0.0, 0.0, 0, []
     for k in sorted(Rm):
         a, b = Rm[k]["dets"], Rn[k]["dets"]
         if [x[0] for x in a] != [x[0] for x in b] or [x[1] for x in a] != [x[1] for x in b]:
@@ -370,11 +417,40 @@ def b6(Rm, Rn):
                 n_dense_iso += 1
                 mv = float(np.abs(x[2] - y[2]).max())
                 worst, worst_sad = max(worst, mv), max(worst_sad, float(np.abs(x[3] - y[3]).max()))
-                if not mv <= CRIT["B6_move"]:
-                    bad.append((k, f"moved {mv:.2f} px"))
+                if mv > CRIT["B6_show"]:
+                    moved.append((k, mv, corner_err(x[2], Rm[k]["gt"]), corner_err(y[2], Rm[k]["gt"])))
             elif not (np.array_equal(x[2], y[2]) and np.array_equal(x[3], y[3])):
                 bad.append((k, f"{x[1]} corners differ"))
-    return bad, worst, worst_sad, n_dense_iso
+    return bad, worst, worst_sad, n_dense_iso, moved
+
+
+def b10(Rm, Rn, c):
+    """B10 of one condition: the corner errors (px, from the truth) of the tags that both trees read as isotropic."""
+    ks = sorted(k for k in Rm if k[0] == c.name)
+    ok_ = [k for k in ks if Rm[k]["tag"] and Rn[k]["tag"] and Rm[k]["tag"][0] == Rn[k]["tag"][0] == "iso"]
+    return np.array([Rm[k]["tag"][3] for k in ok_]), np.array([Rn[k]["tag"][3] for k in ok_])
+
+
+def judge_b10(Rm, Rn):
+    rows = []
+    for c in CONDS:
+        if not set(c.groups) & {"B1", "B2", "B3", "B4", "B5", "B9"}:
+            continue
+        eo, en = b10(Rm, Rn, c)
+        n = len(eo)
+        if not n:
+            continue
+        p_o, p_n = float(np.percentile(eo, 90)), float(np.percentile(en, 90))
+        worse = int((en - eo > CRIT["B10_bad"]).sum())
+        lim = int(np.ceil(CRIT["B10_share"] * n - 1e-9))
+        ok = p_n <= p_o + CRIT["B10_p90"] and worse <= lim
+        rows.append(("B10", c.name, f"p90 {p_o:.3f} (n {n})", f"p90 {p_n:.3f}、{CRIT['B10_bad']} px 超の悪化 {worse} 個 (許す {lim})",
+                     f"p90 <= 今 + {CRIT['B10_p90']} px、悪化 <= {CRIT['B10_share'] * 100:.0f}% (切り上げ)", ok or n < MIN_N, p_n - p_o, n >= MIN_N))
+    return rows
+
+
+def judged(r):
+    return len(r) < 8 or r[7]
 
 
 def judge(Rm, Rn):
@@ -412,8 +488,9 @@ def judge(Rm, Rn):
                 rows.append(("B5", c.name, f"{mean(o['it']):+.3f} rms {rms(o['it']):.3f} (n {o['n_iso']})", f"{mean(n['it']):+.3f} rms {rms(n['it']):.3f} (n {n['n_iso']})",
                              "rms <= 今 x 1.25 + 0.01、|平均| <= max(今, 0.05) + 0.03", ok, rms(n["it"]) - CRIT["B5_rms_k"] * rms(o["it"])))
             elif g == "B9":
-                if max(o["n_iso"], n["n_iso"]) < B9_MIN_N:
-                    notes.append(f"B9 {c.name}: fewer than {B9_MIN_N} isotropic tags (main {o['n_iso']}, new {n['n_iso']}): not judged")
+                if max(o["n_iso"], n["n_iso"]) < MIN_N:       # numbers only
+                    rows.append(("B9", c.name, f"p90 {p90(o['it']):.3f} 回転 {rotmed(o['it']):.2f} (n {o['n_iso']})", f"p90 {p90(n['it']):.3f} 回転 {rotmed(n['it']):.2f} (n {n['n_iso']})",
+                                 f"等方 {MIN_N} 個未満: 参考", True, 0.0, False))
                     continue
                 if n["n_iso"] == 0 or o["n_iso"] == 0:
                     rows.append(("B9", c.name, f"n {o['n_iso']}", f"n {n['n_iso']}", "等方と読んだタグが片方だけ 0", False, float("inf")))
@@ -421,16 +498,26 @@ def judge(Rm, Rn):
                 ok = p90(n["it"]) <= p90(o["it"]) and rotmed(n["it"]) <= rotmed(o["it"]) + CRIT["B9_rot"]
                 rows.append(("B9", c.name, f"p90 {p90(o['it']):.3f} 回転 {rotmed(o['it']):.2f} (n {o['n_iso']})", f"p90 {p90(n['it']):.3f} 回転 {rotmed(n['it']):.2f} (n {n['n_iso']})",
                              f"p90 <= 今、回転の中央値 <= 今 + {CRIT['B9_rot']}", ok, p90(n["it"]) - p90(o["it"])))
-    if not any(r[0] == "B5" for r in rows):
+    if not any(r[0] == "B5" and judged(r) for r in rows):
         raise DataError("B5: nothing could be judged")
-    if not any(r[0] == "B9" for r in rows):
+    if not any(r[0] == "B9" and judged(r) for r in rows):
         raise DataError("B9: nothing could be judged")
-    bad, worst, worst_sad, n_di = b6(Rm, Rn)
+    r10 = judge_b10(Rm, Rn)
+    if not any(r[7] for r in r10):
+        raise DataError("B10: nothing could be judged")
+    rows += r10
+    bad, worst, worst_sad, n_di, moved = b6(Rm, Rn)
     if n_di == 0:
         raise DataError("B6: no dense isotropic detections to compare")
     rows.append(("B6", f"画像 {len(Rm)} 枚", "-", f"違い {len(bad)}、等方の四隅の動き最大 {worst:.2f} px (鞍点は最大 {worst_sad:.2f} px、等方 {n_di} 個)",
-                 "検出の指紋が同じ、四隅の動き <= 0.6 px (等方) / 0 (それ以外)", not bad, float(len(bad))))
+                 "検出の指紋が同じ、直線ブレ・鞍点の四隅は動かない (動いた量は参考)", not bad, float(len(bad))))
+    notes += [f"B6 参考: {B6_show_fmt(m)}" for m in moved[:30]]
     return rows, notes, bad
+
+
+def B6_show_fmt(m):
+    k, mv, eo, en = m
+    return f"{k} 四隅が {mv:.2f} px 動いた、正解との誤差 {eo:.3f} -> {en:.3f} px"
 
 
 def load_time(out, seeds):
@@ -470,22 +557,28 @@ def judge_time(T):
         else:
             d = med["new"] - med["main"]
             rows.append(("B8", name, f"{med['main']:.3f} ms", f"{med['new']:.3f} ms ({d:+.3f})", f"差 <= {CRIT[crit]} ms", d <= CRIT[crit], d))
+    if any("tbend" not in p["ms"] for lab in T for p in T[lab].values()):
+        raise DataError("the time files have no tbend (made by an older eval_dark_edge.py)")
+    med = {lab: float(np.median([float(np.median(p["ms"]["tbend"])) for p in T[lab].values()])) for lab in T}
+    bent = {lab: sum(p["dense"]["tbend"] for p in T[lab].values()) for lab in T}
+    rows.append(("B8", "tbend (曲がった紙)", f"{med['main']:.3f} ms (曲がり {bent['main']})", f"{med['new']:.3f} ms ({med['new'] - med['main']:+.3f}、曲がり {bent['new']})",
+                 "参考", True, med["new"] - med["main"], False))
     return rows
 
 
 def table(rows):
     out = ["| 基準 | 条件 | 今 | 実装後 | 基準の値 | 合否 |", "|---|---|---|---|---|---|"]
-    out += [f"| {r[0]} | {r[1]} | {r[2]} | {r[3]} | {r[4]} | {'合格' if r[5] else '不合格'} |" for r in rows]
+    out += [f"| {r[0]} | {r[1]} | {r[2]} | {r[3]} | {r[4]} | {('合格' if r[5] else '不合格') if judged(r) else '参考'} |" for r in rows]
     return out
 
 
 def summary(rows):
     out = []
-    for g in ("B1", "B2", "B3", "B4", "B5", "B6", "B8", "B9"):
-        rs = [r for r in rows if r[0] == g]
+    for g in ("B1", "B2", "B3", "B4", "B5", "B6", "B8", "B9", "B10"):
+        rs = [r for r in rows if r[0] == g and judged(r)]
         if rs:
             w = max(rs, key=lambda r: r[6])
-            out.append(f"{g}: {sum(r[5] for r in rs)}/{len(rs)} 合格、最も悪い条件 {w[1]}: {w[3]} ({'合格' if w[5] else '不合格'})")
+            out.append(f"{g}: {sum(r[5] for r in rs)}/{len(rs)} 合格 (参考だけの条件 {sum(1 for r in rows if r[0] == g) - len(rs)})、最も悪い条件 {w[1]}: {w[3]} ({'合格' if w[5] else '不合格'})")
     return out
 
 
@@ -501,7 +594,7 @@ def agg(a):
     if not a.skip_time:
         rows += judge_time(load_time(a.out, a.seeds))
     print("\n".join(table(rows) + [""] + summary(rows) + notes + [f"B6 の違い: {b}" for b in bad[:20]]))
-    return 0 if all(r[5] for r in rows) else 1
+    return 0 if all(r[5] for r in rows if judged(r)) else 1
 
 
 def main(argv=None):

@@ -124,6 +124,13 @@ class _Count:
             return orig(*a, **k)
         monkeypatch.setattr(cu, "corners", counting)
 
+        plain = st._plain_H
+
+        def again(*a, **k):                    # the second look at a tag read by `align_dark` is not a new measurement (#246)
+            self.n -= 1
+            return plain(*a, **k)
+        monkeypatch.setattr(st, "_plain_H", again)
+
 
 def test_corners_are_measured_once_per_detection(monkeypatch, sheet):
     img, tid, geo, _ = sheet

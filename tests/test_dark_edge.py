@@ -259,3 +259,94 @@ def test_closed_gate_does_not_re_measure_the_blur_nor_use_the_bases(monkeypatch)
         tid, R, t, img = _scene(bg=bg)
         _mine(img, tid)
         assert seen == [rows]
+
+
+# ---- a flat tag is not a bent sheet (the corners of the edge are read only where the plain alignment sees a bend too) ----
+
+_FLAT_BAD = ((7730011, 49), (7730029, 46), (778, 8), (777, 34))       # flat, dark surround, blur 1.5: the edge reads 0.12 px outside `H`
+
+
+def _flat(s, i):
+    tid, R, t, img = ede.scene(ede.BY_NAME["m1_50px_b1.5_bg0"], s, i)
+    return _mine(img, tid), ede.truth_corners(R, t)
+
+
+@pytest.mark.parametrize("s, i", _FLAT_BAD)
+def test_a_flat_tag_is_not_read_as_a_bent_sheet(s, i):
+    d, gt = _flat(s, i)
+    assert d._pre is not None and np.array_equal(d.corners, d._plane)
+    assert ede.corner_err(d.corners, gt) < 0.2
+
+
+@pytest.mark.parametrize("s, i", _FLAT_BAD)
+def test_without_the_plain_check_the_flat_tag_was_misread(s, i, monkeypatch):
+    monkeypatch.setattr(st, "_plain_H", lambda gray, d: d.H)
+    d, gt = _flat(s, i)
+    assert not np.array_equal(d.corners, d._plane) and ede.corner_err(d.corners, gt) > 0.3
+
+
+class _Det:
+    def __init__(self, dark):
+        self.H, self.id, self.blur = np.eye(3), 0, (1.5, 0.0, 0.0)
+        self.corners = np.zeros((4, 2))
+        self._meas = (np.zeros((12, 2)), np.zeros((12, 2)))
+        self._pre = (np.eye(3), self.H) if dark else None
+
+
+def _stub(monkeypatch, plain_sees_bend):
+    seen = []
+
+    def corners(gray, H, *a):
+        seen.append(H is plain)
+        return np.ones((4, 2)) if (H is not plain or plain_sees_bend) else None
+    plain = np.eye(3) * 2
+    monkeypatch.setattr(st._curved, "corners", corners)
+    monkeypatch.setattr(st, "_plain_H", lambda gray, d: plain)
+    return seen
+
+
+@pytest.mark.parametrize("see, took", [(True, True), (False, False)])
+def test_a_dark_aligned_tag_takes_a_bend_only_when_the_plain_alignment_sees_it(monkeypatch, see, took):
+    seen = _stub(monkeypatch, see)
+    d = _Det(True)
+    st._curved_corners(None, [d])
+    assert seen == [False, True] and np.array_equal(d.corners, np.ones((4, 2))) == took
+
+
+@pytest.mark.parametrize("dark", [None, False])
+def test_other_tags_are_read_as_before(monkeypatch, dark):
+    seen = _stub(monkeypatch, False)
+    d = _Det(dark)
+    st._curved_corners(None, [d])
+    assert seen == [False] and np.array_equal(d.corners, np.ones((4, 2)))
+
+
+def test_the_flag_is_set_only_by_the_dark_alignment(monkeypatch):
+    tid, R, t, img = _scene(bg=0)
+    assert _mine(img, tid)._pre is not None
+    tid, R, t, img = _scene(bg=0, blur=0.8, line=12, margin=3)
+    d = _mine(img, tid)
+    assert d.blur[1] > 0 and d._pre is None
+    bright = np.clip((_scene(bg=0)[3].astype(np.float32) - 25) * 2.2 + 25, 0, 255).astype(np.uint8)
+    assert all(getattr(d, "_pre", None) is None for d in st.detect(bright))
+
+
+@pytest.mark.parametrize("same, start", [(True, "pre"), (False, "H")])
+def test_the_plain_alignment_starts_where_the_last_round_did_while_h_is_its_result(monkeypatch, same, start):
+    got = []
+
+    class M:
+        ok, scale = True, 1.0
+
+        def __init__(self, gray, tid, H, mpx, sd):
+            got.append(H)
+
+        def align(self, s):
+            return None
+    monkeypatch.setattr(st, "_Model", M)
+    H = np.array([[8.0, 0, 100], [0, 8.0, 100], [0, 0, 1]])
+    pre = H + 1
+    d = _Det(True)
+    d.H, d._pre = H, (pre, H if same else H.copy())
+    assert st._plain_H(None, d) is None
+    assert got[0] is (pre if start == "pre" else H)

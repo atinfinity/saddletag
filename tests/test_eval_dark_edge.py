@@ -18,7 +18,7 @@ PER = 6      # scenes per condition: enough for the file logic (B9 wants 10 tags
 def _row(c, seed, i, zerr=0.0, move=0.2, kind="iso"):
     corners = np.array([[0.0, 0], [10, 0], [10, 10], [0, 10]])
     return dict(cond=c.name, seed=seed, i=i, tid=3, h=f"{c.name}-{seed}-{i}",
-                dets=[((3, 0, 1.0, 0.1, (1.0, 0.0), 0.0), kind, corners, corners + 1)], tag=(kind, zerr, 0.5)), move
+                gt=corners, dets=[((3, 0, 1.0, 0.1, (1.0, 0.0), 0.0), kind, corners, corners + 1)], tag=(kind, zerr, 0.5, 0.05)), move
 
 
 def _rows(seeds, label, per=PER, zerr=0.0, move=0.2, kind="iso", conds=None):
@@ -47,6 +47,7 @@ def _times(out, passes=3, new_extra=(0.0, 0.0, 0.0, 0.0), dense_saddle=0, seed=N
                 base = 1.0 if name == "tsaddle" else 2.0
                 ms[name] = [base + ex] * E.TIME_PER if name != "tsaddle" else [base * (1 + ex)] * E.TIME_PER
                 dense[name] = dense_saddle if name == "tsaddle" else E.TIME_PER
+            ms["tbend"], dense["tbend"] = [3.0] * E.TIME_PER, 5
             pickle.dump(dict(label=lab, seed=seed or SEEDS[0], src=src, pass_id=p, ms=ms, dense=dense), open(pathlib.Path(out) / f"dark_time_{lab}_{p}.pkl", "wb"))
 
 
@@ -90,19 +91,73 @@ def test_a_bias_over_the_limit_fails(out):
     def worse(d):
         for r in d["rows"]:
             if r["cond"].startswith("m1_50px_b0.6_bg0"):
-                r["tag"] = ("iso", 0.5, 0.5)
+                r["tag"] = ("iso", 0.5, 0.5, 0.05)
     _rewrite(out, "new", SEEDS[0], worse)
     _rewrite(out, "new", SEEDS[1], worse)
     assert _sum(out) == 1
 
 
-def test_a_corner_move_over_the_limit_fails(out):
+def test_a_big_corner_move_is_only_reported_with_the_errors(out, capsys):
     def far(d):
         r = d["rows"][0]
-        f, k, c, s = r["dets"][0]
-        r["dets"][0] = (f, k, c + 0.9, s)
+        f, k, c, s_ = r["dets"][0]
+        r["dets"][0] = (f, k, c + 0.9, s_)
     _rewrite(out, "new", SEEDS[0], far)
+    assert _sum(out) == 0
+    t = capsys.readouterr().out
+    assert "B6 参考" in t and "正解との誤差 0.000 -> " in t
+
+
+def _worse(out, share, by=0.3, conds=("m1_50px_b0.6_bg0",)):
+    """In each condition of `conds`, `share` of the tags (of both seeds) get a corner error `by` px larger."""
+    for seed in SEEDS:
+        def w(d):
+            rs = [r for r in d["rows"] if r["cond"] in conds and r["tag"]]
+            for r in rs[:int(round(share * len(rs)))]:
+                r["tag"] = (r["tag"][0], r["tag"][1], r["tag"][2], r["tag"][3] + by)
+        _rewrite(out, "new", seed, w)
+
+
+def test_a_few_tags_much_worse_in_the_corners_is_allowed_to_one_percent_rounded_up(out):
+    n = 2 * PER                      # tags of this condition
+    _worse(out, 1 / n)               # one tag: ceil(1% of 12) = 1
+    assert _sum(out) == 0
+
+
+def test_two_tags_much_worse_in_the_corners_fail(out, capsys):
+    _worse(out, 2 / (2 * PER))
     assert _sum(out) == 1
+    assert "B10" in capsys.readouterr().out
+
+
+def test_a_worse_90th_percentile_of_the_corner_error_fails(out):
+    def w(d):
+        for r in d["rows"]:
+            if r["cond"] == "m1_50px_b0.6_bg0":
+                r["tag"] = (r["tag"][0], r["tag"][1], r["tag"][2], r["tag"][3] + 0.05)      # under 0.1 px each, but over +0.02 at the 90% point
+    for seed in SEEDS:
+        _rewrite(out, "new", seed, w)
+    assert _sum(out) == 1
+
+
+def test_b10_with_few_tags_shows_the_numbers_and_does_not_judge(out, capsys):
+    def few(d):
+        for r in d["rows"]:
+            if r["cond"] == "m1_50px_b0.6_bg0":
+                r["tag"] = ("iso", 0.0, 0.5, 0.05 + (5.0 if r["i"] == 0 else 0.0)) if r["i"] < 2 else None
+    for lab in ("main", "new"):
+        for seed in SEEDS:
+            _rewrite(out, lab, seed, few)
+    _worse(out, 0.5, by=3.0)
+    code = _sum(out, skip_time=True)
+    t = capsys.readouterr().out
+    line = next(x for x in t.splitlines() if x.startswith("| B10 | m1_50px_b0.6_bg0 |"))
+    assert code == 0 and "参考" in line and "n 4" in line and "悪化 2 個" in line
+
+
+def test_old_data_without_the_true_corners_is_refused(out):
+    _rewrite(out, "main", SEEDS[0], lambda d: d["rows"][0].pop("gt"))
+    assert _sum(out) == 2
 
 
 def test_a_saddle_move_alone_is_only_reported(out, capsys):

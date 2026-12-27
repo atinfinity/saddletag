@@ -259,9 +259,10 @@ class Detection:
     as `hamming` 0, and so gets the looser `MIN_SCORE[0]`; its ID was chosen by correlation, not by bit distance.
     The same holds for one read by the disc/Gaussian templates (`_diskdec`; frame check passed, strong disc defocus, #145),
     which must also reach `_DISKDEC_MIN_SCORE`."""
-    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak", "_meas", "_remeas", "_plane")
+    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak", "_meas", "_remeas", "_plane", "_pre")
 
     def __init__(self):
+        self._pre = None         # (where the last round of `_dense` started, its result) when that round was `align_dark`'s (#246)
         self._remeas = None      # set by `_refine` only; an old pickle or a hand-built Detection may lack it (`getattr` everywhere)
 
     def pose(self, K, dist, size):
@@ -712,6 +713,17 @@ class _WavePlane(np.ndarray):
     not used on it: a waving sheet is not a cylinder, and its corners say nothing of a bend. Kept in `_shift` and `lens`."""
 
 
+def _plain_H(gray, d):
+    """The plain `align` of the last round of `_dense` (what it did before #246), or None. It starts where that round
+    did, when `H` is still the one that round made; otherwise (`H` moved to another frame) from `H`."""
+    pre = getattr(d, "_pre", None)
+    H0 = pre[0] if pre is not None and pre[1] is d.H else d.H
+    _, mpx, _ = _geom(H0)
+    sd = min(1.0, DEC_SIGMA / d.blur[0])
+    m = _Model(gray, d.id, H0, mpx, sd)
+    return m.align(d.blur[0] * m.scale) if m.ok else None
+
+
 def _curved_corners(gray, dets):
     """Measure the corners of the detections on the edge of the sheet (#214). Only a sheet seen to be bent changes
     `corners`; `H`, `saddles` and `_meas` stay, and `_plane` keeps the corners of `H`. A detection that has `_plane`
@@ -722,7 +734,14 @@ def _curved_corners(gray, dets):
         d._plane = d.corners
         meas = getattr(d, "_meas", None)
         if meas is not None:
-            c = _curved.corners(gray, d.H, *meas, max(map(abs, d.blur[:2])) if d.blur else 0.)
+            blur = max(map(abs, d.blur[:2])) if d.blur else 0.
+            c = _curved.corners(gray, d.H, *meas, blur)
+            if c is not None and getattr(d, "_pre", None) is not None:
+                # `align_dark` put `H` where the edge, blurred into a dark surround, reads a little outside it, and a flat tag
+                # then looks bent. A bend is taken only when the plain alignment's `H` sees it as well (as before #246).
+                H0 = _plain_H(gray, d)
+                if H0 is None or _curved.corners(gray, H0, *meas, blur) is None:
+                    c = None
             if c is not None:
                 if isinstance(c, _curved.WaveCorners):
                     d._plane = d._plane.view(_WavePlane)
@@ -2814,6 +2833,7 @@ def _dense(gray, d, H, mpx):
     sigma, L = sigma / sg, L / sg                                # image px from here on
     sd = min(1.0, DEC_SIGMA / sigma)                             # a blurred image can be decimated
     H1, fit = H, sc
+    used, pre = False, None
     sigma0 = sigma
     coarse_first = False                                         # round 0 was done on the coarse gate model
     for it in range(ROUNDS):
@@ -2841,15 +2861,18 @@ def _dense(gray, d, H, mpx):
         # image and the other aligner keep the plain alignment)
         dark = it == ROUNDS - 1 and L <= 0 and not m.clipped and ALIGNER == "ic"
         H2 = m.align_dark(s) if dark else m.align(s)
+        pre = H1                                                 # where the plain alignment would have started
         if H2 is None:
             if it > 0 and coarse_first:
                 H1 = _dense_fine_first(gray, d.id, H, mpx, sd, sigma0, L, theta)
             break
         H1 = H2
+        used = dark
     if H1 is H or fit < DENSE_MIN_FIT:      # e.g. a shadow edge or an occluder: the model does not explain
         return None                         # the image well enough, so keep the saddle solution
     d.blur = (sigma, L, theta)
     d.fit = fit
+    d._pre = (pre, H1) if used else None     # read by `_curved_corners`: the last alignment was `align_dark`'s
     return H1
 
 
