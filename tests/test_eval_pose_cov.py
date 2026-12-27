@@ -731,3 +731,19 @@ def test_kind_changes_judges_the_differing_scenes_kc1_kc2_kc3():
 def test_kind_changes_wires_kc_items_into_the_stage_judgement():
     kc = _by_id(ev.judge_what("single", _single_rows(300), kc=True))
     assert {"KX", "KC2", "KC3"} <= set(kc) and kc["KX"]["ok"] is True and kc["KC3"]["ok"] is not None
+
+
+def test_kind_changes_fails_when_a_gained_detection_is_not_a_shown_tag_and_reports_form_a():
+    """#253 (design6): 増えた検出の ID が見せたタグでないものは 0 件が合否。Layout で見せたタグが 1 つ増えただけの場面は KXa に報告（合否に入れない）。"""
+    rows = _small_rows(20)
+    for k in (0, 1):
+        r = rows[k]
+        r["dsig"], r["vis"], r["tid"] = "x", [7, 8], None
+        r["main"]["dk"] = [[8, 0, "i", "h"]]
+        r["dk"] = [[8, 0, "i", "h"], [7, 0, "l", "g"]]
+    by = _by_id(ev.judge_what("tgt", rows, kc=True))
+    assert by["KX2"]["ok"] is True and by["KX2"]["new"] == "0"
+    assert by["KX"]["ok"] is False and "Layout" in by["KXa"]["text"] and by["KXa"]["new"] == "A を適用すると説明できない 0" and by["KXa"]["ok"] is None
+    rows[1]["dk"] = [[8, 0, "i", "h"], [9, 0, "l", "g"]]                     # 見せていないタグ 9
+    by = _by_id(ev.judge_what("tgt", rows, kc=True))
+    assert by["KX2"]["ok"] is False and by["KX2"]["new"] == "1" and by["KXa"]["new"] == "A を適用すると説明できない 1"

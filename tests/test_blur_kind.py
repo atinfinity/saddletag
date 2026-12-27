@@ -222,3 +222,38 @@ def test_a_tag_that_entered_the_line_search_only_by_the_lower_limit_is_not_lost(
     ds = [d for d in st.detect(img) if d.id == tid]
     assert len(ds) == 1
     assert ds[0]._gate_line is False and (ds[0].blur is None or ds[0].blur[1] == 0.0)
+
+
+def _scene_dets(what, seed, i):
+    import cv2
+    import eval_pose_cov as pc
+    cv2.setRNGSeed((seed * 100003 + i) % 2147483647)
+    if what in ("layout", "layoutbg"):
+        with pc._layout_axes(what == "layoutbg"):
+            img = pc.L.scene(seed, i)[0]
+        return None, st.detect(img)
+    img, tid, R0, t0, row = pc.single_scene(seed, i, what)
+    return tid, st.detect(img)
+
+
+@pytest.mark.parametrize("what,seed,i,tid,want", [
+    ("single", 777, 2973, 8, (0.7, 0.9701)),
+    ("occ", 9920003, 561, 21, (0.665, None)),
+    ("layout", 9920021, 196, 18, None),
+    ("layoutbg", 9920003, 200, 16, None),
+])
+def test_a_dark_only_search_that_returns_isotropic_is_read_as_on_main(what, seed, i, tid, want):
+    """#253 (design6): the retry judgement returned the isotropic reading with `_gate_line` still set, so the weak branch of
+    `detect` kept a candidate that main drops. The four scenes must read as on main: no `_gate_line`, not weak, the plain
+    isotropic reading (or, where main found nothing, no detection of that tag)."""
+    t, dets = _scene_dets(what, seed, i)
+    mine = [d for d in dets if d.id == (t if t is not None else tid)]
+    assert all(not getattr(d, "_gate_line", False) for d in dets)
+    if want is None:
+        assert mine == []
+        return
+    assert len(mine) == 1
+    d = mine[0]
+    assert not d._weak and d.blur is not None and d.blur[1] == 0.0 and abs(d.blur[0] - want[0]) < 1e-3
+    if want[1] is not None:
+        assert abs(d.fit - want[1]) < 1e-3

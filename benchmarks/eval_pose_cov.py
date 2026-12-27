@@ -280,7 +280,7 @@ def run_layout(seed, i, what="layout", main=None):
     row["what"] = what
     dets = st.detect(img)
     if main is not None:
-        row["dsig"], row["dk"] = _dsig(dets), _dk(dets)
+        row["dsig"], row["dk"], row["vis"] = _dsig(dets), _dk(dets), sorted(int(v) for v in vis)
         dm = main.detect(img)
         old = sys.modules[main.__name__ + ".layout"].Layout.__new__(sys.modules[main.__name__ + ".layout"].Layout)
         old.__dict__.update(lay.__dict__)
@@ -1032,7 +1032,31 @@ def _kind_report(rows):
     kx = _it("KX", f"dsig（道具の指紋: ID・hamming・四隅・H）が前と違う場面 {len(diff)} の内訳: 読みの種類が変わった検出がある {n['kind']}、直線 → 直線で四隅が動いた検出だけ {n['ll']}、"
              f"検出の増減（タグ 1 つの出入り）{n['gl']}、説明できない {len(bad)}。説明できない場面が 1 件でも不合格",
              "-", f"説明できない {len(bad)} / {len(diff)}", not bad, "= 0", notes=note)
-    return [kc, kx]
+    # 増えた検出（前になくて新にある ID）が見せたタグだけか（合否。厳しくする側）と、Layout の「見せたタグが 1 つ増えただけ」の場面（報告）
+    gained, alien, fresh = [], [], []
+    for r in diff:
+        ma, nb = r["main"].get("dk"), r.get("dk")
+        if ma is None or nb is None:
+            continue
+        ia, ib = {x[0] for x in ma}, {x[0] for x in nb}
+        ok_ids = set(r["vis"]) if r.get("vis") is not None else ({r["tid"]} if r.get("tid") is not None else set())
+        for x in nb:
+            if x[0] not in ia:
+                gained.append((r, x))
+                if x[0] not in ok_ids:
+                    alien.append((r, x))
+        if r.get("vis") is not None and ia <= ib and len(ib - ia) == 1 and (ib - ia) <= set(r["vis"]) and len(nb) == len(ma) + 1 and _explain(r) is None:
+            fresh.append(r)
+    kx2 = _it("KX2", f"増えた検出（前になくて新にある ID）{len(gained)} 件のうち、見せたタグでない ID の検出。0 件でなければ不合格",
+              "-", str(len(alien)), not alien, "= 0",
+              notes=[f"見せたタグでない ID {x[0]} seed {r['seed']} i {r['i']}" for r, x in alien[:10]])
+    ham = {h: sum(x[1] == h for _, x in gained) for h in sorted({x[1] for _, x in gained})}
+    lay = [r for r in diff if r.get("vis") is not None and r.get("d2") is not None and r["main"].get("d2") is not None]
+    farther = [r for r in lay if r["d2"] > CHI95 >= r["main"]["d2"]]
+    kxa = _it("KXa", f"報告（変更案 A の形。合否に入れない）: 説明できない場面のうち、Layout で main の検出が全部残り、見せたタグが 1 つ増えただけの場面 {len(fresh)} / 説明できない {len(bad)}。"
+              f"増えた検出 {len(gained)} 件の hamming {ham}。Layout で d2 が c95 の限度を超える側に動いた場面 {len(farther)}",
+              "-", f"A を適用すると説明できない {len(bad) - len(fresh)}", None)
+    return [kc, kx, kx2, kxa]
 
 
 KC3_LIMIT = {"single": 0.01, "occ": 0.005, "layout": 0.015, "layoutbg": 0.015, "dark": 0.002, "line": 0.35}      # dsig が前と違う場面の割合の上限（#253）
@@ -1105,6 +1129,11 @@ def judge_small(what, rows):
                "-", str(len(dep)), not dep and bool(P), "= 0")]
     cv = lambda S: f"{float(np.mean([x['d2'] <= CHI95 for x in S])):.3f}（n {len(S)}）" if S else "nan"
     med = lambda v: f"{float(np.median(v)):.3f}" if len(v) else "nan"
+    dep_nf = [r for r in dep if not r["amb"]]
+    dep_fl = [r for r in dep if r["amb"]]
+    imp = [r for r in ch if abs(r["main"]["tz"]) - abs(r["tz"]) > 1]
+    its.append(_it(f"{q}9", f"[{what}] 報告（変更案 B の形。合否に入れない）: 奥行きが 1 ポイント超悪くなった検出 {len(dep)} のうち、新に印がないもの・印があるもの。1 ポイント超良くなった検出 {len(imp)}",
+                   "-", f"印なし {len(dep_nf)}、印あり {len(dep_fl)}（良くなった {len(imp)}）", None))
     its.append(_it(f"{q}7", f"[{what}] 報告: 新しく読めた検出（前は検出なし）{len(gain)}、c95（印なし。両方で検出）、変わった検出の回転・奥行きの誤差の絶対値の中央値",
                    f"{cv([r['main'] for r in P if not r['main']['amb']])} 回転 {med([r['main']['rot'][0] for r in ch])} 奥行き {med([abs(r['main']['tz']) for r in ch])}",
                    f"{cv([r for r in P if not r['amb']])} 回転 {med([r['rot'][0] for r in ch])} 奥行き {med([abs(r['tz']) for r in ch])}", None))
