@@ -199,6 +199,7 @@ def test_cmp_occ_line_layout_dark_bounds():
     for r in lay:
         r["main"]["ndet"] = 2
         r["main"]["used"] = 2
+        r["one"], r["main"]["one"] = [_one()], [_one()]
     assert all(it["ok"] for it in ev.judge_what("layout", lay))
     assert "Y3" not in _by_id(ev.judge_what("layout", lay))
     lay_hi = [dict(r, d2=3.0) for r in lay]                                                    # 1.0 は 0.995 を超える
@@ -374,31 +375,48 @@ def test_y0_layout_estimates_equal_main_where_not_single():
     assert it["Y0"]["ok"] is False and not it["Y0"]["ref"] and it["Y1"]["ref"] and it["Y2"]["ref"]    # layoutbg は Y0 だけ合否
 
 
-def test_y0b_layout_that_fell_to_one_tag_keeps_estimates_and_does_not_lose_flags():
-    def lay(n=100):
-        rows = [_cmp_row(i, what="layout", ndet=2, used=1) for i in range(n)]
-        for r in rows:
-            r["main"]["ndet"], r["main"]["used"] = 2, 1
-        return rows
-    it = _by_id(ev.judge_what("layout", lay()))["Y0b"]
-    assert it["ok"] and "100" in it["text"]
-    rows = lay()
-    for r in rows[:7]:                                                       # 1 枚に落ちた場面で印だけが新しく付く: 合格、数を報告
-        r["amb"] = True
-    it = _by_id(ev.judge_what("layout", rows))["Y0b"]
-    assert it["ok"] and it["main"] == "印 0" and it["new"].startswith("印 7")
-    rows = lay()
-    rows[3]["main"]["amb"] = True                                            # main の印が新で外れた
-    assert not _by_id(ev.judge_what("layout", rows))["Y0b"]["ok"]
-    rows = lay()
-    rows[3]["z"] = [0.5] * 5 + [0.51]                                        # 見積もりが違う
-    assert not _by_id(ev.judge_what("layout", rows))["Y0b"]["ok"]
-    rows = lay()
-    rows[3]["used"] = 2                                                      # main だけが 1 枚に落ちた場面も対象
-    rows[3]["d2"] = 3.1
-    assert not _by_id(ev.judge_what("layout", rows))["Y0b"]["ok"]
-    rows = [dict(r, what="layoutbg", bg=110.0, blur=0.6) for r in lay()]
-    assert _by_id(ev.judge_what("layoutbg", rows))["Y0b"]["ref"] is False
+def _one(amb=False, dflag=None, ph="p", ch="c", used=1):
+    return dict(id=1, used=used, ph=ph, ch=ch, amb=amb, dflag=amb if dflag is None else dflag)
+
+
+def _y0b_rows(n=40):
+    rows = [_cmp_row(i, what="layout", ndet=2, used=2) for i in range(n)]
+    for r in rows:
+        r["main"]["ndet"], r["main"]["used"] = 2, 2
+        r["one"] = [_one(), _one()]
+        r["main"]["one"] = [_one(), _one()]
+    return rows
+
+
+def test_y0b_one_tag_layout_pose_equals_main_and_matches_the_detection_flag():
+    y = lambda rows, w="layout": _by_id(ev.judge_what(w, rows))["Y0b"]
+    assert y(_y0b_rows())["ok"] and "80 件" in y(_y0b_rows())["text"]
+    rows = _y0b_rows()
+    for r in rows[:5]:                                                       # 新しい規則で印だけが付く（Layout の印も Detection の印と同じ）: 合格、数を報告
+        r["one"][0] = _one(amb=True)
+    it = y(rows)
+    assert it["ok"] and "新たに 5" in it["new"]
+    rows = _y0b_rows()
+    rows[3]["one"][1]["ch"] = "other"                                        # 6x6 が 1 つ違う
+    assert not y(rows)["ok"]
+    rows = _y0b_rows()
+    rows[3]["one"][0]["ph"] = "other"                                        # 姿勢が違う
+    assert not y(rows)["ok"]
+    rows = _y0b_rows()
+    rows[3]["main"]["one"][0] = _one(amb=True)                               # main の印が新で外れた
+    assert not y(rows)["ok"]
+    rows = _y0b_rows()
+    rows[3]["one"][0] = _one(amb=True, dflag=False)                          # Layout の印が Detection.pose_cov の印と違う
+    assert not y(rows)["ok"]
+    rows = _y0b_rows()
+    for r in rows:                                                           # 該当 0 件は不合格
+        r["one"], r["main"]["one"] = [], []
+    assert not y(rows)["ok"]
+    rows = _y0b_rows()
+    for r in rows:
+        del r["one"]
+    assert not y(rows)["ok"]
+    assert not y([dict(r, what="layoutbg", bg=110.0, blur=0.6) for r in rows], "layoutbg")["ok"] and y(_y0b_rows(), "layoutbg")["ref"] is False
 
 
 def test_dark_cells_count_only_with_n_20_and_report_drops():

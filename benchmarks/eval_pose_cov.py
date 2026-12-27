@@ -197,9 +197,24 @@ def _single_on(img, tid, R0, t0, row, seed, i, what, main):
     return row
 
 
+def _one_tag_rows(lay, good):
+    """配置内の検出したタグを 1 枚ずつ Layout.pose に渡した結果（使ったタグ 1 枚）: 姿勢・cov の指紋、Layout の印、同じタグの Detection.pose_cov の印。"""
+    out = []
+    for d in good:
+        p = lay.pose([d], K)
+        if p is None:
+            continue
+        size = lay._tags[d.id][2]
+        out.append(dict(id=int(d.id), used=len(p.ids), ph=_h(p.rvec, p.tvec), ch=_h(p.cov), amb=bool(p.ambiguous),
+                        dflag=bool(d.pose_cov(K, None, size)[1])))
+    return out
+
+
 def _layout_fields(lay, dets, vis, R0, t0, probe=False):
     good = [d for d in dets if d.id in vis]
     out = dict(ndet=len(good))
+    if probe:
+        out["one"] = _one_tag_rows(lay, good)
     p = lay.pose(dets, K) if len(good) >= 2 else None
     if p is None:
         return out
@@ -837,11 +852,17 @@ def judge_layout(rows, what="layout"):
     P0 = [r for r in rows if ok2(r) and r.get("used", 0) >= 2 and r["main"].get("used", 0) >= 2]
     bad = sum(r["d2"] != r["main"]["d2"] or r["z"] != r["main"]["z"] or r["amb"] != r["main"]["amb"] for r in P0)
     its.append(_it("Y0", f"{nm}: 複数枚の解（両方で 1 枚に落ちない場面 {len(P0)}）で d2・z・amb が main と完全一致、不一致 / {len(P0)}", "-", str(bad), bad == 0))
-    # Y0b: どちらかが 1 枚に落ちた場面は、d2・z が main と一致し、印は減らない（印の数は報告）
-    P1 = [r for r in rows if ok2(r) and (r.get("used", 0) < 2 or r["main"].get("used", 0) < 2)]
-    bad = sum(r["d2"] != r["main"]["d2"] or r["z"] != r["main"]["z"] or (bool(r["main"]["amb"]) and not r["amb"]) for r in P1)
-    fm, fn = sum(bool(r["main"]["amb"]) for r in P1), sum(bool(r["amb"]) for r in P1)
-    its.append(_it("Y0b", f"{nm}: どちらかが 1 枚に落ちた場面（{len(P1)}）で d2・z が一致し印が減らない、不一致 / {len(P1)}。印の数 main {fm}・新 {fn}", f"印 {fm}", f"印 {fn}、不一致 {bad}", bad == 0))
+    # Y0b: 検出した配置内のタグを 1 枚ずつ Layout.pose に渡した結果（使ったタグ 1 枚）。姿勢・cov は main と完全一致、印は減らず、
+    # Layout の印は同じタグの Detection.pose_cov の印と一致（main・新とも）。該当 0 件は不合格。
+    pairs = [(a, b) for r in rows if "one" in r and "one" in r["main"] for a, b in zip(r["one"], r["main"]["one"])
+             if a["used"] == 1 and b["used"] == 1]
+    bad = sum(a["ph"] != b["ph"] or a["ch"] != b["ch"] or (b["amb"] and not a["amb"]) for a, b in pairs)
+    badf = sum(a["amb"] != a["dflag"] or b["amb"] != b["dflag"] for a, b in pairs)
+    gain = sum(a["amb"] and not b["amb"] for a, b in pairs)
+    its.append(_it("Y0b", f"{nm}: 1 枚ずつ Layout.pose に渡した結果（使ったタグ 1 枚、{len(pairs)} 件）で姿勢・cov が main と完全一致し、印が減らず、"
+                   f"Layout の印が Detection.pose_cov の印と一致、不一致 {bad}・印の食い違い {badf}。0 件は不合格。新しく印が付いた {gain} 件（報告）",
+                   f"印 {sum(b['amb'] for a, b in pairs)}", f"印 {sum(a['amb'] for a, b in pairs)}（新たに {gain}）、不一致 {bad + badf}",
+                   bool(pairs) and bad == 0 and badf == 0))
     its.append(_it("Y1", f"{nm}: c95 が {c['lo']}〜{c['hi']}（2 枚以上 n {sn['n']}）", _f3(sm["cover"]), _f3(sn["cover"]),
                    c["lo"] <= sn["cover"] <= c["hi"], f"{c['lo']}〜{c['hi']}", min(sm["cover"] - c["lo"], c["hi"] - sm["cover"]), ref))
     ok = max(sn["comp"]) <= c["comp"]
