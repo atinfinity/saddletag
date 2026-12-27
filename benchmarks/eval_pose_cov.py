@@ -401,6 +401,9 @@ def cmd_table(a):
     if a.write:
         out = dict(criteria=CRIT, seeds={str(sd): res[sd] for sd in seeds}, speed=speed)
         RESULTS.mkdir(exist_ok=True)
+        old = RESULTS / "pose_cov.json"
+        if old.exists() and "pooled" in json.loads(old.read_text()):
+            sys.exit(f"{old} は cmp の結果（#249）。table の書式では上書きしない")
         (RESULTS / "pose_cov.json").write_text(json.dumps(out, indent=1, ensure_ascii=False))
         print("wrote", RESULTS / "pose_cov.json")
 
@@ -662,7 +665,10 @@ def _s6(P):
     ok, vm, vn, mar = True, [], [], []
     for px in S6E_PX:
         sel = [k for k, r in enumerate(Q) if r["px"] == px]
-        if not sel:
+        if not sel:                        # 行がない段は合格にしない
+            ok = False
+            vm.append(f"{px}:なし")
+            vn.append(f"{px}:なし")
             continue
         a, b = float(np.min(_cover3(zm[sel] <= Z95))), float(np.min(_cover3(zn[sel] <= Z95)))
         vm.append(f"{px}:{_f3(a)}")
@@ -846,7 +852,7 @@ def judge_what(what, rows):
 
 
 def judge_bend(M, N):
-    """曲がった紙: 円筒を使ったタグ（N の used）の回転の被覆が main -0.010 以上。M・N は eval_bend_pose の gen の行（同じ順）。"""
+    """曲がった紙: 円筒を使ったタグ（N の used）の回転の被覆が main から CMP_CRIT["bend"] の幅より下がらない。M・N は eval_bend_pose の gen の行（同じ順）。"""
     c = CMP_CRIT["bend"]
     if [(r["spec"], r["size"], r["tilt"], r["seed"], r["i"]) for r in M] != [(r["spec"], r["size"], r["tilt"], r["seed"], r["i"]) for r in N]:
         raise ValueError("main と新しい src の行が同じ場面でない")
