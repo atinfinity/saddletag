@@ -604,6 +604,13 @@ def test_judge_small_fails_on_a_lost_detection_a_new_event_a_worse_rotation_or_d
         assert not _by_id(ev.judge_what(what, rows))[f"{q}4"]["ok"]
         rows[6]["tz"] = 1.1
         assert _by_id(ev.judge_what(what, rows))[f"{q}4"]["ok"]
+        rows[6]["tz"], rows[6]["amb"] = 1.3, True                           # 変更 A・B（承認済み）: 印のある悪化は、良くなった数以下ならよい
+        assert not _by_id(ev.judge_what(what, rows))[f"{q}4"]["ok"]        # 良くなった検出が 0 件なら 1 > 0 で不合格
+        rows[7]["dsig"], rows[7]["tz"] = "other", 0.0
+        rows[7]["main"]["tz"] = 1.3                                          # 1 ポイント超良くなった 1 件
+        assert _by_id(ev.judge_what(what, rows))[f"{q}4"]["ok"]
+        rows[8]["dsig"], rows[8]["tz"] = "other", 1.4                        # 印のない悪化はほかが良くなっても不合格
+        assert not _by_id(ev.judge_what(what, rows))[f"{q}4"]["ok"]
         rows = _small_rows(40, what)
         rows[7]["dsig"], rows[7]["rot"], rows[7]["tz"] = "other", [9.0, 20.0], 3.0   # 指紋が同じ検出の悪化は、ここでは見ない（変わった検出だけ）
         rows[7]["dsig"] = "d"
@@ -743,7 +750,23 @@ def test_kind_changes_fails_when_a_gained_detection_is_not_a_shown_tag_and_repor
         r["dk"] = [[8, 0, "i", "h"], [7, 0, "l", "g"]]
     by = _by_id(ev.judge_what("tgt", rows, kc=True))
     assert by["KX2"]["ok"] is True and by["KX2"]["new"] == "0"
-    assert by["KX"]["ok"] is False and "Layout" in by["KXa"]["text"] and by["KXa"]["new"] == "A を適用すると説明できない 0" and by["KXa"]["ok"] is None
+    assert by["KX"]["ok"] is True and by["KXa"]["new"] == "Layout で見せたタグが増えただけの場面 2" and by["KXa"]["ok"] is None   # 変更 A: 説明できる
     rows[1]["dk"] = [[8, 0, "i", "h"], [9, 0, "l", "g"]]                     # 見せていないタグ 9
     by = _by_id(ev.judge_what("tgt", rows, kc=True))
-    assert by["KX2"]["ok"] is False and by["KX2"]["new"] == "1" and by["KXa"]["new"] == "A を適用すると説明できない 1"
+    assert by["KX2"]["ok"] is False and by["KX2"]["new"] == "1" and by["KX"]["ok"] is False and by["KX"]["new"] == "説明できない 1 / 2"
+
+
+def test_kind_changes_form_a_needs_every_main_detection_kept_and_one_shown_tag_added():
+    """#253 変更 A: main の検出の 1 つでも変わるか消える、増えたのが 2 つ、見せたタグでない、は説明できない。"""
+    rows = _small_rows(6)
+    for r in rows:
+        r["dsig"], r["vis"], r["tid"] = "x", [7, 8, 9], None
+        r["main"]["dk"] = [[8, 0, "i", "h"]]
+        r["dk"] = [[8, 0, "i", "h"], [7, 0, "l", "g"]]
+    rows[1]["dk"] = [[8, 0, "i", "h2"], [7, 0, "l", "g"]]                    # main の検出の四隅が動いた
+    rows[2]["dk"] = [[8, 0, "i", "h"], [7, 0, "l", "g"], [9, 0, "l", "k"]]    # 2 つ増えた
+    rows[3]["dk"] = [[7, 0, "l", "g"], [9, 0, "l", "k"]]                      # main の検出が消えた
+    rows[4]["dk"] = [[8, 0, "i", "h"], [5, 0, "l", "g"]]                      # 見せたタグでない
+    by = _by_id(ev.judge_what("tgt", rows, kc=True))
+    assert by["KX"]["new"] == "説明できない 4 / 6" and by["KX"]["ok"] is False
+    assert by["KX2"]["ok"] is False and by["KX2"]["new"] == "1"

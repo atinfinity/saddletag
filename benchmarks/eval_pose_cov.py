@@ -992,7 +992,7 @@ def _xb(rows):
 def _explain(r):
     """指紋が前と違う 1 場面（行）が何で説明できるか（#253）。
     "kind": 読みの種類（サドル点 s・等方 i・直線 l）が変わった検出がある、"ll": 種類が同じ直線のまま四隅が動いた検出だけ、
-    "gl": 検出が増えた・減った（単一の場面では検出がタグ 1 つだけの出入り）、None: 説明できない（サドル点・等方で四隅が動いた、
+    "gl": 検出が増えた・減った（単一の場面では検出がタグ 1 つだけの出入り。Layout では main の検出が全部そのまま残り、見せたタグが 1 つ増えただけ）、None: 説明できない（サドル点・等方で四隅が動いた、
     ほかの検出が出入りした、など）。同じ指紋なら "same"。"""
     a, b = r["main"].get("dk"), r.get("dk")
     if a is None or b is None:
@@ -1003,7 +1003,15 @@ def _explain(r):
     if ka != kb:
         sym = set(ka) ^ set(kb)
         one = len(set(ka)) == len(ka) and len(set(kb)) == len(kb) and len(sym) == 1 and r.get("tid") is not None
-        return "gl" if one and next(iter(sym))[0] == r["tid"] else None
+        if one and next(iter(sym))[0] == r["tid"]:
+            return "gl"
+        # 変更 A（2026-12-28 にユーザーが承認）: Layout で main の検出が全部そのまま残り、見せたタグが 1 つ増えただけの場面
+        vis = r.get("vis")
+        if vis is not None and len(b) == len(a) + 1 and all(x in b for x in a):
+            new = [x for x in b if x not in a]
+            if len(new) == 1 and new[0][0] in vis and new[0][0] not in {x[0] for x in a}:
+                return "gl"
+        return None
     kinds, moved = False, False
     for x, y in zip(a, b):
         if x == y:
@@ -1045,7 +1053,7 @@ def _kind_report(rows):
                 gained.append((r, x))
                 if x[0] not in ok_ids:
                     alien.append((r, x))
-        if r.get("vis") is not None and ia <= ib and len(ib - ia) == 1 and (ib - ia) <= set(r["vis"]) and len(nb) == len(ma) + 1 and _explain(r) is None:
+        if r.get("vis") is not None and ia <= ib and len(ib - ia) == 1 and (ib - ia) <= set(r["vis"]) and len(nb) == len(ma) + 1 and _explain(r) == "gl":
             fresh.append(r)
     kx2 = _it("KX2", f"増えた検出（前になくて新にある ID）{len(gained)} 件のうち、見せたタグでない ID の検出。0 件でなければ不合格",
               "-", str(len(alien)), not alien, "= 0",
@@ -1053,9 +1061,10 @@ def _kind_report(rows):
     ham = {h: sum(x[1] == h for _, x in gained) for h in sorted({x[1] for _, x in gained})}
     lay = [r for r in diff if r.get("vis") is not None and r.get("d2") is not None and r["main"].get("d2") is not None]
     farther = [r for r in lay if r["d2"] > CHI95 >= r["main"]["d2"]]
-    kxa = _it("KXa", f"報告（変更案 A の形。合否に入れない）: 説明できない場面のうち、Layout で main の検出が全部残り、見せたタグが 1 つ増えただけの場面 {len(fresh)} / 説明できない {len(bad)}。"
-              f"増えた検出 {len(gained)} 件の hamming {ham}。Layout で d2 が c95 の限度を超える側に動いた場面 {len(farther)}",
-              "-", f"A を適用すると説明できない {len(bad) - len(fresh)}", None)
+    nof = [(r, x) for r, x in gained if not r.get("amb") and r.get("d2") is not None and r["d2"] > CHI95]
+    kxa = _it("KXa", f"報告（変更案 A で「説明できる」とした増えた検出の質）: 増えた検出 {len(gained)} 件（hamming {ham}）のうち、新に印がなく d2 が c95 の限度を超える場面 {len(nof)}。"
+              f"Layout で d2 が c95 の限度を超える側に動いた場面 {len(farther)}",
+              "-", f"Layout で見せたタグが増えただけの場面 {len(fresh)}", None)
     return [kc, kx, kx2, kxa]
 
 
@@ -1125,8 +1134,10 @@ def judge_small(what, rows):
                notes=[f"新しい事象 seed {r['seed']} i {r['i']} px {r['px']:.0f} tilt {r['tilt']:.0f}: z の絶対値 {[round(abs(v), 1) for v in r['z'][3:]]}" for r in new_only[:10]]),
            _it(f"{q}3", f"[{what}] 変わった検出（指紋が違う）{len(ch)} 件の、回転が 5° 超悪くなった数（最初の解）。両方で検出が 0 件は不合格",
                "-", str(len(rot)), not rot and bool(P), "= 0"),
-           _it(f"{q}4", f"[{what}] 変わった検出 {len(ch)} 件の、奥行きの誤差が 1 ポイント超悪くなった数。両方で検出が 0 件は不合格",
-               "-", str(len(dep)), not dep and bool(P), "= 0")]
+           _it(f"{q}4", f"[{what}] 変わった検出 {len(ch)} 件の、奥行きの誤差が 1 ポイント超悪くなって新に印がない数は 0。印がある悪化は、1 ポイント超良くなった数以下（変更案 B。2026-12-28 にユーザーが承認）。両方で検出が 0 件は不合格",
+               "-", f"印なし {len([r for r in dep if not r['amb']])}、印あり {len([r for r in dep if r['amb']])}（良くなった {len([r for r in ch if abs(r['main']['tz']) - abs(r['tz']) > 1])}）",
+               not [r for r in dep if not r["amb"]] and len([r for r in dep if r["amb"]]) <= len([r for r in ch if abs(r["main"]["tz"]) - abs(r["tz"]) > 1]) and bool(P),
+               "印なし = 0、印あり <= 良くなった数")]
     cv = lambda S: f"{float(np.mean([x['d2'] <= CHI95 for x in S])):.3f}（n {len(S)}）" if S else "nan"
     med = lambda v: f"{float(np.median(v)):.3f}" if len(v) else "nan"
     dep_nf = [r for r in dep if not r["amb"]]
