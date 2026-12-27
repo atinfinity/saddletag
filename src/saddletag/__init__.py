@@ -259,9 +259,10 @@ class Detection:
     as `hamming` 0, and so gets the looser `MIN_SCORE[0]`; its ID was chosen by correlation, not by bit distance.
     The same holds for one read by the disc/Gaussian templates (`_diskdec`; frame check passed, strong disc defocus, #145),
     which must also reach `_DISKDEC_MIN_SCORE`."""
-    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak", "_meas", "_remeas", "_plane")
+    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak", "_meas", "_remeas", "_plane", "_pre")
 
     def __init__(self):
+        self._pre = None         # (where the last round of `_dense` started, its result, its mpx and sd) when that round was `align_dark`'s (#246)
         self._remeas = None      # set by `_refine` only; an old pickle or a hand-built Detection may lack it (`getattr` everywhere)
 
     def pose(self, K, dist, size):
@@ -712,6 +713,20 @@ class _WavePlane(np.ndarray):
     not used on it: a waving sheet is not a cylinder, and its corners say nothing of a bend. Kept in `_shift` and `lens`."""
 
 
+def _plain_H(gray, d):
+    """The plain `align` of the last round of `_dense` (what it did before #246), or None. It starts where that round
+    did (same `H`, module size and decimation), when `H` is still the one that round made; otherwise from `H`."""
+    pre = getattr(d, "_pre", None)
+    if pre is not None and pre[1] is d.H:
+        H0, mpx, sd = pre[0], pre[2], pre[3]
+    else:
+        H0 = d.H
+        mpx = _geom(H0)[1]
+        sd = min(1.0, DEC_SIGMA / d.blur[0])
+    m = _Model(gray, d.id, H0, mpx, sd)
+    return m.align(d.blur[0] * m.scale) if m.ok else None
+
+
 def _curved_corners(gray, dets):
     """Measure the corners of the detections on the edge of the sheet (#214). Only a sheet seen to be bent changes
     `corners`; `H`, `saddles` and `_meas` stay, and `_plane` keeps the corners of `H`. A detection that has `_plane`
@@ -722,7 +737,14 @@ def _curved_corners(gray, dets):
         d._plane = d.corners
         meas = getattr(d, "_meas", None)
         if meas is not None:
-            c = _curved.corners(gray, d.H, *meas, max(map(abs, d.blur[:2])) if d.blur else 0.)
+            blur = max(map(abs, d.blur[:2])) if d.blur else 0.
+            c = _curved.corners(gray, d.H, *meas, blur)
+            if c is not None and getattr(d, "_pre", None) is not None:
+                # `align_dark` put `H` where the edge, blurred into a dark surround, reads a little outside it, and a flat tag
+                # then looks bent. A bend is taken only when the plain alignment's `H` sees it as well (as before #246).
+                H0 = _plain_H(gray, d)
+                if H0 is None or _curved.corners(gray, H0, *meas, blur) is None:
+                    c = None
             if c is not None:
                 if isinstance(c, _curved.WaveCorners):
                     d._plane = d._plane.view(_WavePlane)
@@ -743,6 +765,9 @@ def _shift(d, x0, y0):
     plane = getattr(d, "_plane", None)
     if plane is not None:
         d._plane = plane + (x0, y0)
+    pre = getattr(d, "_pre", None)
+    if pre is not None:
+        d._pre = (np.array([[1, 0, x0], [0, 1, y0], [0, 0, 1.0]]) @ pre[0], d.H, pre[2], pre[3])
     return d
 
 
@@ -2227,6 +2252,12 @@ ROUNDS = 2
 IC_EPS = 4e-3           # stop the aligner when an update moves the corners by less than about this (px)
 ALIGNER = 'ic'          # 'ic' (own inverse-compositional Gauss-Newton) or 'ecc' (OpenCV)
 QUIET_USED = 1.0        # modules of quiet zone included in the dense fit
+EDGE_GATE = 0.15        # the last alignment solves for the outside brightness when it is darker than the paper by this
+                        # fraction of the black-white range (a flatter or brighter surround is left to the plain alignment)
+EDGE_WIDTH = 1.08       # the outside edge is a little wider than the blur estimate, which reads low there
+EDGE_FLOOR = 0.4        # px: the mask outline is rounded to whole pixels
+EDGE_SCAN = (0.9, 1.8, 4)   # the blur is measured again over these multiples of sigma (log-spaced points)
+EDGE_SCAN_WIDTH = 1.25  # during that scan the outside edge keeps this multiple of the old sigma
 CLIP_MIN_STD = 2.0       # the clipping model needs this much spread (grey levels) in the unsaturated pixels
 SMALL_MPX = 4.0         # below this module size the saddle fit is not trusted blindly
 LINEARIZE = None         # optional 256-entry float32 LUT: encoded pixel value -> linear light (see set_gamma)
@@ -2428,6 +2459,7 @@ class _Model:
         real = real.astype(np.float32)
         c = cv2.perspectiveTransform(c.reshape(-1, 1, 2), G).reshape(4, 2)
         cc = c.mean(0) + (c - c.mean(0)) * (1 + 2.0 * QUIET_USED / M)   # tag + part of the quiet zone
+        self.cc = cc
         self.mask = np.zeros(real.shape, np.uint8)
         cv2.fillConvexPoly(self.mask, np.round(cc).astype(np.int32), 255)
         m = self.mask.astype(bool)
@@ -2566,6 +2598,98 @@ class _Model:
                 return None
         return np.linalg.inv(self.G) @ W @ self.G @ self.H
 
+    def _edge_geo(self):
+        """Mask pixel indices and, per side of the mask outline, their distance inward from that side (model px)."""
+        g = getattr(self, "_geo", None)
+        if g is None:
+            idx = np.flatnonzero(self.mask.ravel() > 0)
+            w = self.mask.shape[1]
+            ys = (idx // w).astype(np.float32)
+            xs = idx.astype(np.float32) - ys * np.float32(w)
+            cen = self.cc.mean(0)
+            ds = []
+            for k in range(4):
+                a, b = self.cc[k], self.cc[(k + 1) % 4]
+                nrm = np.array([a[1] - b[1], b[0] - a[0]])
+                nrm /= np.linalg.norm(nrm) + 1e-12
+                if (cen - a) @ nrm < 0:
+                    nrm = -nrm
+                ds.append((xs - np.float32(a[0])) * np.float32(nrm[0]) + (ys - np.float32(a[1])) * np.float32(nrm[1]))
+            g = self._geo = (idx, ds)
+        return g
+
+    def _edge_bases(self, sigma):
+        """(4, n) what a uniform brightness outside each side adds inside the mask: an edge blurred by sigma."""
+        sg = max(float(np.hypot(sigma * EDGE_WIDTH, EDGE_FLOOR)), 1e-3)
+        k = np.float32(50.0 / sg)
+        return np.array([_PHI[np.clip(d * k + np.float32(300.5), 0, 600).astype(np.intp)]
+                         for d in self._edge_geo()[1]], np.float32)
+
+    def edge_rho(self, sigma):
+        """Brightness outside each side as a fraction of the model's black-white range: 0 = paper white,
+        -1 = as dark as the black modules. Solved with the model's gain and offset. Zeros if the gain is lost."""
+        idx = self._edge_geo()[0]
+        v = self._model(sigma).ravel()[idx]
+        A = np.vstack([v[None], np.ones((1, len(idx)), np.float32), self._edge_bases(sigma)]).astype(np.float64)
+        co = np.linalg.solve(A @ A.T + 1e-9 * np.eye(len(A)), A @ self.realf[idx].astype(np.float64))
+        if co[0] * self.top < 1e-3 * 255.0:
+            return np.zeros(4)
+        return co[2:] / (co[0] * self.top)
+
+    def edge_sigma(self, sigma):
+        """Blur sigma measured again with the offset and the outside brightness solved out of the correlation
+        (the outside edge reads as blur otherwise, and the sigma comes out too small)."""
+        idx = self._edge_geo()[0]
+        lo, hi, n = EDGE_SCAN
+        r = self.realf[idx]
+        A, Gi = _proj(np.vstack([np.ones((1, len(idx)), np.float32), self._edge_bases(EDGE_SCAN_WIDTH * sigma)]))
+        ar = (A @ r).astype(np.float64)
+        rr = float(r @ r) - ar @ Gi @ ar
+        x = np.linspace(math.log(lo * sigma), math.log(hi * sigma), n)
+        y = []
+        for xv in x:
+            v = self._model(math.exp(xv)).ravel()[idx]
+            av = (A @ v).astype(np.float64)
+            vv = float(v @ v) - av @ Gi @ av
+            y.append((float(v @ r) - av @ Gi @ ar) / (math.sqrt(max(vv * rr, 0.0)) + 1e-9))
+        i = int(np.clip(np.argmax(y), 1, n - 2))
+        den = y[i - 1] - 2 * y[i] + y[i + 1]
+        if den >= -1e-12:
+            return math.exp(x[int(np.argmax(y))])
+        return math.exp(float(np.clip(x[i] + 0.5 * (x[i] - x[i - 1]) * (y[i - 1] - y[i + 1]) / den, x[i - 1], x[i + 1])))
+
+    def _grid(self):
+        g = getattr(self, "_g", None)
+        if g is None:
+            g = self._g = _grid(self.mask)
+        return g
+
+    def dark_on(self, sigma):
+        """True when some side of the quiet zone is darker than the paper by `EDGE_GATE` of the black-white range, so that
+        `align_dark` acts. A brighter side does not open it: on a small tag the band outside the mask overlaps the tail of the
+        blurred black frame, and the blur then reads as a brighter surround."""
+        c = getattr(self, "_dk", None)
+        if c is None or c[0] != sigma:
+            c = self._dk = (sigma, float(-self.edge_rho(sigma).min()) >= EDGE_GATE)
+        return c[1]
+
+    def align_dark(self, sigma):
+        """`align` for an isotropic blur, with the brightness outside the quiet zone solved along (see `_dense`).
+        Outside the gate (`dark_on` is False) it is `align`, bit for bit. Inside, it starts from the plain alignment and
+        changes only the size of the tag, about the centre of the crop. The score, fit and blur are not touched; only
+        the corners change. Returns None when the plain alignment fails, and falls back to `align` when the dark one does."""
+        if not self.dark_on(sigma):
+            return self.align(sigma)
+        grid = self._grid()
+        W0 = _ic_align(self._model(sigma), self.real, self.mask, grid=grid)
+        if W0 is None:
+            return None
+        s = self.edge_sigma(sigma)
+        W = _ic_align_dark(self._model(s), self.real, self.mask, self._edge_bases(s), W0, grid=grid)
+        if W is None:
+            return self.align(sigma)
+        return np.linalg.inv(self.G) @ W @ self.G @ self.H
+
 
 def _inv3(m):
     a, b, c, d, e, f, g, h, i = m.ravel().tolist()
@@ -2577,21 +2701,28 @@ def _inv3(m):
                      [d * h - e * g, b * g - a * h, a * e - b * d]]) / det
 
 
-def _ic_align(tmpl, real, mask, iters=10):
-    """Inverse-compositional Gauss-Newton alignment of `real` to `tmpl` with a homography.
-    The Jacobian and Hessian depend only on the template, so they are built once; every iteration
-    is one warp of the crop plus a few dot products. Brightness and contrast are normalised inside
-    the mask at each iteration. Returns P with real(P x) ~ tmpl(x), or None."""
-    h, w = tmpl.shape
+def _grid(mask):
+    """(indices of the mask pixels, their x and y, the centre and the scale) in the coordinates the aligners use."""
+    h, w = mask.shape
     idx = np.flatnonzero(mask.ravel() > 0)
-    n = len(idx)
-    if n < 50:
-        return None
     cx, cy, s = (w - 1) / 2.0, (h - 1) / 2.0, max(w, h) / 2.0
     ys = idx.astype(np.int32) // np.int32(w)
     xs = idx.astype(np.int32) - ys * np.int32(w)
     x = ((np.arange(w) - cx) / s).astype(np.float32)[xs]       # the coordinates from a table per column and per row
     y = ((np.arange(h) - cy) / s).astype(np.float32)[ys]
+    return idx, x, y, cx, cy, s
+
+
+def _ic_align(tmpl, real, mask, iters=10, grid=None):
+    """Inverse-compositional Gauss-Newton alignment of `real` to `tmpl` with a homography.
+    The Jacobian and Hessian depend only on the template, so they are built once; every iteration
+    is one warp of the crop plus a few dot products. Brightness and contrast are normalised inside
+    the mask at each iteration. Returns P with real(P x) ~ tmpl(x), or None."""
+    h, w = tmpl.shape
+    idx, x, y, cx, cy, s = grid if grid is not None else _grid(mask)
+    n = len(idx)
+    if n < 50:
+        return None
     gx = cv2.Sobel(tmpl, cv2.CV_32F, 1, 0, ksize=3).ravel()[idx] * np.float32(s / 8.0)   # d/d(normalised coords)
     gy = cv2.Sobel(tmpl, cv2.CV_32F, 0, 1, ksize=3).ravel()[idx] * np.float32(s / 8.0)
     q = -(gx * x + gy * y)
@@ -2627,6 +2758,60 @@ def _ic_align(tmpl, real, mask, iters=10):
         # largest corner motion of this update, in pixels
         if (abs(dp[0]) + abs(dp[1]) + abs(dp[2]) + abs(dp[3]) + abs(dp[4]) + abs(dp[5])
                 + 2 * (abs(dp[6]) + abs(dp[7]))) * s < IC_EPS:
+            break
+    return P
+
+
+_PHI = np.array([0.5 * math.erfc(z / math.sqrt(2.0)) for z in np.arange(-6, 6.001, 0.02)], np.float32)   # P(N > z)
+
+
+def _proj(A):
+    """(rows of A that are not flat, inverse of their Gram matrix): for projecting those rows out of a vector."""
+    A = A[np.einsum('ij,ij->i', A, A) > 1e-6 * A.shape[1]]
+    G = (A @ A.T).astype(np.float64)
+    G += 1e-9 * np.trace(G) / len(G) * np.eye(len(G))
+    return A, np.linalg.inv(G)
+
+
+def _ic_align_dark(tmpl, real, mask, E, W0, *, grid=None, iters=10):
+    """The plain alignment `W0` refined with the offset, the rows of `E` (the brightness outside each side) and the blur
+    width (the template's Laplacian) solved along instead of normalised away, and the gain (the template itself) taken
+    out of the Jacobian. Only one parameter moves: the size of the tag, about the centre of the crop. That is what a
+    dark surround biases. The tilt, the shear and the shift stay as `W0` has them: moving them too lets the extra
+    unknowns scatter them, and a small tag then picks the wrong one of its two pose solutions more often."""
+    h, w = tmpl.shape
+    idx, x, y, cx, cy, s = grid if grid is not None else _grid(mask)
+    n = len(idx)
+    if n < 50:
+        return None
+    gx = cv2.Sobel(tmpl, cv2.CV_32F, 1, 0, ksize=3).ravel()[idx] * np.float32(s / 8.0)
+    gy = cv2.Sobel(tmpl, cv2.CV_32F, 0, 1, ksize=3).ravel()[idx] * np.float32(s / 8.0)
+    J = gx * x + gy * y
+    t0 = tmpl.ravel()[idx]
+    lap = cv2.Laplacian(tmpl, cv2.CV_32F, ksize=3).ravel()[idx]
+    A, Gi = _proj(np.vstack([np.ones((1, n), np.float32), E, lap[None]]))
+    Gi32 = Gi.astype(np.float32)
+    Jp = J - ((A @ J) @ Gi32) @ A
+    t0p = t0 - ((A @ t0) @ Gi32) @ A
+    tt = float(t0p @ t0p)
+    Jp = Jp - (Jp @ t0p) / np.float32(max(tt, 1e-12)) * t0p      # the gain is solved along: no part of J along the template
+    jj = float(Jp @ Jp) + 1e-9
+    Nm = np.array([[1 / s, 0, -cx / s], [0, 1 / s, -cy / s], [0, 0, 1]])
+    Ni = np.array([[s, 0, cx], [0, s, cy], [0, 0, 1]])
+    P = W0 / W0[2, 2]
+    flags = cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP
+    for _ in range(iters):
+        iw = cv2.warpPerspective(real, P, (w, h), flags=flags, borderMode=cv2.BORDER_REPLICATE).ravel()[idx]
+        qi = (A @ iw).astype(np.float64)
+        ii = max(float(iw @ iw) - float(qi @ Gi @ qi), 1e-9)
+        g = math.sqrt(tt / ii)
+        d = g * float(Jp @ iw) / jj
+        dWi = _inv3(np.array([[1 + d, 0, 0], [0, 1 + d, 0], [0, 0, 1.0]]))
+        if dWi is None:
+            return None
+        P = P @ Ni @ dWi @ Nm
+        P /= P[2, 2]
+        if 2 * abs(d) * s < IC_EPS:
             break
     return P
 
@@ -2669,6 +2854,7 @@ def _dense(gray, d, H, mpx):
     sigma, L = sigma / sg, L / sg                                # image px from here on
     sd = min(1.0, DEC_SIGMA / sigma)                             # a blurred image can be decimated
     H1, fit = H, sc
+    used, pre = False, None
     sigma0 = sigma
     coarse_first = False                                         # round 0 was done on the coarse gate model
     for it in range(ROUNDS):
@@ -2692,16 +2878,23 @@ def _dense(gray, d, H, mpx):
             # the correlation: such a fit may lift the score only if it is very good
             if fit >= BLUR_MIN_FIT[min(d.hamming, 1)] or sigma * sigma + L * L / 12.0 < (BLUR_WIDE * mpx) ** 2:
                 d.score = max(d.score, fit)
-        H2 = m.align(s)
+        # last round, isotropic blur: the dark surround must not pull the corners (a line blur, a clipped
+        # image and the other aligner keep the plain alignment)
+        dark = it == ROUNDS - 1 and L <= 0 and not m.clipped and ALIGNER == "ic"
+        H2 = m.align_dark(s) if dark else m.align(s)
+        dark = dark and m.dark_on(s)                             # outside the gate `align_dark` is `align`: nothing to re-judge
+        pre = H1                                                 # where the plain alignment would have started
         if H2 is None:
             if it > 0 and coarse_first:
                 H1 = _dense_fine_first(gray, d.id, H, mpx, sd, sigma0, L, theta)
             break
         H1 = H2
+        used = dark
     if H1 is H or fit < DENSE_MIN_FIT:      # e.g. a shadow edge or an occluder: the model does not explain
         return None                         # the image well enough, so keep the saddle solution
     d.blur = (sigma, L, theta)
     d.fit = fit
+    d._pre = (pre, H1, mpx, sd) if used else None     # read by `_curved_corners`: the last alignment was `align_dark`'s
     return H1
 
 

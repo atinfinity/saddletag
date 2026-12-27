@@ -119,10 +119,21 @@ class _Count:
         self.n = 0
         orig = cu.corners
 
+        plain = st._plain_H
+        self.again = []                # what `_plain_H` returned: the second look at a tag read by `align_dark` (#246)
+
         def counting(*a, **k):
-            self.n += 1
+            if not any(a[1] is h for h in self.again):
+                self.n += 1
             return orig(*a, **k)
+
+        def again(*a, **k):
+            h = plain(*a, **k)
+            if h is not None:
+                self.again.append(h)
+            return h
         monkeypatch.setattr(cu, "corners", counting)
+        monkeypatch.setattr(st, "_plain_H", again)
 
 
 def test_corners_are_measured_once_per_detection(monkeypatch, sheet):
