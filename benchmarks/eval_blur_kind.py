@@ -7,23 +7,27 @@
   C7 小さいタグ (余白 1、背景 110/255、20 px x ぼけ 0.6/1.0、30 px x ぼけ 0.6/1.0/1.5)。向きの取り違え (C7)
 乱数ごと・条件ごとに 60 枚 (C7 は 400 枚)。C8 は eval_dark_edge.py (B1〜B5・B10・B11) と、ここの R の線 6/12 の奥行き (C8b)。
 
-同じ画像を main の src と実装後の src で別々の処理で読み (gen)、検出の指紋・四隅・誤差を保存する。sum が 2 つを並べて判定し、基準までの余裕を出す。
-  PYTHONPATH=<main の src>:benchmarks python benchmarks/eval_blur_kind.py gen --label main --seeds 777 --sets G R N C7 --out DIR [--part 0/3]
-  PYTHONPATH=<実装の src>:benchmarks  python benchmarks/eval_blur_kind.py gen --label new  --seeds 777 --sets G R N C7 --out DIR [--part 0/3]
-  PYTHONPATH=<src>:benchmarks         python benchmarks/eval_blur_kind.py fp --label main|new --seeds 777 --out DIR
-  PYTHONPATH=<src>:benchmarks         python benchmarks/eval_blur_kind.py time --label main|new --pass-id 0 --out DIR
-  python benchmarks/eval_blur_kind.py sum --seeds 777 778 246801 --out DIR [--skip-fp] [--skip-time]
+同じ画像を main の src と実装後の src で別々の処理で読み、検出の指紋・四隅・誤差を保存して (gen・fp・de・time)、sum が 2 つを並べて判定し、基準までの余裕を出す。
+C6 の誤検出は、偽のタグ・散らかした画像 (fp) と、正しいタグを左右に反転した画像 (鏡像: ぼけ 1.5/2.25/3.0 x 背景 0/110/255 x 50 px、100 枚ずつ)。
+C8 は eval_dark_edge.py の場面 (de): B1〜B4・B9〜B11 はその judge を main = 直し前の tree で、B5 はここで判定する (もとから等方・サドル点のタグは完全に同じ、
+直線 → 等方に変わったタグは奥行きの |平均| 0.40% 以下かつ rms が今の 0.5 倍以下、新しく読めたタグは報告だけ、別の ID は 0)。
 
-gen の --part I/N は条件を N 組に分けた I 番目 (並列用)。time は 1 スレッドで、ほかに CPU を使う処理がない状態で、main、new、main、new … の順に
-3 回以上回す (--pass-id を変える)。sum は乱数を合わせて 1 つの組として判定する (調整用の 3 つと残りの 2 つは別々に呼ぶ)。
-調整用でない乱数は --final が要る。使用済みの乱数 (USED) は使えない。
+最終確認 (1 つの命令。乱数 3 つは使ったことのないもの。調整用の乱数で手順を試すときは --rehearsal):
+  python benchmarks/eval_blur_kind.py final --seeds A B C --main-src <main の src> --new-src <実装の src> --out <空の DIR> [--lock <ファイル>] [--rehearsal]
+tree の確認 (main と new を取り違えていないか)、gen/fp/de を 1 回約 1 分に分けて並列 3 で、time を 1 人で main, new, main, new ... の順に 3 回、最後に sum を回す。
+--lock のファイルがあるあいだは新しい処理を始めず、time のあいだだけ自分で作る。使用済みの乱数 (USED と benchmarks/results にある数) は拒否する。
+部品: gen / fp / de / time (--label main|new --seeds S --out DIR [--part I/N]; time は --pass-id)、tree、sum (--seeds A B C --out DIR [--skip-fp] [--skip-time] [--skip-de])。
+各処理は PYTHONPATH=<そのラベルの src>:benchmarks で回し、1 スレッド。調整用でない乱数は --final が要る。
+
 sum の終了コード: 0 = 全部通った、1 = 外れた (表は出す)、2 = データの不備 (乱数・条件・枚数がそろわない、同じ画像でない、main と new を取り違えた、など)。
+main と new は Detection の `_gate_line` のスロットの有無で見分けるので、直しをマージしたあとは main の木がなく、この評価は回せない (結果は benchmarks/results に残す)。
 """
 import argparse
 import hashlib
-import math
 import os
 import pickle
+import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -43,6 +47,10 @@ USED = (8840013, 8840037, 8840059, 8850017, 8850041, 8850071)     # final-check 
 PER = 60
 C7_N = 400
 FP_N = 6000
+MIRROR_BLURS = (1.5, 2.25, 3.0)
+MIRROR_BGS = (0, 110, 255)
+MIRROR_PER = 100      # mirrored tags per condition and seed (50 px)
+MIRROR_N = len(MIRROR_BLURS) * len(MIRROR_BGS) * MIRROR_PER
 MIN_N = 10            # fewer tags than this in a condition: printed, not judged
 ISSUE_MARGINS = (1, 2, 3)
 
@@ -50,16 +58,16 @@ ISSUE_MARGINS = (1, 2, 3)
 CRIT = dict(
     C1_mul=0.10, C1_issue_share=0.05,
     C2_rot1=0.5, C2_rot5=0.2, C2_p90=0.7, C2_z1=0.5, C2_worse_px=0.1, C2_worse_share=0.01,
-    C3_lost_share=0.001,
-    C4_saddle_share=0.005,
     C5_turn_share=0.005,
     C6_mul=1.1, C6_add=3,
     C7_rot=0.03, C7_mul=1.1, C7_add=3, C7_over=5.0,
+    C8_b5_mean=0.40, C8_b5_rms=0.5,
     C8b_floor=0.05, C8b_add=0.03,
     C9_t50=0.2, C9_t80=0.2, C9_t255=0.2, C9_saddle=0.02, C9_strong=1.3, C9_line=2.3)
 TIME_CONDS = (("t50", 1, 50, 1.5, "110", 0), ("t80", 1, 80, 1.5, "110", 0), ("t255", 3, 50, 1.0, "255", 0),
-              ("tsaddle", 1, 50, 0.0, "110", 0), ("tstrong", 3, 50, 3.0, "255", 0), ("tline", 3, 50, 0.8, "110", 6))
+              ("tsaddle", 1, 50, 0.0, "110", 0), ("tstrong", 3, 50, 3.0, "255", 0), ("tline", 3, 50, 0.8, "110", 6), ("tline12", 3, 50, 0.8, "110", 12))
 TIME_PER = 10
+FP_KINDS = ("fake2bit", "fake3bit", "clutter", "mirror")
 MIN_PASSES = 3
 
 
@@ -100,14 +108,30 @@ def conds_of(name):
 SETS = ("G", "R", "N", "C7")
 
 
+def seeds_in_results(seeds):
+    """The seeds (of `seeds`) that appear as a whole number in a file of benchmarks/results: they were used by an earlier check."""
+    pats = {x: re.compile(rf"(?<!\d){x}(?!\d)") for x in seeds}
+    hit = set()
+    for f in sorted((Path(__file__).resolve().parent / "results").glob("*.json")):
+        txt = f.read_text()
+        hit |= {x for x, pt in pats.items() if pt.search(txt)}
+    return sorted(hit)
+
+
 def check_seeds(seeds, final):
+    """A seed that is not a tuning seed needs --final, and must never have been used for a final check (USED, or a number in
+    a file of benchmarks/results)."""
     if not seeds or len(set(seeds)) != len(seeds):
         raise DataError(f"--seeds is empty or has a duplicate: {list(seeds)}")
     bad = [s for s in seeds if s in USED]
     if bad:
         raise DataError(f"seeds {bad} were already used for a final check")
-    if not final and any(s not in TUNING_SEEDS for s in seeds):
-        raise DataError(f"seeds {sorted(set(seeds) - set(TUNING_SEEDS))} are not tuning seeds {TUNING_SEEDS}: pass --final")
+    other = [s for s in seeds if s not in TUNING_SEEDS]
+    if other and not final:
+        raise DataError(f"seeds {sorted(other)} are not tuning seeds {TUNING_SEEDS}: pass --final")
+    bad = seeds_in_results(other)
+    if bad:
+        raise DataError(f"seeds {bad} are in benchmarks/results: they were already used")
 
 
 # ------------------------------------------------------------------ what is under test
@@ -231,10 +255,26 @@ def fp_image(seed, i, fake):
     return kind, np.clip(img + .5, 0, 255).astype(np.uint8)
 
 
+def mirror_image(seed, j):
+    """Image j of the mirror set: a correct tag (50 px) turned left to right, so that it is no longer a tag. Any detection is a
+    false positive. 3 blurs x 3 backgrounds x MIRROR_PER images."""
+    ci, i = divmod(j, MIRROR_PER)
+    blur, bg = MIRROR_BLURS[ci // len(MIRROR_BGS)], MIRROR_BGS[ci % len(MIRROR_BGS)]
+    rng = np.random.default_rng([seed, 8, ci, i])
+    margin = float(rng.choice([1, 2, 3]))
+    tid = int(rng.integers(0, len(st.CODES)))
+    R, t = ev.look_pose(rng, 600 * ev.SIZE / 50, rng.uniform(0, 30), 50 * 0.8 + 20)
+    cv2.setRNGSeed(int(rng.integers(1 << 30)))
+    img = ev.render([(tid, np.eye(3), np.zeros(3))], R, t, blur, ev.NOISE, rng, float(bg), margin)
+    return np.ascontiguousarray(img[:, ::-1])
+
+
 def fake_pass(args):
-    """The tag texture is swapped for a fake word while the images are made (`eval_dark_edge.tag_tex` is put back after)."""
+    """False positives: the tag texture is swapped for a fake word while the images are made (`eval_dark_edge.tag_tex` is put
+    back after); then the mirror images. Images j (fake first, mirror after) with j % N == I are made (--part I/N)."""
     check_seeds(args.seeds, args.final)
     fake, real = [None], ev.tag_tex
+    pi, pn = (int(v) for v in args.part.split("/"))
 
     def tex(tid, margin):
         t = np.kron(np.pad(fake[0], 4, constant_values=1), np.ones((ev.PPM, ev.PPM), np.uint8)).astype(np.float32) * 255
@@ -243,15 +283,35 @@ def fake_pass(args):
 
     for seed in args.seeds:
         t0, out = time.time(), []
-        for i in range(args.n):
-            ev.tag_tex = tex
-            try:
-                kind, img = fp_image(seed, i, fake)
-            finally:
-                ev.tag_tex = real
-            out.append((kind, [(int(d.id), int(d.hamming)) for d in st.detect(img)]))
-        pickle.dump(dict(label=args.label, seed=seed, **stamp(), n=args.n, rows=out), open(Path(args.out) / f"blurkind_fp_{args.label}_{seed}.pkl", "wb"))
-        print(args.label, seed, "fp", {k: sum(bool(d) for kk, d in out if kk == k) for k in ("fake2bit", "fake3bit", "clutter")}, f"{time.time() - t0:.1f}s", flush=True)
+        for j in range(args.n + args.mirror_n):
+            if j % pn != pi:
+                continue
+            if j < args.n:
+                ev.tag_tex = tex
+                try:
+                    kind, img = fp_image(seed, j, fake)
+                finally:
+                    ev.tag_tex = real
+            else:
+                kind, img = "mirror", mirror_image(seed, j - args.n)
+            out.append((j, kind, [(int(d.id), int(d.hamming)) for d in st.detect(img)]))
+        pickle.dump(dict(label=args.label, seed=seed, **stamp(), n=args.n, mirror_n=args.mirror_n, part=(pi, pn), rows=out),
+                    open(Path(args.out) / f"blurkind_fp_{args.label}_{seed}_p{pi}of{pn}.pkl", "wb"))
+        print(args.label, seed, "fp", args.part, {k: sum(bool(d) for _, kk, d in out if kk == k) for k in FP_KINDS}, f"{time.time() - t0:.1f}s", flush=True)
+
+
+# ------------------------------------------------------------------ eval_dark_edge scenes (C8)
+def de_gen(args):
+    """The scenes of `eval_dark_edge.py` (B1 to B5, B9, B11), conditions j % N == I (--part I/N), stamped like the others, so
+    that C8 is judged from this script alone."""
+    check_seeds(args.seeds, args.final)
+    pi, pn = (int(v) for v in args.part.split("/"))
+    cs = [c for j, c in enumerate(ev.CONDS) if j % pn == pi]
+    for seed in args.seeds:
+        t0 = time.time()
+        rows = [ev.run_one(c, seed, i) for c in cs for i in range(c.n)]
+        pickle.dump(dict(label=args.label, seed=seed, **stamp(), rows=rows), open(Path(args.out) / f"blurkind_de_{args.label}_{seed}_p{pi}of{pn}.pkl", "wb"))
+        print(args.label, seed, "de", args.part, len(rows), f"{time.time() - t0:.1f}s", flush=True)
 
 
 # ------------------------------------------------------------------ time
@@ -349,12 +409,16 @@ class Out:
         ok = (value <= limit + 1e-12) or not judged
         self.rows.append((cid, what, old, new, rule + ("" if judged else " (参考)"), ok, limit - value))
 
+    def add_ev(self, r):
+        """A row of `eval_dark_edge.judge` (it has no margin of its own: the last value is the worst value of its group)."""
+        self.rows.append((r[0], r[1], r[2], r[3], r[4] + ("" if ev.judged(r) else " (参考)"), r[5] or not ev.judged(r), None))
+
 
 def by_cond(R, cname):
     return {k: v for k, v in R.items() if k[0] == cname}
 
 
-def judge(Rm, Rn, seeds, tm=None, fpd=None):
+def judge(Rm, Rn, seeds, tm=None, fpd=None, de=None):
     o = Out()
     c = CRIT
     # C1, C2: forward direction (G)
@@ -388,8 +452,7 @@ def judge(Rm, Rn, seeds, tm=None, fpd=None):
         nm_ = sum(r["tag"] is not None for r in Rm[s].values())
         lost = sum(Rm[s][k]["tag"] is not None and Rn[s][k]["tag"] is None for k in Rm[s])
         gained = sum(Rm[s][k]["tag"] is None and Rn[s][k]["tag"] is not None for k in Rm[s])
-        lim = math.ceil(c["C3_lost_share"] * nm_ - 1e-9)
-        o.add("C3", f"{s}: 今読めて読めなくなった数 (今の検出 {nm_}、増えた {gained})", "-", lost, f"<= 今の検出の {c['C3_lost_share'] * 100:g}% (切り上げ) = {lim}", lost, lim)
+        o.add("C3", f"{s}: 今読めて読めなくなった数 (今の検出 {nm_}、増えた {gained})", "-", lost, "= 0", lost, 0)
         wm, wn = sum(r["wrong"] for r in Rm[s].values()), sum(r["wrong"] for r in Rn[s].values())
         o.add("C3", f"{s}: 別の ID の検出", wm, wn, "= 0", wn, 0)
     # C4: ordinary tags are unchanged
@@ -407,11 +470,11 @@ def judge(Rm, Rn, seeds, tm=None, fpd=None):
             if a["tag"] is not None and a["tag"][0] == "saddle":
                 n_sad += 1
                 fpm, _, cm = next(x for x in a["dets"] if x[0][0] == a["tid"])
-                bad_sad += not any(x[0] == fpm and np.array_equal(x[2], cm) for x in b["dets"])
+                bad_sad += not any(x[0] == fpm and np.array_equal(x[2], cm) for x in b["dets"]) or b["tag"] != a["tag"]
     o.add("C4", f"等方と読んだ検出 {n_iso} 個のうち、ID・hamming・score・fit・blur・iso・四隅のどれかが違う数", "-", bad_iso, "= 0", bad_iso, 0)
     cm_, cn_ = sum(r["calls"][0] for r in Rm["N"].values()), sum(r["calls"][0] for r in Rn["N"].values())
     o.add("C4", "N: 直線の探索 (門の 1 回目) の回数", cm_, cn_, "= 今", abs(cn_ - cm_), 0)
-    o.add("C4", f"サドル点で読んだタグ {n_sad} 個のうち変わった数", "-", bad_sad, f"<= {c['C4_saddle_share'] * 100:g}% = {c['C4_saddle_share'] * n_sad:.1f}", bad_sad, c["C4_saddle_share"] * n_sad)
+    o.add("C4", f"サドル点で読んだタグ {n_sad} 個のうち変わった数", "-", bad_sad, "= 0", bad_sad, 0)
     # C5: real straight blur (R)
     Rr_m, Rr_n = Rm["R"], Rn["R"]
     line_m = [k for k in Rr_m if Rr_m[k]["tag"] is not None and Rr_m[k]["tag"][0] == "line"]
@@ -461,16 +524,20 @@ def judge(Rm, Rn, seeds, tm=None, fpd=None):
     # C6: false positives
     if fpd is not None:
         fm, fn = fpd
-        for kind, gate in (("fake3bit", True), ("fake2bit", False), ("clutter", False)):
+        for kind, gate in (("fake3bit", True), ("fake2bit", False), ("clutter", False), ("mirror", True)):
             a = sum(len(d) for kk, d in fm if kk == kind)
             b = sum(len(d) for kk, d in fn if kk == kind)
             if kind == "clutter":
                 o.add("C6", "偽の画像 (散らかした画像): 検出数", a, b, "= 0", b, 0)
+            elif kind == "mirror":
+                o.add("C6", f"鏡像のタグ ({len([1 for kk, _ in fm if kk == kind])} 枚): 検出数", a, b, f"<= 今 x {c['C6_mul']} + {c['C6_add']}", b, c["C6_mul"] * a + c["C6_add"])
             else:
                 o.add("C6", f"偽の画像 ({kind}): 検出数", a, b, f"<= 今 x {c['C6_mul']} + {c['C6_add']}", b, c["C6_mul"] * a + c["C6_add"], gate)
+    if de is not None:
+        judge_c8(o, *de)
     # C9: time
     if tm is not None:
-        lim = dict(t50=c["C9_t50"], t80=c["C9_t80"], t255=c["C9_t255"], tstrong=c["C9_strong"], tline=c["C9_line"])
+        lim = dict(t50=c["C9_t50"], t80=c["C9_t80"], t255=c["C9_t255"], tstrong=c["C9_strong"], tline=c["C9_line"], tline12=c["C9_line"])
         for name, *_ in TIME_CONDS:
             a, b = tm["main"][name], tm["new"][name]
             if name == "tsaddle":
@@ -480,19 +547,124 @@ def judge(Rm, Rn, seeds, tm=None, fpd=None):
     return o
 
 
+def same_det(a, b):
+    return a[0] == b[0] and a[1] == b[1] and np.array_equal(a[2], b[2]) and np.array_equal(a[3], b[3])
+
+
+def judge_c8(o, Dm, Dn):
+    """C8: #246 stays as it was. B1 to B4, B9, B10, B11 are `eval_dark_edge.judge` with main = the tree before the fix. B5 and B6
+    are judged here: what main read as isotropic or by saddles is exactly the same; the tags that turned from a line to isotropic
+    must have a small depth bias and a smaller rms than main's line read; the newly read tags are only reported."""
+    try:
+        rows, _, _ = ev.judge(Dm, Dn)
+    except ev.DataError as e:
+        raise DataError(f"C8: {e}") from e
+    for r in rows:
+        if r[0] not in ("B5", "B6"):
+            o.add_ev(("C8 " + r[0],) + tuple(r[1:]))
+    bad_same, n_same, wrong_m, wrong_n, pool, newly = [], 0, 0, 0, ([], []), []
+    for c in ev.CONDS:
+        if "B5" not in c.groups:
+            continue
+        ch, nw, bad = ([], []), [], 0
+        for k in sorted(k for k in Dm if k[0] == c.name):
+            a, b = Dm[k], Dn[k]
+            wrong_m += sum(x[0][0] != a["tid"] for x in a["dets"])
+            wrong_n += sum(x[0][0] != a["tid"] for x in b["dets"])
+            for x in a["dets"]:
+                if x[1] != "line":
+                    n_same += 1
+                    bad += not any(same_det(x, y) for y in b["dets"])
+            ta, tb = a["tag"], b["tag"]
+            if ta is not None and ta[0] != "line":
+                bad += tb != ta
+            elif ta is not None and tb is not None and tb[0] != "line":
+                ch[0].append(ta[1]), ch[1].append(tb[1])
+            elif ta is None and tb is not None:
+                nw.append(tb)
+        if bad:
+            bad_same.append((c.name, bad))
+        newly.append((c.name, nw))
+        if len(ch[0]) >= MIN_N:
+            b5_line_to_iso(o, c.name, *ch)
+        else:
+            pool[0].extend(ch[0]), pool[1].extend(ch[1])
+    if pool[0]:
+        b5_line_to_iso(o, "10 個未満の条件をまとめた", *pool)
+    o.add("C8 B5", f"main が等方・サドル点と読んだ検出 {n_same} 個のうち、指紋・四隅・誤差が違う数 (違った条件: {', '.join(f'{n} {b}' for n, b in bad_same) or 'なし'})", "-",
+          sum(b for _, b in bad_same), "= 0", sum(b for _, b in bad_same), 0)
+    o.add("C8 B5", "別の ID の検出", wrong_m, wrong_n, "= 0", wrong_n, 0)
+    for name, nw in newly:
+        if nw:
+            z, r = np.array([t[1] for t in nw]), np.array([t[2] for t in nw])
+            o.add("C8 B5", f"{name}: 新しく読めたタグ {len(nw)} 個 (奥行き平均 {z.mean():+.3f}%、|奥行き| p90 {np.percentile(np.abs(z), 90):.3f}%、回転 中央値 {np.median(r):.2f}° p90 {np.percentile(r, 90):.2f}°)",
+                  "-", len(nw), "報告だけ", 0, 0, False)
+
+
+def b5_line_to_iso(o, name, zm, zn):
+    zm, zn = np.array(zm), np.array(zn)
+    mn, rm_, rn_ = float(np.mean(zn)), float(np.sqrt(np.mean(zm ** 2))), float(np.sqrt(np.mean(zn ** 2)))
+    o.add("C8 B5", f"{name}: 直線 → 等方 {len(zm)} 個の |奥行きの平均| %", f"{np.mean(zm):+.3f}", f"{mn:+.3f}", f"<= {CRIT['C8_b5_mean']}", abs(mn), CRIT["C8_b5_mean"])
+    o.add("C8 B5", f"{name}: 直線 → 等方 {len(zm)} 個の奥行きの rms %", f"{rm_:.3f}", f"{rn_:.3f}", f"<= 今の {CRIT['C8_b5_rms']} 倍", rn_, CRIT["C8_b5_rms"] * rm_)
+
+
+def load_de(out, label, seeds):
+    rows, stamps = {}, set()
+    for seed in seeds:
+        fs = sorted(Path(out).glob(f"blurkind_de_{label}_{seed}_p*of*.pkl"))
+        if not fs:
+            raise DataError(f"missing blurkind_de_{label}_{seed}_p*of*.pkl")
+        for f in fs:
+            d = pickle.load(open(f, "rb"))
+            if d.get("label") != label or d.get("seed") != seed:
+                raise DataError(f"{f.name} is not a {label} file of seed {seed}")
+            stamps.add((d["src"], d["hash"], d["fixed"]))
+            for r in d["rows"]:
+                k = (r["cond"], r["seed"], r["i"])
+                if k in rows or r["seed"] != seed or r["cond"] not in ev.BY_NAME:
+                    raise DataError(f"{f.name}: scene {k} twice, of another seed or of an unknown condition")
+                rows[k] = r
+    return rows, stamps
+
+
+def load_de_pair(out, seeds):
+    Dm, sm = load_de(out, "main", seeds)
+    Dn, sn = load_de(out, "new", seeds)
+    check_stamps({"main": sm, "new": sn})
+    if set(Dm) != set(Dn):
+        raise DataError(f"C8: main and new do not have the same scenes (only main {len(set(Dm) - set(Dn))}, only new {len(set(Dn) - set(Dm))})")
+    for k, a in Dm.items():
+        if a["h"] != Dn[k]["h"] or a["tid"] != Dn[k]["tid"]:
+            raise DataError(f"C8: scene {k} is not the same image in main and new")
+    for seed in seeds:
+        for c in ev.CONDS:
+            got = {i for (n, sd, i) in Dm if n == c.name and sd == seed}
+            if got != set(range(c.n)):
+                raise DataError(f"C8: the scenes of {c.name} for seed {seed} are not 0..{c.n - 1} ({len(got)} found)")
+    return Dm, Dn
+
+
 def load_fp(out, seeds):
     res, stamps = {}, {}
     for lab in ("main", "new"):
         rows, st_ = [], set()
         for seed in seeds:
-            f = Path(out) / f"blurkind_fp_{lab}_{seed}.pkl"
-            if not f.exists():
-                raise DataError(f"missing {f.name}")
-            d = pickle.load(open(f, "rb"))
-            if d["label"] != lab or d["seed"] != seed or d["n"] != FP_N:
-                raise DataError(f"{f.name}: wrong label, seed or image count ({d['n']} != {FP_N})")
-            st_.add((d["src"], d["hash"], d["fixed"]))
-            rows += d["rows"]
+            fs = sorted(Path(out).glob(f"blurkind_fp_{lab}_{seed}_p*of*.pkl"))
+            if not fs:
+                raise DataError(f"missing blurkind_fp_{lab}_{seed}_p*of*.pkl")
+            got = {}
+            for f in fs:
+                d = pickle.load(open(f, "rb"))
+                if d["label"] != lab or d["seed"] != seed or d["n"] != FP_N or d["mirror_n"] != MIRROR_N:
+                    raise DataError(f"{f.name}: wrong label, seed or image count ({d['n']} + {d['mirror_n']} != {FP_N} + {MIRROR_N})")
+                st_.add((d["src"], d["hash"], d["fixed"]))
+                for j, kind, dets in d["rows"]:
+                    if j in got:
+                        raise DataError(f"{f.name}: false-positive image {j} twice")
+                    got[j] = (kind, dets)
+            if set(got) != set(range(FP_N + MIRROR_N)):
+                raise DataError(f"blurkind_fp_{lab}_{seed}: images are missing ({len(got)} of {FP_N + MIRROR_N})")
+            rows += [got[j] for j in sorted(got)]
         res[lab], stamps[lab] = rows, st_
     check_stamps(stamps)
     return res["main"], res["new"]
@@ -526,45 +698,135 @@ def sum_cmd(args):
     Rm, Rn = load_pair(args.out, args.seeds)
     fpd = None if args.skip_fp else load_fp(args.out, args.seeds)
     tm = None if args.skip_time else load_time(args.out)
-    o = judge(Rm, Rn, args.seeds, tm, fpd)
+    de = None if args.skip_de else load_de_pair(args.out, args.seeds)
+    o = judge(Rm, Rn, args.seeds, tm, fpd, de)
     print(f"seeds {list(args.seeds)}")
     print("項目 | 内容 | 今 | 新 | 基準 | 合否 | 余白 (基準 - 値)")
     for cid, what, old, new, rule, ok, mg in o.rows:
-        print(f"{cid} | {what} | {old} | {new} | {rule} | {'合格' if ok else '外れ'} | {mg:+.3f}")
+        print(f"{cid} | {what} | {old} | {new} | {rule} | {'合格' if ok else '外れ'} | {'-' if mg is None else format(mg, '+.3f')}")
     bad = [r for r in o.rows if not r[5]]
     print(f"\n{len(o.rows)} 項目、外れ {len(bad)}")
     return 1 if bad else 0
 
 
+# ------------------------------------------------------------------ final: the whole check, from this script alone
+GEN_PARTS, FP_PARTS, DE_PARTS, TIME_PASSES = 4, 2, 2, 3
+
+
+def wait_lock(lock):
+    while lock and Path(lock).exists():
+        time.sleep(20)
+
+
+def run_tasks(tasks, jobs, lock):
+    """tasks: [(name, src, argv)]. At most `jobs` at a time, each one process (one thread). The first failure stops the rest."""
+    here = Path(__file__).resolve()
+    pending, running, failed = list(tasks), [], None
+    while (pending or running) and not failed:
+        while pending and len(running) < jobs:
+            wait_lock(lock)
+            name, src, argv = pending.pop(0)
+            env = dict(os.environ, PYTHONPATH=f"{src}{os.pathsep}{here.parent}")
+            running.append((name, subprocess.Popen([sys.executable, str(here), *argv], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)))
+        time.sleep(1)
+        for t in list(running):
+            if t[1].poll() is not None:
+                running.remove(t)
+                text = t[1].stdout.read().strip()
+                print(f"[{t[1].returncode}] {t[0]}: {text.splitlines()[-1] if text else ''}", flush=True)
+                if t[1].returncode:
+                    failed = (t[0], text)
+    for _, pr in running:
+        pr.terminate()
+    if failed:
+        raise DataError(f"{failed[0]} failed:\n{failed[1]}")
+
+
+def final_cmd(args):
+    """tree check, gen / fp / de for both trees in parallel (about a minute each), the time passes alone, then sum."""
+    if len(args.seeds) != 3:
+        raise DataError("--seeds needs 3 seeds")
+    if args.rehearsal:
+        if any(s not in TUNING_SEEDS for s in args.seeds):
+            raise DataError("--rehearsal takes tuning seeds only")
+    elif any(s in TUNING_SEEDS for s in args.seeds):
+        raise DataError("a final check takes seeds that were never used (tuning seeds only with --rehearsal)")
+    check_seeds(args.seeds, not args.rehearsal)
+    srcs = {"main": Path(args.main_src).resolve(), "new": Path(args.new_src).resolve()}
+    if srcs["main"] == srcs["new"]:
+        raise DataError("--main-src and --new-src are the same folder")
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    if any(out.glob("blurkind_*.pkl")):
+        raise DataError(f"{out} has results of an earlier run: use an empty folder")
+    fin = [] if args.rehearsal else ["--final"]
+    for lab, src in srcs.items():
+        run_tasks([(f"tree {lab}", src, ["tree", "--label", lab, "--out", str(out)])], 1, None)
+    seeds = [str(s) for s in args.seeds]
+    tasks = []
+    for seed in seeds:
+        for lab, src in srcs.items():
+            common = ["--label", lab, "--seeds", seed, "--out", str(out), *fin]
+            tasks += [(f"gen {lab} {seed} {k}/{GEN_PARTS}", src, ["gen", *common, "--part", f"{k}/{GEN_PARTS}"]) for k in range(GEN_PARTS)]
+            tasks += [(f"fp {lab} {seed} {k}/{FP_PARTS}", src, ["fp", *common, "--part", f"{k}/{FP_PARTS}"]) for k in range(FP_PARTS)]
+            tasks += [(f"de {lab} {seed} {k}/{DE_PARTS}", src, ["de", *common, "--part", f"{k}/{DE_PARTS}"]) for k in range(DE_PARTS)]
+    run_tasks(tasks, args.jobs, args.lock)
+    # the time passes: alone, main, new, main, new ... (the lock keeps other jobs of ours away while they run)
+    mine = args.lock and not Path(args.lock).exists()
+    if mine:
+        Path(args.lock).write_text("eval_blur_kind final: timing\n")
+    try:
+        for pid in range(TIME_PASSES):
+            for lab, src in srcs.items():
+                run_tasks([(f"time {lab} pass {pid}", src, ["time", "--label", lab, "--pass-id", str(pid), "--out", str(out), *fin, "--seeds", seeds[0]])], 1, None)
+    finally:
+        if mine:
+            Path(args.lock).unlink()
+    return sum_cmd(argparse.Namespace(out=str(out), seeds=args.seeds, final=not args.rehearsal, skip_fp=False, skip_time=False, skip_de=False))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("gen", "fp", "time", "sum"):
+    for name in ("gen", "fp", "de", "time", "sum", "tree", "final"):
         p = sub.add_parser(name)
         p.add_argument("--out", required=True)
         p.add_argument("--seeds", type=int, nargs="+", default=[])
         p.add_argument("--final", action="store_true")
-        if name != "sum":
+        if name not in ("sum", "final"):
             p.add_argument("--label", required=True, choices=("main", "new"))
         if name == "gen":
             p.add_argument("--sets", nargs="+", choices=SETS, default=list(SETS))
+        if name in ("gen", "fp", "de"):
             p.add_argument("--part", default="0/1")
         if name == "fp":
             p.add_argument("--n", type=int, default=FP_N)
+            p.add_argument("--mirror-n", type=int, default=MIRROR_N)
         if name == "time":
             p.add_argument("--pass-id", type=int, required=True)
         if name == "sum":
             p.add_argument("--skip-fp", action="store_true")
             p.add_argument("--skip-time", action="store_true")
+            p.add_argument("--skip-de", action="store_true")
+        if name == "final":
+            p.add_argument("--main-src", required=True, help="the src folder of main (the tree before the fix)")
+            p.add_argument("--new-src", required=True, help="the src folder with the fix")
+            p.add_argument("--rehearsal", action="store_true", help="tuning seeds, for trying the procedure")
+            p.add_argument("--jobs", type=int, default=3)
+            p.add_argument("--lock", help="a file: nothing is started while it exists; the time passes make it while they run")
     args = ap.parse_args(argv)
     try:
         if args.cmd == "sum":
             return sum_cmd(args)
-        fn = dict(gen=gen, fp=fake_pass, time=time_pass)[args.cmd]
+        if args.cmd == "final":
+            return final_cmd(args)
         label_ok = stamp()["fixed"] == (args.label == "new")
         if not label_ok:
             raise DataError(f"--label {args.label} does not match the tree on PYTHONPATH ({st.__file__}): main has no `_gate_line` slot, new has it")
-        fn(args)
+        if args.cmd == "tree":
+            print(args.label, stamp()["src"])
+            return 0
+        dict(gen=gen, fp=fake_pass, de=de_gen, time=time_pass)[args.cmd](args)
         return 0
     except DataError as e:
         print("DataError:", e, file=sys.stderr)
