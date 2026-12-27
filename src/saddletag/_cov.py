@@ -24,6 +24,8 @@ SHIFT_COEF, SHIFT_S, SHIFT_M = 0.05, 1.0, 1.25
 STRETCH_COEF, STRETCH_S, STRETCH_M = 0.34, 1.7, 1.1
 WEAK_IND, WEAK_COMMON = 6.5, 2.5     # times the independent / the common errors above for a dense fit whose frame check failed (a hidden side)
 BLUR_MIN, BLUR_NONE = 0.3, 0.6      # lowest blur used; blur taken when the detection has none
+STEP_LO, STEP_Q0, STEP_Q1 = 0.25, 0.25, 0.45   # stretch term of a dense fit: factor at small q = s / m (blur in px per module px), q where it starts to rise, q where it is 1 (smoothstep between)
+STEP_LINE = 1.0   # straight-blur length (modules) from which the step is not applied
 AMB_T = 3.5                          # ambiguous when the other solution is within this many sigma (per coordinate) in residual ... (#229: 2.5 * sqrt(2), the value for the old sigma)
 CHI2_95 = 12.59                      # ... and outside the 95% range (6 dof) of the covariance
 
@@ -41,6 +43,12 @@ def _is_measured(d):
     return bool(np.abs(m[1] - d.saddles).max() <= 1e-6)
 
 
+def stretch_step(q):
+    """Factor on the stretch term: `STEP_LO` for a small `q`, 1 for a large one, a smoothstep in between."""
+    x = min(max((q - STEP_Q0) / (STEP_Q1 - STEP_Q0), 0.0), 1.0)
+    return STEP_LO + (1.0 - STEP_LO) * x * x * (3.0 - 2.0 * x)
+
+
 def _sigmas(d, rms, n):
     """(independent, common shift, common stretch) of the image points of `d`, px. `rms`: reprojection RMS of the fit."""
     sres = rms * np.sqrt(n / max(2 * n - 6, 1))     # `rms` is the RMS of the 2-D point error, so one coordinate is 1/sqrt(2) of it
@@ -49,8 +57,9 @@ def _sigmas(d, rms, n):
     s = BLUR_NONE if d.blur is None else max(float(np.hypot(d.blur[0], d.blur[1] / np.sqrt(12.0))), BLUR_MIN)
     m = float(_geom(d.H)[1])
     wi, wc = (WEAK_IND, WEAK_COMMON) if getattr(d, "_weak", False) else (1.0, 1.0)
+    st = 1.0 if d.blur is None or d.blur[1] >= STEP_LINE or getattr(d, "_weak", False) else stretch_step(s / m)
     return (float(np.hypot(sres, wi * IND_COEF * s ** IND_S / m ** IND_M)), wc * SHIFT_COEF * s ** SHIFT_S / m ** SHIFT_M,
-            wc * STRETCH_COEF * s ** STRETCH_S / m ** STRETCH_M)
+            st * wc * STRETCH_COEF * s ** STRETCH_S / m ** STRETCH_M)
 
 
 def _bvecs(p):
