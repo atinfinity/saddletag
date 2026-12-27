@@ -43,6 +43,7 @@ import itertools
 import math
 import os
 import threading
+from typing import NamedTuple
 
 import numpy as np
 import cv2
@@ -259,10 +260,11 @@ class Detection:
     as `hamming` 0, and so gets the looser `MIN_SCORE[0]`; its ID was chosen by correlation, not by bit distance.
     The same holds for one read by the disc/Gaussian templates (`_diskdec`; frame check passed, strong disc defocus, #145),
     which must also reach `_DISKDEC_MIN_SCORE`."""
-    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak", "_meas", "_remeas", "_plane", "_pre")
+    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak", "_meas", "_remeas", "_plane", "_pre", "_gate_line")
 
     def __init__(self):
         self._pre = None         # (where the last round of `_dense` started, its result, its mpx and sd) when that round was `align_dark`'s (#246)
+        self._gate_line = False  # the blur gate of `_dense` took a straight blur at the first pose (before the re-judging of #248)
         self._remeas = None      # set by `_refine` only; an old pickle or a hand-built Detection may lack it (`getattr` everywhere)
 
     def pose(self, K, dist, size):
@@ -1705,6 +1707,8 @@ def detect(gray, work_size=None, refine=True, small_tags=None, _k=None, occluded
             elif (weak and not blurdec and n_ring >= 36 - PART_BAD[0] and n_quiet >= 44 - PART_BAD[1]
                   and d.score is not None and d.score >= PART_MIN_SCORE):
                 pass        # part of the frame is hidden or too thin to see: an exact word that fits the image very well
+            elif weak and d.fit is not None and getattr(d, "_gate_line", False) and (not blurdec or d.fit >= _BLURDEC_MIN_FIT):
+                pass        # frame check failed, and a straight blur explained it at the first pose (re-judged isotropic since, #248)
             elif weak and (d.fit is None or d.blur is None or d.blur[1] <= 0.5):
                 continue    # frame check failed: only a strong linear blur (dense fit with a line) explains it
             elif blurdec and d.fit < _BLURDEC_MIN_FIT:
@@ -1893,7 +1897,7 @@ def _strong_motion(gray, binary, small_img, work_size, kc, min_std, fx, fy):
         return []
     return [d for d in detect(gray, work_size=work_size, small_tags="off", tilted=False, _k=kc, _quads=(quads, small_img, fx, fy, binary),
                       curved=False, _top=False)
-            if d.fit is not None and d.fit >= _BLURDEC_MIN_FIT and d.blur is not None and d.blur[1] > 0.5]
+            if d.fit is not None and d.fit >= _BLURDEC_MIN_FIT and d.blur is not None and (d.blur[1] > 0.5 or getattr(d, "_gate_line", False))]
 
 
 PART_BAD = (10, 11)    # frame check failed: still accepted with at most this many bad ring (of 36) / quiet-zone (of 44) modules
@@ -2828,33 +2832,29 @@ def _dense_fine_first(gray, tag_id, H, mpx, sd, sigma, L, theta):
     return H if H2 is None else H2
 
 
-def _dense(gray, d, H, mpx):
-    """Pattern check, blur gate and - only for blurred or tiny tags - dense refinement.
-    Saddle points drift under heavy blur because neighbouring modules bleed into the window; once
-    the id is known the whole pattern is known, so fit it directly. Returns the refined H or None."""
-    sg = min(1.0, GATE_MPX / mpx)
-    g = _Model(gray, d.id, H, mpx, sg)
-    if not g.ok:
-        return None
+class _Reading(NamedTuple):
+    """One blur reading refined by `_rounds`: pose `H`, its dense `fit`, blur `sigma` (image px), whether the last alignment was
+    `align_dark`'s (`used`) and where it started (`pre`), the `score` after the rounds, the decimation `sd`. `ok` = usable."""
+    ok: bool
+    H: np.ndarray
+    fit: float
+    sigma: float
+    used: bool
+    pre: object
+    score: float
+    sd: float
+    want_dark: bool = False
+
+
+def _rounds(gray, d, H, mpx, g, sigma, L, theta, fit, score, dark_ok=True):
+    """The alignment rounds of `_dense` for one blur reading (`sigma`, `L` in image px, `theta`), starting at `H` with the
+    gate model `g` and the gate's `fit`. Does not touch `d` except for reading `id` and `hamming`; returns a `_Reading`
+    whose `ok` is False when the model does not explain the image well enough (the caller keeps the saddle solution)."""
     sg = g.scale
-    thr = max(DENSE_FROM * mpx, 0.6) * sg                        # model px
-    s_thr = g.score(thr)
-    s_lo = g.score(0.7 * thr)
-    d.score = max(s_thr, s_lo)                                   # how well the whole pattern matches the image
-    if s_lo >= s_thr:                                            # sharp enough: keep the saddle solution
-        d.blur = (0.7 * thr / sg, 0.0, 0.0)
-        return None
-    sigma, sc = g.blur_sigma(thr, max(2 * thr, 0.6 * mpx * sg), 5, known=(s_thr, 0))
-    L = theta = 0.0
-    d.iso = sc
-    if sigma / sg >= MOTION_FROM and sc < MOTION_BELOW:
-        r = g.motion_search(sigma, sc, 0.5 * sg if sg < 1 else 0.5)
-        if r is not None:
-            sigma, L, theta = r[0], g.L, g.theta
-    sigma, L = sigma / sg, L / sg                                # image px from here on
     sd = min(1.0, DEC_SIGMA / sigma)                             # a blurred image can be decimated
-    H1, fit = H, sc
+    H1 = H
     used, pre = False, None
+    want_dark = False
     sigma0 = sigma
     coarse_first = False                                         # round 0 was done on the coarse gate model
     for it in range(ROUNDS):
@@ -2877,10 +2877,13 @@ def _dense(gray, d, H, mpx):
             # a blur this wide (std >= BLUR_WIDE modules) erases the data modules, so the frame alone would carry
             # the correlation: such a fit may lift the score only if it is very good
             if fit >= BLUR_MIN_FIT[min(d.hamming, 1)] or sigma * sigma + L * L / 12.0 < (BLUR_WIDE * mpx) ** 2:
-                d.score = max(d.score, fit)
+                score = max(score, fit)
         # last round, isotropic blur: the dark surround must not pull the corners (a line blur, a clipped
         # image and the other aligner keep the plain alignment)
         dark = it == ROUNDS - 1 and L <= 0 and not m.clipped and ALIGNER == "ic"
+        if dark and not dark_ok:                                 # a trial reading (#248): plain alignment, note what the real one would do
+            want_dark = m.dark_on(s)
+            dark = False
         H2 = m.align_dark(s) if dark else m.align(s)
         dark = dark and m.dark_on(s)                             # outside the gate `align_dark` is `align`: nothing to re-judge
         pre = H1                                                 # where the plain alignment would have started
@@ -2890,12 +2893,68 @@ def _dense(gray, d, H, mpx):
             break
         H1 = H2
         used = dark
-    if H1 is H or fit < DENSE_MIN_FIT:      # e.g. a shadow edge or an occluder: the model does not explain
-        return None                         # the image well enough, so keep the saddle solution
-    d.blur = (sigma, L, theta)
-    d.fit = fit
-    d._pre = (pre, H1, mpx, sd) if used else None     # read by `_curved_corners`: the last alignment was `align_dark`'s
-    return H1
+    ok = not (H1 is H or fit < DENSE_MIN_FIT)       # else e.g. a shadow edge or an occluder: the model does not explain the image
+    return _Reading(ok, H1, fit, sigma, used, pre, score, sd, want_dark)
+
+
+def _finish(d, rd, L, theta, mpx):
+    """Writes the reading `rd` into `d` (its `score` too, usable or not, as the rounds always did); returns H or None."""
+    d.score = rd.score
+    if not rd.ok:
+        return None
+    d.blur = (rd.sigma, L, theta)
+    d.fit = rd.fit
+    d._pre = (rd.pre, rd.H, mpx, rd.sd) if rd.used else None    # read by `_curved_corners`: the last alignment was `align_dark`'s
+    return rd.H
+
+
+def _dense(gray, d, H, mpx):
+    """Pattern check, blur gate and - only for blurred or tiny tags - dense refinement.
+    Saddle points drift under heavy blur because neighbouring modules bleed into the window; once
+    the id is known the whole pattern is known, so fit it directly. Returns the refined H or None.
+
+    When the gate takes a straight blur, that was seen from the saddle pose, and a strongly blurred tag with a poor
+    pose looks straight (#248). So the straight reading is refined as it always was, the tag is also aligned as
+    isotropic (a plain alignment, no `align_dark`), and the kind of blur is judged again from that pose. If no
+    straight blur is taken there, the isotropic reading is returned (aligned again with `align_dark` when the surround
+    is dark); otherwise the straight reading, as before. Without a straight gate the result is as before.
+    `d.iso` is the gate's value from the first pose; `d._gate_line` records that the first gate took a straight blur."""
+    sg = min(1.0, GATE_MPX / mpx)
+    g = _Model(gray, d.id, H, mpx, sg)
+    if not g.ok:
+        return None
+    sg = g.scale
+    thr = max(DENSE_FROM * mpx, 0.6) * sg                        # model px
+    s_thr = g.score(thr)
+    s_lo = g.score(0.7 * thr)
+    d.score = max(s_thr, s_lo)                                   # how well the whole pattern matches the image
+    if s_lo >= s_thr:                                            # sharp enough: keep the saddle solution
+        d.blur = (0.7 * thr / sg, 0.0, 0.0)
+        return None
+    sigma, sc = g.blur_sigma(thr, max(2 * thr, 0.6 * mpx * sg), 5, known=(s_thr, 0))
+    d.iso = sc
+    r = None
+    if sigma / sg >= MOTION_FROM and sc < MOTION_BELOW:
+        r = g.motion_search(sigma, sc, 0.5 * sg if sg < 1 else 0.5)
+    score = d.score
+    if r is None:
+        return _finish(d, _rounds(gray, d, H, mpx, g, sigma / sg, 0.0, 0.0, sc, score), 0.0, 0.0, mpx)
+    sig_line, L_line, th_line = r[0] / sg, g.L / sg, g.theta     # image px
+    d._gate_line = L_line > 0.5
+    line = _rounds(gray, d, H, mpx, g, sig_line, L_line, th_line, sc, score)       # the reading as it always was
+    iso = _rounds(gray, d, H, mpx, g, sigma / sg, 0.0, 0.0, sc, score, dark_ok=False)
+    if iso.ok:
+        g2 = _Model(gray, d.id, iso.H, mpx, sg)                  # the same judgement from the aligned pose
+        if g2.ok:
+            sg2 = g2.scale                                       # the model's scale follows the pose
+            thr2 = max(DENSE_FROM * mpx, 0.6) * sg2
+            s2, sc2 = g2.blur_sigma(thr2, max(2 * thr2, 0.6 * mpx * sg2), 5)
+            if g2.motion_search(s2, sc2, 0.5 * sg2 if sg2 < 1 else 0.5) is None:
+                if iso.want_dark:                                # the surround is dark: the last alignment is `align_dark`'s
+                    full = _rounds(gray, d, H, mpx, g, sigma / sg, 0.0, 0.0, sc, score)
+                    iso = full if full.ok else iso
+                return _finish(d, iso, 0.0, 0.0, mpx)
+    return _finish(d, line, L_line, th_line, mpx)
 
 
 def _homography(obj, pts):

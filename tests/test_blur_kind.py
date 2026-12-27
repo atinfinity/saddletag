@@ -1,0 +1,134 @@
+"""A strongly blurred tag is not read as a straight (motion) blur (#248), a real straight blur still is, and a tag whose gate
+does not take a straight blur does not go through the re-judging. Fixed synthetic scenes of benchmarks/eval_dark_edge.py."""
+import pathlib
+import sys
+
+import numpy as np
+import pytest
+
+import saddletag as st
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "benchmarks"))
+import eval_dark_edge as ev  # noqa: E402
+
+SEED = 777
+
+
+def _cond(margin, px, blur, bg, line=0):
+    return ev.Cond(ev._name(margin, px, blur, bg, line), float(margin), px, blur, str(bg), line, 0, ())
+
+
+WHITE = _cond(3, 50, 3.0, 255)        # 640x480, white surround, blur 3.0 px: read as a straight blur from the first pose before #248
+LINE = _cond(3, 50, 0.8, 110, 8)      # a real straight blur: 8 px
+PLAIN = _cond(1, 50, 1.5, 110)        # a blurred tag whose gate does not take a straight blur
+SHARP = _cond(1, 50, 0.6, 110)
+
+
+def _read(c, i):
+    tid, R, t, img = ev.scene(c, SEED, i)
+    ds = [d for d in st.detect(img) if d.id == tid]
+    assert len(ds) == 1
+    z, rot = ev.depth_rot(ds[0], R, t)
+    return ds[0], z, rot, ev.corner_err(ds[0].corners, ev.truth_corners(R, t))
+
+
+@pytest.mark.parametrize("i", [3, 7, 24, 56])      # main (b2eaa74) read these as a line and was 4.8 to 9 deg off
+def test_plain_blur_is_not_read_as_a_straight_blur(i):
+    d, z, rot, cerr = _read(WHITE, i)
+    assert d.fit is not None and d.blur[1] == 0.0, d.blur
+    assert rot < 1.0 and abs(z) < 1.0 and cerr < 0.5, (rot, z, cerr)
+    assert d._gate_line, "the gate at the first pose took a line here: the re-judging is what this scene is for"
+
+
+@pytest.mark.parametrize("i", [3, 7])      # frame check failed (`_weak`): main kept these only because the gate read a line
+def test_weak_tag_the_gate_read_as_a_line_is_still_detected(i):
+    d, z, rot, cerr = _read(WHITE, i)
+    assert d._weak and d._gate_line
+    assert d.fit is not None and d.fit > 0.95 and d.blur[1] == 0.0, (d.fit, d.blur)
+    assert rot < 1.0, rot
+
+
+@pytest.mark.parametrize("i", [1, 5, 25])
+def test_real_straight_blur_stays_a_line(i):
+    d, z, rot, cerr = _read(LINE, i)
+    assert d.blur[1] > 0.5, d.blur
+    assert rot < 2.0 and cerr < 0.5, (rot, cerr)
+    assert d._gate_line
+
+
+class _Probe:
+    """Records, per `_dense` call, the results of its `motion_search` calls (None = no line)."""
+
+    def __init__(self, monkeypatch):
+        self.dense = []
+        dense, ms = st._dense, st._Model.motion_search
+
+        def _dense(*a, **k):
+            self.dense.append([])
+            return dense(*a, **k)
+
+        def _ms(model, *a, **k):
+            r = ms(model, *a, **k)
+            self.dense[-1].append(r is not None)
+            return r
+
+        monkeypatch.setattr(st, "_dense", _dense)
+        monkeypatch.setattr(st._Model, "motion_search", _ms)
+
+
+@pytest.mark.parametrize("c, i", [(PLAIN, 0), (PLAIN, 1), (SHARP, 0), (_cond(3, 50, 1.0, 255), 2)])
+def test_no_gate_line_means_no_second_look(monkeypatch, c, i):
+    probe = _Probe(monkeypatch)
+    img = ev.scene(c, SEED, i)[3]
+    st.detect(img)
+    assert probe.dense, "no dense refinement ran: the scene does not test the gate"
+    for calls in probe.dense:
+        assert len(calls) <= 1, calls          # the gate's search only
+        if calls:
+            assert calls == [False], calls     # a line would have been taken by the gate: not this scene
+
+
+def test_a_gate_line_is_judged_once_more(monkeypatch):
+    probe = _Probe(monkeypatch)
+    _, _, _, img = ev.scene(WHITE, SEED, 3)
+    st.detect(img)
+    assert probe.dense and probe.dense[0][0] is True, probe.dense       # the gate took a line ...
+    assert len(probe.dense[0]) == 2 and probe.dense[0][1] is False      # ... and the aligned pose does not
+
+
+def test_a_real_straight_blur_is_read_without_align_dark(monkeypatch):
+    """What a straight blur reads is what it was before #248: the trial isotropic reading never uses `align_dark`."""
+    def boom(self, s):
+        raise AssertionError("align_dark ran on a straight-line blur")
+    monkeypatch.setattr(st._Model, "align_dark", boom)
+    d, z, rot, cerr = _read(LINE, 1)
+    assert d.blur[1] > 0.5 and d._pre is None, (d.blur, d._pre)
+
+
+def test_an_isotropic_reading_on_a_dark_surround_keeps_align_dark():
+    """The gate took a line here, the aligned pose does not: the isotropic reading is then aligned with `align_dark`."""
+    d, z, rot, cerr = _read(_cond(1, 50, 3.0, 110), 0)
+    assert d._gate_line and d.blur[1] == 0.0, (d._gate_line, d.blur)
+    assert d._pre is not None
+
+
+@pytest.mark.parametrize("gate_line, kept", [(True, True), (False, False), (None, False)])
+def test_strong_motion_asks_the_gate_not_only_the_blur(monkeypatch, gate_line, kept):
+    """`_strong_motion` keeps a tag whose blur ended isotropic when the first gate took a line; a Detection without
+    `_gate_line` (made by hand) works too."""
+    class D:
+        fit, blur = 0.99, (3.0, 0.0, 0.0)
+    d = D()
+    if gate_line is not None:
+        d._gate_line = gate_line
+    img = np.zeros((200, 200), np.uint8)
+    binary = np.zeros((200, 200), np.uint8)
+    binary[50:150, 50:150] = 255
+    quad = np.array([[50, 50], [150, 50], [150, 150], [50, 150]], np.float32)
+    monkeypatch.setattr(st, "_blur_quad", lambda *a: quad)
+    monkeypatch.setattr(st, "detect", lambda gray, **kw: [d])
+    assert (len(st._strong_motion(img, binary, img, 200, 1.0, 14, 1.0, 1.0)) == 1) is kept
+
+
+def test_motion_from_is_unchanged():
+    assert st.MOTION_FROM == 1.2
