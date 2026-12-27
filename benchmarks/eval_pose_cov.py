@@ -930,7 +930,8 @@ def judge_dark(rows):
     return its
 
 
-KC_IDS = ("E1", "E2", "E3", "X1", "X2")      # --kind-changes: 完全一致の項目は、detect の指紋が前と同じ場面だけで判定する
+KC_IDS = ("E1", "E2", "E3", "X1", "X2", "M1", "L1", "D1", "Y0", "Y0b")      # --kind-changes: 完全一致・c95 が等しい項目は、detect の指紋が前と同じ場面だけで判定する
+KC_REPORT = ("S13",)      # --kind-changes: 印の付き方を変えたときの項目（新しく印が付いた検出の取り違えの割合）。#253 は印の規則を変えないので報告だけ
 
 
 def _xb(rows):
@@ -953,12 +954,13 @@ def _kind_report(rows):
 
 
 def judge_what(what, rows, kc=False):
-    """_judge_what に XB1（#253）を足す。kc（--kind-changes）では E1〜E3・X1・X2 を detect の指紋が同じ場面だけで判定し、違う場面は KC に報告する。"""
+    """_judge_what に XB1（#253）を足す。kc（--kind-changes）では KC_IDS の項目を detect の指紋が同じ場面だけで判定し、違う場面は KC に報告する。KC_REPORT は報告だけ。"""
     its = _judge_what(what, rows)
     if kc and what != "calib" and rows and all("dsig" in r and "dsig" in r.get("main", {}) for r in rows):
         same = [r for r in rows if r["dsig"] == r["main"]["dsig"]]
         sub = {it["id"]: it for it in _judge_what(what, same)}
-        its = [dict(sub[it["id"]], text=f"[指紋が同じ {len(same)} / {len(rows)} 場面] " + sub[it["id"]]["text"]) if it["id"] in KC_IDS and it["id"] in sub else it
+        its = [dict(sub[it["id"]], text=f"[指紋が同じ {len(same)} / {len(rows)} 場面] " + sub[it["id"]]["text"]) if it["id"] in KC_IDS and it["id"] in sub
+               else dict(it, ok=None, text=it["text"] + "（#253 では報告だけ）") if it["id"] in KC_REPORT else it
                for it in its]
         its.append(_kind_report(rows))
     if what in ("single", "dark"):

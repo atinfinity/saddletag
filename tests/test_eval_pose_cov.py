@@ -557,3 +557,9 @@ def test_kind_changes_judges_exact_items_on_same_fingerprint_rows_and_reports_th
     assert kc["KC"]["ok"] is None and "2 / 300" in kc["KC"]["text"]
     rows[11]["tp"] = "other"                                           # 指紋が同じ場面での違いは不合格のまま
     assert not _by_id(ev.judge_what("single", rows, kc=True))["E3"]["ok"]
+
+
+def test_kind_changes_makes_s13_report_only():
+    rows = _single_rows(300)
+    kc = _by_id(ev.judge_what("single", rows, kc=True))
+    assert kc["S13"]["ok"] is None and "報告だけ" in kc["S13"]["text"]
