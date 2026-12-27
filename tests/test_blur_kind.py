@@ -1,5 +1,5 @@
-"""A strongly blurred tag is not read as a straight (motion) blur (#248), a real straight blur still is, and a tag whose gate
-does not take a straight blur does not go through the re-judging. Fixed synthetic scenes of benchmarks/eval_dark_edge.py."""
+"""A strongly blurred tag is not read as a straight (motion) blur (#248), a real straight blur still is (also on a dark narrow
+surround, where it reads low: #253), and a tag whose gate does not take a straight blur does not go through the re-judging. Fixed synthetic scenes of benchmarks/eval_dark_edge.py."""
 import pathlib
 import sys
 
@@ -98,13 +98,72 @@ def test_a_gate_line_is_judged_once_more(monkeypatch):
     assert len(probe.dense[0]) == 2 and probe.dense[0][1] is False      # ... and the aligned pose does not
 
 
-def test_a_real_straight_blur_is_read_without_align_dark(monkeypatch):
-    """What a straight blur reads is what it was before #248: the trial isotropic reading never uses `align_dark`."""
-    def boom(self, s):
-        raise AssertionError("align_dark ran on a straight-line blur")
-    monkeypatch.setattr(st._Model, "align_dark", boom)
-    d, z, rot, cerr = _read(LINE, 1)
-    assert d.blur[1] > 0.5 and d._pre is None, (d.blur, d._pre)
+NARROW_DARK = [(_cond(1, 50, 0.8, 110, 6), 1), (_cond(1, 50, 0.8, 110, 6), 3), (_cond(1, 50, 0.8, 110, 6), 11),
+               (_cond(1, 50, 0.8, 0, 6), 5), (_cond(1, 50, 0.8, 0, 6), 12), (_cond(1, 50, 0.8, 110, 4), 0)]
+
+
+@pytest.mark.parametrize("c, i", NARROW_DARK)      # before #253 these were read as a plain blur (the dark surround makes it read low)
+def test_a_straight_blur_on_a_dark_narrow_surround_is_read_as_a_line(c, i):
+    d, z, rot, cerr = _read(c, i)
+    assert d.blur[1] > 3.0, d.blur
+    assert d._gate_line
+    assert d._pre is not None, "a dark surround: the last alignment is align_dark's"
+    assert rot < 1.5 and abs(z) < 0.5 and cerr < 0.25, (rot, z, cerr)
+
+
+def test_a_straight_blur_on_a_white_surround_is_looked_for_from_the_old_limit(monkeypatch):
+    """The lower limit is for a dark surround only: on white the blur does not read low, and the search costs time."""
+    probe = _Probe(monkeypatch)
+    img = ev.scene(_cond(3, 50, 1.0, 255), SEED, 2)[3]
+    st.detect(img)
+    assert probe.dense and all(not calls for calls in probe.dense), probe.dense
+
+
+def test_a_dark_plain_blur_below_the_old_limit_is_looked_at_and_stays_plain(monkeypatch):
+    probe = _Probe(monkeypatch)
+    d, z, rot, cerr = _read(_cond(1, 50, 1.5, 110), 0)
+    assert d.fit is not None and d.blur[1] == 0.0, d.blur
+    assert probe.dense and probe.dense[0] == [False], probe.dense      # the search ran, and found no line
+
+
+def test_the_plain_alignment_a_curved_sheet_asks_for_keeps_the_line(monkeypatch):
+    """`_plain_H` aligns with the line of a straight reading (the last round was `align_dark`'s on its model)."""
+    seen = []
+    align = st._Model.align
+
+    def spy(self, sigma):
+        seen.append(self.L)
+        return align(self, sigma)
+    tid, R, t, img = ev.scene(NARROW_DARK[0][0], SEED, 1)
+    d = [d for d in st.detect(img) if d.id == tid][0]
+    assert d.blur[1] > 0 and d._pre is not None
+    monkeypatch.setattr(st._Model, "align", spy)
+    assert st._plain_H(img, d) is not None
+    assert seen and seen[-1] > 0, seen
+
+
+def test_the_trial_isotropic_reading_stays_plain(monkeypatch):
+    """When the gate takes a line, the isotropic reading made to re-judge the kind is aligned with `align`, never `align_dark`
+    (it only records that the dark alignment is wanted): the only `align_dark` call with a line on the model is the line's. A tag
+    that entered the search only by the lower limit (#253) also makes the plain reading of old, whose `align_dark` has no line."""
+    seen = []
+    align_dark = st._Model.align_dark
+
+    def spy(self, sigma):
+        seen.append(self.L)
+        return align_dark(self, sigma)
+    monkeypatch.setattr(st._Model, "align_dark", spy)
+    for c, i in ((NARROW_DARK[0][0], 1), (LINE, 1)):
+        seen.clear()
+        d, z, rot, cerr = _read(c, i)
+        assert d.blur[1] > 0.5, d.blur
+        assert seen[0] > 0 and sum(v > 0 for v in seen) == 1 and len(seen) <= 2, seen
+
+
+def test_a_straight_blur_on_a_white_surround_leaves_no_dark_mark():
+    """Outside the gate `align_dark` is `align`: the reading keeps no `_pre`."""
+    d, z, rot, cerr = _read(_cond(3, 50, 0.8, 255, 8), 0)
+    assert d.blur[1] > 0.5 and d._pre is None
 
 
 def test_an_isotropic_reading_on_a_dark_surround_keeps_align_dark():
@@ -132,5 +191,34 @@ def test_strong_motion_asks_the_gate_not_only_the_blur(monkeypatch, gate_line, k
     assert (len(st._strong_motion(img, binary, img, 200, 1.0, 14, 1.0, 1.0)) == 1) is kept
 
 
-def test_motion_from_is_unchanged():
-    assert st.MOTION_FROM == 1.2
+def test_motion_from_limits():
+    assert st.MOTION_FROM == 1.2 and st.MOTION_FROM_DARK == 0.8
+
+
+def test_a_useless_line_reading_from_the_lower_limit_is_read_again_as_isotropic():
+    """#253: seed 777, scene 2401 (55 px, tilt 40, blur 1.5, dark surround) enters the line search only through
+    `MOTION_FROM_DARK`; the line reading is no use, so it is read as isotropic as on main, not left as a saddle point."""
+    import cv2
+    import eval_pose_cov as pc
+    cv2.setRNGSeed((777 * 100003 + 2401) % 2147483647)
+    img, tid, R0, t0, row = pc.single_scene(777, 2401, "single")
+    ds = [d for d in st.detect(img) if d.id == tid]
+    assert len(ds) == 1
+    d = ds[0]
+    assert d.blur is not None and d.blur[1] == 0.0 and d.blur[0] > 0, d.blur
+    assert d._gate_line is False
+    assert abs(d.fit - 0.909) < 0.01, d.fit
+
+
+@pytest.mark.parametrize("what,seed,i,line", [("tgt", 778, 2686, False), ("tgt", 9920021, 915, False), ("tgt", 9940003, 152, False),
+                                              ("tgt", 246801, 3018, False)])
+def test_a_tag_that_entered_the_line_search_only_by_the_lower_limit_is_not_lost(what, seed, i, line):
+    """#253: these small tags on a dark surround (blur 1.5) read as a line of about 3 px that is no better than the plain
+    reading; taking it lost the detection (score under `MIN_SCORE`). The plain reading is kept, so they are found as before."""
+    import cv2
+    import eval_pose_cov as pc
+    cv2.setRNGSeed((seed * 100003 + i) % 2147483647)
+    img, tid, R0, t0, row = pc.single_scene(seed, i, what)
+    ds = [d for d in st.detect(img) if d.id == tid]
+    assert len(ds) == 1
+    assert ds[0]._gate_line is False and (ds[0].blur is None or ds[0].blur[1] == 0.0)

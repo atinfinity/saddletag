@@ -727,7 +727,10 @@ def _plain_H(gray, d):
         mpx = _geom(H0)[1]
         sd = min(1.0, DEC_SIGMA / d.blur[0])
     m = _Model(gray, d.id, H0, mpx, sd)
-    return m.align(d.blur[0] * m.scale) if m.ok else None
+    if not m.ok:
+        return None
+    m.L, m.theta = d.blur[1] * m.scale, d.blur[2]            # a straight blur is aligned with its line
+    return m.align(d.blur[0] * m.scale)
 
 
 def _curved_corners(gray, dets):
@@ -2331,6 +2334,7 @@ MOTION_BELOW = 0.995      # ... and the isotropic model correlates worse than th
 BLUR_WIDE = 0.5         # blur std (modules) from which the fitted model must correlate at least BLUR_MIN_FIT to count
 BLUR_MIN_FIT = (0.86, 0.90)   # ... for an exact decode / a decode with corrected bits
 MOTION_FROM = 1.2       # look for directional (motion) blur when the isotropic blur estimate exceeds this (px)
+MOTION_FROM_DARK = 0.8  # ... or this when some side of the quiet zone is dark (`_Model.dark_on`): the surround makes the blur read low
 
 
 def _template(tag_id, ppm):
@@ -2681,7 +2685,8 @@ class _Model:
         return c[1]
 
     def align_dark(self, sigma):
-        """`align` for an isotropic blur, with the brightness outside the quiet zone solved along (see `_dense`).
+        """`align` with the brightness outside the quiet zone solved along (see `_dense`): for an isotropic blur, or for a straight
+        one when `self.L`, `self.theta` carry the line (the model is built with them).
         Outside the gate (`dark_on` is False) it is `align`, bit for bit. Inside, it starts from the plain alignment and
         changes only the size of the tag, about the centre of the crop. The score, fit and blur are not touched; only
         the corners change. Returns None when the plain alignment fails, and falls back to `align` when the dark one does."""
@@ -2881,9 +2886,9 @@ def _rounds(gray, d, H, mpx, g, sigma, L, theta, fit, score, dark_ok=True):
             # the correlation: such a fit may lift the score only if it is very good
             if fit >= BLUR_MIN_FIT[min(d.hamming, 1)] or sigma * sigma + L * L / 12.0 < (BLUR_WIDE * mpx) ** 2:
                 score = max(score, fit)
-        # last round, isotropic blur: the dark surround must not pull the corners (a line blur, a clipped
-        # image and the other aligner keep the plain alignment)
-        dark = it == ROUNDS - 1 and L <= 0 and not m.clipped and ALIGNER == "ic"
+        # last round: the dark surround must not pull the corners (a clipped image and the other aligner keep the
+        # plain alignment). A straight blur is aligned like an isotropic one: its model, with the line, is what is solved
+        dark = it == ROUNDS - 1 and not m.clipped and ALIGNER == "ic"
         if dark and not dark_ok:                                 # a trial reading (#248): plain alignment, note what the real one would do
             want_dark = m.dark_on(s)
             dark = False
@@ -2921,6 +2926,10 @@ def _dense(gray, d, H, mpx):
     isotropic (a plain alignment, no `align_dark`), and the kind of blur is judged again from that pose. If no
     straight blur is taken there, the isotropic reading is returned (aligned again with `align_dark` when the surround
     is dark); otherwise the straight reading, as before. Without a straight gate the result is as before.
+    The straight blur is looked for from `MOTION_FROM`, or from the lower `MOTION_FROM_DARK` when the surround is dark: there
+    the blur reads low (the dark edge reads as blur), and a straight blur of a few px passes for a plain one (#253).
+    A tag that entered the search only through `MOTION_FROM_DARK` keeps the straight reading only when it fits better than the
+    plain reading (fit and score); otherwise the plain reading is returned, as before (#253).
     `d.iso` is the gate's value from the first pose; `d._gate_line` records that the first gate took a straight blur."""
     sg = min(1.0, GATE_MPX / mpx)
     g = _Model(gray, d.id, H, mpx, sg)
@@ -2937,7 +2946,7 @@ def _dense(gray, d, H, mpx):
     sigma, sc = g.blur_sigma(thr, max(2 * thr, 0.6 * mpx * sg), 5, known=(s_thr, 0))
     d.iso = sc
     r = None
-    if sigma / sg >= MOTION_FROM and sc < MOTION_BELOW:
+    if sc < MOTION_BELOW and (sigma / sg >= MOTION_FROM or (sigma / sg >= MOTION_FROM_DARK and g.dark_on(sigma))):
         r = g.motion_search(sigma, sc, 0.5 * sg if sg < 1 else 0.5)
     score = d.score
     if r is None:
@@ -2957,6 +2966,11 @@ def _dense(gray, d, H, mpx):
                     full = _rounds(gray, d, H, mpx, g, sigma / sg, 0.0, 0.0, sc, score)
                     iso = full if full.ok else iso
                 return _finish(d, iso, 0.0, 0.0, mpx)
+    if sigma / sg < MOTION_FROM and not (line.ok and line.fit > iso.fit and line.score >= iso.score):
+        # searched only because the surround is dark (#253), and the straight reading is not better: the reading as it was before.
+        # `iso` has the fit and score of that reading (they are set before the last alignment); it is computed only when it is returned
+        d._gate_line = False
+        return _finish(d, _rounds(gray, d, H, mpx, g, sigma / sg, 0.0, 0.0, sc, score), 0.0, 0.0, mpx)
     return _finish(d, line, L_line, th_line, mpx)
 
 

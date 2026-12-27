@@ -529,3 +529,31 @@ def test_judge_bend_catches_a_changed_cov_a_removed_flag_and_empty_input():
     assert not any(it[k]["ok"] for k in ("B1", "B2", "B3", "B3b"))
     it = _by_id(ev.judge_bend(M, [_bend_row(i, used=False) for i in range(4)]))   # 円筒を使ったタグが 0 枚
     assert not it["B1"]["ok"]
+
+
+def test_xb1_counts_dense_to_saddle_and_fails_on_zero_rows():
+    """#253: XB1 は、前の版で blur があった検出が新で blur が None（サドル点）に戻った数。0 件でなければ不合格、比べる検出が 0 件も不合格。"""
+    rows = _single_rows(60)
+    assert _by_id(ev.judge_what("single", rows))["XB1"]["ok"]
+    rows[5]["main"]["bn"], rows[5]["bn"] = False, True              # bn は blur が None
+    it = _by_id(ev.judge_what("single", rows))["XB1"]
+    assert not it["ok"] and it["new"] == "1"
+    rows = _single_rows(60)
+    for r in rows:
+        del r["bn"]
+    assert not _by_id(ev.judge_what("single", rows))["XB1"]["ok"]
+
+
+def test_kind_changes_judges_exact_items_on_same_fingerprint_rows_and_reports_the_rest():
+    rows = _single_rows(300)
+    for k in (3, 7):                                                   # 指紋が違う場面（新しく読み方が変わった）
+        rows[k]["dsig"] = "other"
+        rows[k]["ph"] = "other"
+        rows[k]["ch"] = "ffffffffffffffffTrue"
+    plain = _by_id(ev.judge_what("single", rows))
+    assert not plain["E1"]["ok"] and not plain["E2"]["ok"]
+    kc = _by_id(ev.judge_what("single", rows, kc=True))
+    assert kc["E1"]["ok"] and kc["E2"]["ok"] and kc["X1"]["ok"] and "298 / 300" in kc["E1"]["text"]
+    assert kc["KC"]["ok"] is None and "2 / 300" in kc["KC"]["text"]
+    rows[11]["tp"] = "other"                                           # 指紋が同じ場面での違いは不合格のまま
+    assert not _by_id(ev.judge_what("single", rows, kc=True))["E3"]["ok"]

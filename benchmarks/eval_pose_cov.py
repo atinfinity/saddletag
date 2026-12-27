@@ -134,7 +134,26 @@ def line_blur(img, rng):
     return cv2.filter2D(img, -1, ker / ker.sum(), borderType=cv2.BORDER_REPLICATE)
 
 
+SMALL_PX = (24, 30, 40, 55)
+
+
+def small_scene(seed, i):
+    """#253 の足す場面 tgt: 周りが暗く（背景 30）ぼけの大きい（1.5）小さいタグ（24〜55 px）。乱数は [seed, i, 256]（同じ場面を前の評価と同じに作る）。"""
+    rng = np.random.default_rng([seed, i, 256])
+    px = float(rng.choice(SMALL_PX))
+    tilt = float(rng.choice(TILT))
+    rng.choice(BLUR)                                      # 乱数の進み方を前の評価と同じにする（ぼけと背景は決まった値を使う）
+    noise = float(rng.choice(NOISE))
+    rng.choice(BG)
+    blur, bg = 1.5, 30.0
+    tid, R0, t0 = _draw(rng, px, tilt, blur, noise, bg)
+    img = L.render([(tid, I3, Z3, SIZE)], R0, t0, blur, noise, rng, bg)
+    return img, tid, R0, t0, dict(seed=seed, i=i, what="tgt", px=px, tilt=tilt, blur=blur, noise=noise, bg=bg)
+
+
 def single_scene(seed, i, what):
+    if what == "tgt":
+        return small_scene(seed, i)
     rng = np.random.default_rng([seed, i])
     pxs = tuple(p for p in PX if p >= 55) if what == "occ" else PX
     px = float(rng.choice(pxs))
@@ -911,7 +930,43 @@ def judge_dark(rows):
     return its
 
 
-def judge_what(what, rows):
+KC_IDS = ("E1", "E2", "E3", "X1", "X2")      # --kind-changes: 完全一致の項目は、detect の指紋が前と同じ場面だけで判定する
+
+
+def _xb(rows):
+    """XB1（#253）: 前の版で blur があった（密な読み）検出が、新でサドル点（blur が None）に戻った数。0 件でなければ不合格。
+    比べる検出（両方で 1 つ検出して量がある場面）が 0 件でも不合格。"""
+    both = [r for r in rows if "bn" in r and "bn" in r["main"]]
+    back = sum((not r["main"]["bn"]) and r["bn"] for r in both)
+    nb = sum(not r["main"]["bn"] for r in both)
+    return _it("XB1", f"密な読みがサドル点に戻る検出（前は blur あり・新は blur が None）の数 / 両方で測れた {len(both)}（前で blur あり {nb}）。0 件でなければ不合格。比べる検出が 0 件も不合格",
+               "-", str(back), back == 0 and bool(both))
+
+
+def _kind_report(rows):
+    """--kind-changes の報告: detect の指紋が前と違う場面の数と、その c95（印なしの検出。前 / 新）。"""
+    diff = [r for r in rows if r["dsig"] != r["main"]["dsig"]]
+    P = [r for r in diff if r.get("det") == 1 and r["main"].get("det") == 1 and r.get("d2") is not None and r["main"].get("d2") is not None]
+    cv = lambda S: (f"{float(np.mean([x['d2'] <= CHI95 for x in S])):.3f}（n {len(S)}）" if S else "nan（n 0）")
+    return _it("KC", f"detect の指紋が前と違う場面 {len(diff)} / {len(rows)} の、両方で 1 つ検出した {len(P)} 件の c95（印なしの検出。報告）",
+               cv([r["main"] for r in P if not r["main"]["amb"]]), cv([r for r in P if not r["amb"]]), None)
+
+
+def judge_what(what, rows, kc=False):
+    """_judge_what に XB1（#253）を足す。kc（--kind-changes）では E1〜E3・X1・X2 を detect の指紋が同じ場面だけで判定し、違う場面は KC に報告する。"""
+    its = _judge_what(what, rows)
+    if kc and what != "calib" and rows and all("dsig" in r and "dsig" in r.get("main", {}) for r in rows):
+        same = [r for r in rows if r["dsig"] == r["main"]["dsig"]]
+        sub = {it["id"]: it for it in _judge_what(what, same)}
+        its = [dict(sub[it["id"]], text=f"[指紋が同じ {len(same)} / {len(rows)} 場面] " + sub[it["id"]]["text"]) if it["id"] in KC_IDS and it["id"] in sub else it
+               for it in its]
+        its.append(_kind_report(rows))
+    if what in ("single", "dark"):
+        its.append(_xb(rows))
+    return its
+
+
+def _judge_what(what, rows):
     """1 つの乱数の、1 種類の場面の行から判定の行を作る。"""
     if what in ("single", "calib"):
         its = _judge_single(rows, what) if what == "single" else []
@@ -975,11 +1030,11 @@ def judge_speed(sps):
     return its
 
 
-def pool_judge(what, rows_by_seed):
+def pool_judge(what, rows_by_seed, kc=False):
     """全乱数の行を 1 つにして 1 回判定する（合否はこれ）。乱数ごとの新の値は per（参考）に入れる。戻り値: (items, {seed: items})。"""
     seeds = sorted(rows_by_seed)
-    items = judge_what(what, [r for sd in seeds for r in rows_by_seed[sd]])
-    each = {sd: {it["id"]: it for it in judge_what(what, rows_by_seed[sd])} for sd in seeds}
+    items = judge_what(what, [r for sd in seeds for r in rows_by_seed[sd]], kc)
+    each = {sd: {it["id"]: it for it in judge_what(what, rows_by_seed[sd], kc)} for sd in seeds}
     for it in items:
         it["per"] = " / ".join(each[sd][it["id"]]["new"] if it["id"] in each[sd] else "-" for sd in seeds)
     return items, {sd: list(v.values()) for sd, v in each.items()}
@@ -1089,7 +1144,7 @@ def cmd_cmp(a):
         if want and not a.tuning and any(n < want for n in counts.values()):
             sys.exit(f"{what}: 場面数が足りない {counts}（1 乱数あたり {want} 要る。調整用の確認は --tuning）")
         print(f"\n## {what}（場面数 {counts}" + (f"、全部そろう数 {want}" if want else "") + "。判定は全乱数をまとめた 1 つの標本）")
-        items, per_seed[what] = pool_judge(what, by)
+        items, per_seed[what] = pool_judge(what, by, a.kind_changes)
         print("\n".join(render_items(items)))
         allit += items
     if a.diff_rev:
@@ -1346,6 +1401,7 @@ def main():
     c.add_argument("--speed", nargs="*", default=[], help="speed の出力（複数回分。T1 は extra_ms の中央値）")
     c.add_argument("--tuning", action="store_true", help="乱数が 5 つでない・場面数が足りない確認用の実行を許す（最終の判定には使わない）")
     c.add_argument("--diff-rev", default="", help="main の版。src の差分が _cov.py だけ（__init__.py・layout.py は docstring だけ）か確かめる（E7）")
+    c.add_argument("--kind-changes", action="store_true", help="#253: E1〜E3・X1・X2 を detect の指紋が前と同じ場面だけで判定し、違う場面の数とその c95 を報告する。XB1 は常に判定する")
     c.add_argument("--write", action="store_true", help="benchmarks/results/pose_cov.json に書く")
     c.add_argument("--expect-same", action="store_true", help="main 対 main の確認: 誤差の値の差が 0 であること")
     b = sub.add_parser("batch", help="対比つきの run を約 1 分ずつに分けて 3 本まで並列に回す")

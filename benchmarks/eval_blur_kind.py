@@ -12,6 +12,7 @@ C6 の誤検出は、偽のタグ・散らかした画像 (fp) と、正しい�
 C8 は eval_dark_edge.py の場面 (de): B1〜B4・B9〜B11 はその judge を main = 直し前の tree で、B5 はここで判定する (もとから等方・サドル点のタグは完全に同じ、
 直線 → 等方に変わったタグは奥行きの |平均| 0.40% 以下かつ rms が今の 0.75 倍以下 (条件ごと・10 個未満をまとめた群)、全部では 0.5 倍以下、新しく読めたタグは報告だけ、別の ID は 0)。
 
+--issue 253 は #253 (直線のブレを等方と読む取り違え) の判定 (judge253: criteria.md の A・B・K・G・N・S・F・D・T)。main と new は `MOTION_FROM_DARK` の有無で見分ける。
 最終確認 (1 つの命令。乱数 3 つは使ったことのないもの。調整用の乱数で手順を試すときは --rehearsal):
   python benchmarks/eval_blur_kind.py final --seeds A B C --main-src <main の src> --new-src <実装の src> --out <空の DIR> [--lock <ファイル>] [--rehearsal]
 tree の確認 (main と new を取り違えていないか)、gen/fp/de を 1 回約 1 分に分けて並列 3 で、time を 1 人で main, new, main, new ... の順に 3 回、最後に sum を回す。
@@ -42,7 +43,8 @@ import eval_dark_edge as ev  # noqa: E402
 import saddletag as st  # noqa: E402
 
 cv2.setNumThreads(1)
-TUNING_SEEDS = (777, 778, 246801, 9910007, 9910019)
+TUNING_SEEDS = (777, 778, 246801, 9910007, 9910019, 9930001, 9930002, 9930003, 9930004, 9930005)   # the time passes use [3]: append only
+ISSUE = 248           # which fix is judged (--issue): 248 = the first one, 253 = the straight blur read as a plain one
 USED = (8840013, 8840037, 8840059, 8850017, 8850041, 8850071)     # final-check seeds already spent (and more are in benchmarks/results)
 PER = 60
 C7_N = 400
@@ -65,7 +67,9 @@ CRIT = dict(
     C8b_floor=0.05, C8b_add=0.03,
     C9_t50=0.2, C9_t80=0.2, C9_t255=0.2, C9_saddle=0.02, C9_strong=1.3, C9_line=2.3)
 TIME_CONDS = (("t50", 1, 50, 1.5, "110", 0), ("t80", 1, 80, 1.5, "110", 0), ("t255", 3, 50, 1.0, "255", 0),
-              ("tsaddle", 1, 50, 0.0, "110", 0), ("tstrong", 3, 50, 3.0, "255", 0), ("tline", 3, 50, 0.8, "110", 6), ("tline12", 3, 50, 0.8, "110", 12))
+              ("tsaddle", 1, 50, 0.0, "110", 0), ("tstrong", 3, 50, 3.0, "255", 0), ("tline", 3, 50, 0.8, "110", 6), ("tline12", 3, 50, 0.8, "110", 12),
+              ("tline_m1", 1, 50, 0.8, "110", 6), ("tn30", 1, 30, 1.5, "110", 0))
+TIME_NAMES_248 = ("t50", "t80", "t255", "tsaddle", "tstrong", "tline", "tline12")       # the conditions of #248 (`judge` reads these only)
 TIME_PER = 10
 FP_KINDS = ("fake2bit", "fake3bit", "clutter", "mirror")
 MIN_PASSES = 3
@@ -136,12 +140,13 @@ def check_seeds(seeds, final):
 
 # ------------------------------------------------------------------ what is under test
 def stamp():
-    """The location of `saddletag`, a hash of its sources and whether it has the #248 fix (main must not, new must), so that
-    a swapped label is caught by `sum`."""
+    """The location of `saddletag`, a hash of its sources and whether it has the fix (#248: the `_gate_line` slot; #253:
+    `MOTION_FROM_DARK`; main must not, new must), so that a swapped label is caught by `sum`."""
     h = hashlib.sha256()
     for f in sorted(Path(st.__file__).parent.rglob("*.py")):
         h.update(f.name.encode() + f.read_bytes())
-    return dict(src=st.__file__, hash=h.hexdigest(), fixed="_gate_line" in st.Detection.__slots__)
+    fixed = hasattr(st, "MOTION_FROM_DARK") if ISSUE == 253 else "_gate_line" in st.Detection.__slots__
+    return dict(src=st.__file__, hash=h.hexdigest(), fixed=fixed)
 
 
 def check_stamps(stamps):
@@ -497,18 +502,7 @@ def judge(Rm, Rn, seeds, tm=None, fpd=None, de=None):
     o.add("C5", "R: 四隅の 90% 点 (px)", f"{a:.3f}", f"{b:.3f}", "<= 今", b, a)
     a, b = int((np.abs(arr(km, 1)) > 1).sum()), int((np.abs(arr(kn, 1)) > 1).sum())
     o.add("C5", "R: |奥行き| 1% 超の数", a, b, "<= 今", b, a)
-    # C7: orientation of small tags
-    for cc in conds_of("C7"):
-        rm, rn = list(by_cond(Rm["C7"], cc.name).values()), list(by_cond(Rn["C7"], cc.name).values())
-        nm_, nn_ = len(tg(rm)), len(tg(rn))
-        ok_n = min(nm_, nn_) >= MIN_N
-        a, b = med(arr(rm, 2)), med(arr(rn, 2))
-        if ok_n:
-            o.add("C7", f"{cc.name}: 回転の中央値 (°) (読めた {nm_} → {nn_})", f"{a:.3f}", f"{b:.3f}", f"<= 今 + {c['C7_rot']}", b, a + c["C7_rot"])
-            ma, mb = int((arr(rm, 2) > c["C7_over"]).sum()), int((arr(rn, 2) > c["C7_over"]).sum())
-            o.add("C7", f"{cc.name}: 回転 {c['C7_over']:g}° 超の数", ma, mb, f"<= 今 x {c['C7_mul']} + {c['C7_add']}", mb, c["C7_mul"] * ma + c["C7_add"])
-        else:
-            o.add("C7", f"{cc.name}: 読めた {nm_} → {nn_} 個 (少なく判定しない)", "-", "-", "参考", 0, 0, False)
+    judge_c7(o, Rm, Rn)
     # C8b: depth bias of the isotropic reads of the straight-blur scenes (lines 6 and 12)
     for cc in conds_of("R"):
         if cc.line not in (6, 12):
@@ -521,30 +515,48 @@ def judge(Rm, Rn, seeds, tm=None, fpd=None, de=None):
         a, b = abs(float(np.mean(zm))), abs(float(np.mean(zn)))
         o.add("C8b", f"{cc.name}: 等方と読んだタグの |奥行きの平均| % (n {len(zm)} → {len(zn)})", f"{a:.3f}", f"{b:.3f}",
               f"<= max(今, {c['C8b_floor']}) + {c['C8b_add']}", b, max(a, c["C8b_floor"]) + c["C8b_add"])
-    # C6: false positives
     if fpd is not None:
-        fm, fn = fpd
-        for kind, gate in (("fake3bit", True), ("fake2bit", False), ("clutter", False), ("mirror", True)):
-            a = sum(len(d) for kk, d in fm if kk == kind)
-            b = sum(len(d) for kk, d in fn if kk == kind)
-            if kind == "clutter":
-                o.add("C6", "偽の画像 (散らかした画像): 検出数", a, b, "= 0", b, 0)
-            elif kind == "mirror":
-                o.add("C6", f"鏡像のタグ ({len([1 for kk, _ in fm if kk == kind])} 枚): 検出数", a, b, f"<= 今 x {c['C6_mul']} + {c['C6_add']}", b, c["C6_mul"] * a + c["C6_add"])
-            else:
-                o.add("C6", f"偽の画像 ({kind}): 検出数", a, b, f"<= 今 x {c['C6_mul']} + {c['C6_add']}", b, c["C6_mul"] * a + c["C6_add"], gate)
+        judge_fp(o, *fpd)
     if de is not None:
         judge_c8(o, *de)
     # C9: time
     if tm is not None:
         lim = dict(t50=c["C9_t50"], t80=c["C9_t80"], t255=c["C9_t255"], tstrong=c["C9_strong"], tline=c["C9_line"], tline12=c["C9_line"])
-        for name, *_ in TIME_CONDS:
+        for name in TIME_NAMES_248:
             a, b = tm["main"][name], tm["new"][name]
             if name == "tsaddle":
                 o.add("C9", f"{name} (ms、パスごとの中央値の中央値)", f"{a:.3f}", f"{b:.3f}", f"<= 今 x {1 + c['C9_saddle']}", b, a * (1 + c["C9_saddle"]))
             else:
                 o.add("C9", f"{name} (ms、パスごとの中央値の中央値)", f"{a:.3f}", f"{b:.3f}", f"<= 今 + {lim[name]} ms", b, a + lim[name])
     return o
+
+
+def judge_c7(o, Rm, Rn, cid="C7"):
+    c = CRIT
+    for cc in conds_of("C7"):
+        rm, rn = list(by_cond(Rm["C7"], cc.name).values()), list(by_cond(Rn["C7"], cc.name).values())
+        nm_, nn_ = len(tg(rm)), len(tg(rn))
+        ok_n = min(nm_, nn_) >= MIN_N
+        a, b = med(arr(rm, 2)), med(arr(rn, 2))
+        if ok_n:
+            o.add(cid, f"{cc.name}: 回転の中央値 (°) (読めた {nm_} → {nn_})", f"{a:.3f}", f"{b:.3f}", f"<= 今 + {c['C7_rot']}", b, a + c["C7_rot"])
+            ma, mb = int((arr(rm, 2) > c["C7_over"]).sum()), int((arr(rn, 2) > c["C7_over"]).sum())
+            o.add(cid, f"{cc.name}: 回転 {c['C7_over']:g}° 超の数", ma, mb, f"<= 今 x {c['C7_mul']} + {c['C7_add']}", mb, c["C7_mul"] * ma + c["C7_add"])
+        else:
+            o.add(cid, f"{cc.name}: 読めた {nm_} → {nn_} 個 (少なく判定しない)", "-", "-", "参考", 0, 0, False)
+
+
+def judge_fp(o, fm, fn, cid="C6"):
+    c = CRIT
+    for kind, gate in (("fake3bit", True), ("fake2bit", False), ("clutter", False), ("mirror", True)):
+        a = sum(len(d) for kk, d in fm if kk == kind)
+        b = sum(len(d) for kk, d in fn if kk == kind)
+        if kind == "clutter":
+            o.add(cid, "偽の画像 (散らかした画像): 検出数", a, b, "= 0", b, 0)
+        elif kind == "mirror":
+            o.add(cid, f"鏡像のタグ ({len([1 for kk, _ in fm if kk == kind])} 枚): 検出数", a, b, f"<= 今 x {c['C6_mul']} + {c['C6_add']}", b, c["C6_mul"] * a + c["C6_add"])
+        else:
+            o.add(cid, f"偽の画像 ({kind}): 検出数", a, b, f"<= 今 x {c['C6_mul']} + {c['C6_add']}", b, c["C6_mul"] * a + c["C6_add"], gate)
 
 
 def same_det(a, b):
@@ -614,6 +626,261 @@ def b5_line_to_iso(o, name, zm, zn, k=None, mean=True):
     o.add("C8 B5", f"{name}: 直線 → 等方 {len(zm)} 個の奥行きの rms %", f"{rm_:.3f}", f"{rn_:.3f}", f"<= 今の {k} 倍", rn_, k * rm_)
 
 
+# ------------------------------------------------------------------ #253: the straight blur read as a plain one
+CRIT253 = dict(
+    A1_mul=0.20, A2_share=0.15, A3_mul=0.35, A4_med=0.55, A4_p90=0.60, A5_corner=0.80, A5_depth=0.90,
+    B1_mul=0.95, B2_rot1=0.90, B2_rot5_add=3, B3_share=0.004, B4_add=15, B5_mul=0.80,
+    K3_move=1.0, K4_share=0.005, G1_mul=1.1, G1_add=3, G1_iso_line=5,
+    N1_per=16, N1_of=16200, N1_depth=0.5, N1_rot=1.0, N1_corner=0.15, N2_per=50, N2_of=20000,
+    S1_N=2.0, S1_C7=1.2, S1_G=1.05,
+    D2_over=5.0, D2_add=2, D2_iso_mul=0.5,
+    T_t50=0.7, T_tn30=0.7, T_t80=0.3, T_t255=1.02, T_tsaddle=1.02, T_tstrong=0.2, T_tline=0.5, T_tline12=0.5, T_tline_m1=2.5)
+TIME_NAMES_253 = tuple(n for n, *_ in TIME_CONDS)
+TARGET = dict(margin=1.0, bgs=("0", "110"), lines=(4, 6, 8))       # "対象": the narrow dark surround with a short line
+
+
+def r_names(margin=None, bgs=None, lines=None):
+    """The names of the conditions of R with this margin, background and line length (None = any)."""
+    return {c.name for c in conds_of("R") if (margin is None or c.margin == margin) and (bgs is None or c.bg in bgs) and (lines is None or c.line in lines)}
+
+
+def sel(R, names):
+    return [r for k, r in R.items() if k[0] in names]
+
+
+def match_dets(a, b):
+    """[(main det, the new det of the same id with the nearest corners or None)]. Dets are (fingerprint, kind, corners, ...)."""
+    rest, out = list(b), []
+    for x in a:
+        cand = [y for y in rest if y[0][0] == x[0][0]]
+        y = min(cand, key=lambda y: float(np.abs(x[2] - y[2]).max())) if cand else None
+        if y is not None:
+            rest.remove(y)
+        out.append((x, y))
+    return out
+
+
+def kind_moves(Rm, Rn, sets=SETS):
+    """How the reading of every detection went from main to new, over the sets: {(old kind, new kind): n}, plus the checks of
+    K2 and K3 (bad iso -> iso, bad saddle -> saddle, saddle score-only changes, bad line fingerprints, the largest line move)
+    and the (set, key) of the tags that went isotropic -> line."""
+    n, bad_iso, bad_sad, sad_fp, bad_line_fp, worst = {}, 0, 0, 0, 0, 0.0
+    iso_line = []
+    for s in sets:
+        for k, a in Rm[s].items():
+            b = Rn[s][k]
+            for x, y in match_dets(a["dets"], b["dets"]):
+                kn = (x[1], "-" if y is None else y[1])
+                n[kn] = n.get(kn, 0) + 1
+                if y is None:
+                    continue
+                if kn == ("iso", "iso"):
+                    bad_iso += not (x[0] == y[0] and np.array_equal(x[2], y[2]))
+                elif kn == ("saddle", "saddle"):
+                    bad_sad += not np.array_equal(x[2], y[2])
+                    sad_fp += x[0] != y[0]
+                elif kn == ("line", "line"):
+                    bad_line_fp += x[0] != y[0]
+                    worst = max(worst, float(np.abs(x[2] - y[2]).max()))
+                elif kn == ("iso", "line"):
+                    iso_line.append((s, k))
+            ta, tb = a["tag"], b["tag"]
+            if ta is not None and tb is not None and ta[0] == tb[0] and ta[0] in ("iso", "saddle"):
+                if ta[0] == "iso":
+                    bad_iso += ta != tb
+                else:
+                    bad_sad += ta != tb
+    return dict(n=n, bad_iso=bad_iso, bad_sad=bad_sad, sad_fp=sad_fp, bad_line_fp=bad_line_fp, worst=worst, iso_line=iso_line)
+
+
+def _cnt(x, thr):
+    return int((np.asarray(x) > thr).sum())
+
+
+def judge253(Rm, Rn, seeds, tm=None, fpd=None, de=None):
+    """The criteria of criteria.md of #253: A (the confusion is fewer), B (the real straight blur as a whole), K (what must stay),
+    G, N, S, F, D and T. One sample over all the seeds. The margin is the room to the limit."""
+    o = Out()
+    c = CRIT253
+    Rr_m, Rr_n = Rm["R"], Rn["R"]
+    tgt = r_names(TARGET["margin"], TARGET["bgs"], TARGET["lines"])
+    l46 = r_names(TARGET["margin"], TARGET["bgs"], (4, 6))
+    l6 = r_names(TARGET["margin"], TARGET["bgs"], (6,))
+    m1_110 = r_names(1.0, ("110",))
+
+    def tags(R, names):
+        return tg(sel(R, names))
+
+    def col(R, names, j):
+        return np.array([t[j] for t in tags(R, names)], float)
+    # A
+    im, i_n = sum(t[0] == "iso" for t in tags(Rr_m, tgt)), sum(t[0] == "iso" for t in tags(Rr_n, tgt))
+    o.add("A1", "対象 (余白 1・背景 0/110・線 4/6/8 px) で等方と読んだ数", im, i_n, f"<= 今 x {c['A1_mul']}", i_n, c["A1_mul"] * im)
+    tm6, tn6 = tags(Rr_m, l6), tags(Rr_n, l6)
+    sm_, sn_ = sum(t[0] == "iso" for t in tm6) / max(len(tm6), 1), sum(t[0] == "iso" for t in tn6) / max(len(tn6), 1)
+    o.add("A2", "線 6 px (余白 1・背景 0/110) で等方と読んだ割合", f"{sm_ * 100:.1f}% (読めた {len(tm6)})", f"{sn_ * 100:.1f}% (読めた {len(tn6)})",
+          f"<= {c['A2_share'] * 100:g}%", sn_, c["A2_share"], len(tn6) >= MIN_N)
+    for bg in TARGET["bgs"]:
+        nm_ = r_names(1.0, (bg,), (6,))
+        a_, b_ = tags(Rr_m, nm_), tags(Rr_n, nm_)
+        o.add("A2", f"  (参考) 背景 {bg}", f"{sum(t[0] == 'iso' for t in a_) / max(len(a_), 1) * 100:.1f}%", f"{sum(t[0] == 'iso' for t in b_) / max(len(b_), 1) * 100:.1f}%", "参考", 0, 0, False)
+    rm_, rn_ = col(Rr_m, l46, 2), col(Rr_n, l46, 2)
+    a, b = _cnt(rm_, 1.0), _cnt(rn_, 1.0)
+    o.add("A3", "線 4・6 px (対象) の回転 1° 超の数", a, b, f"<= 今 x {c['A3_mul']}", b, c["A3_mul"] * a)
+    a, b = med(rm_), med(rn_)
+    o.add("A4", "線 4・6 px の回転の中央値 (°)", f"{a:.3f}", f"{b:.3f}", f"<= 今 x {c['A4_med']}", b, c["A4_med"] * a)
+    a, b = p90(rm_), p90(rn_)
+    o.add("A4", "線 4・6 px の回転の 90% 点 (°)", f"{a:.3f}", f"{b:.3f}", f"<= 今 x {c['A4_p90']}", b, c["A4_p90"] * a)
+    a, b = med(col(Rr_m, l46, 3)), med(col(Rr_n, l46, 3))
+    o.add("A5", "線 4・6 px の四隅の誤差の中央値 (px)", f"{a:.3f}", f"{b:.3f}", f"<= 今 x {c['A5_corner']}", b, c["A5_corner"] * a)
+    a, b = med(np.abs(col(Rr_m, l46, 1))), med(np.abs(col(Rr_n, l46, 1)))
+    o.add("A5", "線 4・6 px の |奥行き| 誤差の中央値 (%)", f"{a:.3f}", f"{b:.3f}", f"<= 今 x {c['A5_depth']}", b, c["A5_depth"] * a)
+    a, b = _cnt(col(Rr_m, tgt, 3), 0.5), _cnt(col(Rr_n, tgt, 3), 0.5)
+    o.add("A6", "対象の四隅 0.5 px 超の数", a, b, "<= 今", b, a)
+    a, b = _cnt(np.abs(col(Rr_m, tgt, 1)), 1.0), _cnt(np.abs(col(Rr_n, tgt, 1)), 1.0)
+    o.add("A6", "対象の |奥行き| 1% 超の数", a, b, "<= 今", b, a)
+    # B
+    allr = {c_.name for c_ in conds_of("R")}
+    for j, what, thr in ((3, "四隅 0.5 px 超", 0.5), (1, "|奥行き| 1% 超", 1.0)):
+        a, b = _cnt(np.abs(col(Rr_m, allr, j)), thr), _cnt(np.abs(col(Rr_n, allr, j)), thr)
+        o.add("B1", f"R: {what}の数", a, b, f"<= 今 x {c['B1_mul']}", b, c["B1_mul"] * a)
+    rm_, rn_ = col(Rr_m, allr, 2), col(Rr_n, allr, 2)
+    a, b = _cnt(rm_, 1.0), _cnt(rn_, 1.0)
+    o.add("B2", "R: 回転 1° 超の数", a, b, f"<= 今 x {c['B2_rot1']}", b, c["B2_rot1"] * a)
+    a, b = _cnt(rm_, 5.0), _cnt(rn_, 5.0)
+    o.add("B2", "R: 回転 5° 超の数", a, b, f"<= 今 + {c['B2_rot5_add']}", b, a + c["B2_rot5_add"])
+    ks = both(Rr_m, Rr_n)
+    for what, fn_ in (("四隅が 0.1 px 超", lambda m, n: n[3] - m[3] > 0.1), ("|奥行き| が 0.5% 超", lambda m, n: abs(n[1]) - abs(m[1]) > 0.5),
+                      ("回転が 1° 超", lambda m, n: n[2] - m[2] > 1.0)):
+        w = sum(fn_(Rr_m[k]["tag"], Rr_n[k]["tag"]) for k in ks)
+        o.add("B3", f"R: 同じ検出 {len(ks)} 個で{what}悪くなった数", "-", w, f"<= {c['B3_share'] * 100:g}% = {c['B3_share'] * len(ks):.1f}", w, c["B3_share"] * len(ks))
+    a, b = _cnt(col(Rr_m, m1_110, 3), 0.5), _cnt(col(Rr_n, m1_110, 3), 0.5)
+    o.add("B4", "余白 1・背景 110: 四隅 0.5 px 超の数", a, b, f"<= 今 + {c['B4_add']}", b, a + c["B4_add"])
+    a, b = _cnt(np.abs(col(Rr_m, m1_110, 1)), 1.0), _cnt(np.abs(col(Rr_n, m1_110, 1)), 1.0)
+    o.add("B4", "余白 1・背景 110: |奥行き| 1% 超の数", a, b, f"<= 今 + {c['B4_add']}", b, a + c["B4_add"])
+    a, b = med(col(Rr_m, m1_110, 3)), med(col(Rr_n, m1_110, 3))
+    o.add("B5", "余白 1・背景 110: 四隅の誤差の中央値 (px)", f"{a:.3f}", f"{b:.3f}", f"<= 今 x {c['B5_mul']}", b, c["B5_mul"] * a)
+    a, b = med(np.abs(col(Rr_m, m1_110, 1))), med(np.abs(col(Rr_n, m1_110, 1)))
+    o.add("B5", "余白 1・背景 110: |奥行き| 誤差の中央値 (%)", f"{a:.3f}", f"{b:.3f}", f"<= 今 x {c['B5_mul']}", b, c["B5_mul"] * a)
+    # K
+    for s in SETS:
+        lost = sum(Rm[s][k]["tag"] is not None and Rn[s][k]["tag"] is None for k in Rm[s])
+        gained = sum(Rm[s][k]["tag"] is None and Rn[s][k]["tag"] is not None for k in Rm[s])
+        o.add("K1", f"{s}: 今読めて読めなくなった数 (増えた {gained})", "-", lost, "= 0", lost, 0)
+        wm, wn = sum(r["wrong"] for r in Rm[s].values()), sum(r["wrong"] for r in Rn[s].values())
+        o.add("K1", f"{s}: 別の ID の検出", wm, wn, "= 0", wn, 0)
+    km = kind_moves(Rm, Rn)
+    n = km["n"]
+    o.add("K2", f"等方 → 等方 {n.get(('iso', 'iso'), 0)} 個のうち、指紋・四隅・誤差が違う数", "-", km["bad_iso"], "= 0", km["bad_iso"], 0)
+    o.add("K2", f"サドル点 → サドル点 {n.get(('saddle', 'saddle'), 0)} 個のうち、四隅・誤差が違う数", "-", km["bad_sad"], "= 0", km["bad_sad"], 0)
+    o.add("K2", "  (参考) サドル点で指紋 (score など) だけ変わった数", "-", km["sad_fp"], "報告だけ", 0, 0, False)
+    o.add("K3", f"直線 → 直線 {n.get(('line', 'line'), 0)} 個のうち、指紋が違う数", "-", km["bad_line_fp"], "= 0", km["bad_line_fp"], 0)
+    o.add("K3", "直線 → 直線の四隅の動きの最大 (px)", "-", f"{km['worst']:.3f}", f"<= {c['K3_move']}", km["worst"], c["K3_move"])
+    line_r = sum(1 for k, a in Rr_m.items() for x in a["dets"] if x[1] == "line")
+    turned_r = 0
+    for k, a in Rr_m.items():
+        for x, y in match_dets(a["dets"], Rr_n[k]["dets"]):
+            turned_r += x[1] == "line" and y is not None and y[1] != "line"
+    o.add("K4", f"R: 今が直線と読んだ {line_r} 個が直線でなくなった数", "-", turned_r, f"<= {c['K4_share'] * 100:g}% = {c['K4_share'] * line_r:.1f}", turned_r, c["K4_share"] * line_r)
+    o.add("K", "  (参考) 読みの移り変わり (今 → 新: 個数)", "-", ", ".join(f"{a}→{b} {v}" for (a, b), v in sorted(n.items())), "報告だけ", 0, 0, False)
+    # G
+    Gm, Gn = Rm["G"], Rn["G"]
+    lm, ln = sum(t[0] == "line" for t in tg(list(Gm.values()))), sum(t[0] == "line" for t in tg(list(Gn.values())))
+    o.add("G1", "G: ただのぼけを直線と読んだ数", lm, ln, f"<= 今 x {c['G1_mul']} + {c['G1_add']}", ln, c["G1_mul"] * lm + c["G1_add"])
+    g_il = sum(1 for s, k in km["iso_line"] if s == "G")
+    o.add("G1", "G: 等方 → 直線に変わった数", "-", g_il, f"<= {c['G1_iso_line']}", g_il, c["G1_iso_line"])
+    # N
+    Nm, Nn = Rm["N"], Rn["N"]
+    nl = [k for k, r in Nn.items() if r["tag"] is not None and r["tag"][0] == "line"]
+    lim = c["N1_per"] * len(Nn) / c["N1_of"]
+    o.add("N1", f"N ({len(Nn)} 枚): 普通のタグを直線と読んだ数", sum(r["tag"] is not None and r["tag"][0] == "line" for r in Nm.values()), len(nl),
+          f"<= {c['N1_per']} / {c['N1_of']} 枚 = {lim:.1f}", len(nl), lim)
+    pairs = [(Nm[k]["tag"], Nn[k]["tag"]) for k in nl if Nm[k]["tag"] is not None and Nm[k]["tag"][0] != "line"]
+    for what, key, fn_ in (("奥行き", "N1_depth", lambda m, n: abs(n[1]) - abs(m[1])), ("回転", "N1_rot", lambda m, n: n[2] - m[2]), ("四隅", "N1_corner", lambda m, n: n[3] - m[3])):
+        w = sum(fn_(m, n) > c[key] for m, n in pairs)
+        o.add("N1", f"N: 直線と読んだ {len(pairs)} 個で{what}が {c[key]:g} 超悪くなった数", "-", w, "= 0", w, 0)
+    C7m, C7n = Rm["C7"], Rn["C7"]
+    cl = sum(r["tag"] is not None and r["tag"][0] == "line" for r in C7n.values())
+    lim = c["N2_per"] * len(C7n) / c["N2_of"]
+    o.add("N2", f"C7 ({len(C7n)} 枚): 小さいタグを直線と読んだ数", sum(r["tag"] is not None and r["tag"][0] == "line" for r in C7m.values()), cl,
+          f"<= {c['N2_per']} / {c['N2_of']} 枚 = {lim:.1f}", cl, lim)
+    judge_c7(o, Rm, Rn, "N2")
+    # S
+    for s, key in (("N", "S1_N"), ("C7", "S1_C7"), ("G", "S1_G")):
+        a, b = sum(r["calls"][0] for r in Rm[s].values()), sum(r["calls"][0] for r in Rn[s].values())
+        o.add("S1", f"{s}: 直線の探索 (門の 1 回目) の回数", a, f"{b} ({b / max(a, 1):.2f} 倍)", f"<= 今 x {c[key]}", b, c[key] * a)
+    if fpd is not None:
+        judge_fp(o, *fpd, cid="F1")
+    if de is not None:
+        judge_c8_253(o, *de)
+    if tm is not None:
+        for name in TIME_NAMES_253:
+            a, b = tm["main"][name], tm["new"][name]
+            v = c["T_" + name]
+            if name in ("t255", "tsaddle"):
+                o.add("T", f"{name} (ms、パスごとの中央値の中央値)", f"{a:.3f}", f"{b:.3f}", f"<= 今 x {v}", b, a * v)
+            else:
+                o.add("T", f"{name} (ms、パスごとの中央値の中央値)", f"{a:.3f}", f"{b:.3f}", f"<= 今 + {v} ms", b, a + v)
+    return o
+
+
+def judge_c8_253(o, Dm, Dn):
+    """D: #246 stays. B1 to B4, B10, B11 are `eval_dark_edge.judge(line_moves=True)` against main. B5 and B6 here: what main
+    read as isotropic or by saddles is exactly the same when the new tree reads the same kind (the ones that turned into a line are
+    counted and their errors reported). B9 (D2): the real straight blur: the rotation median is not worse, over 5 degrees at most
+    2 more, and the isotropic reads at most half of main's."""
+    try:
+        rows, _, _ = ev.judge(Dm, Dn, line_moves=True)
+    except ev.DataError as e:
+        raise DataError(f"D: {e}") from e
+    for r in rows:
+        if r[0] not in ("B5", "B6", "B9"):
+            o.add_ev(("D1 " + r[0],) + tuple(r[1:]))
+    n_same = bad = to_line = to_other = wrong_m = wrong_n = 0
+    err = ([], [], [], [])                                   # corner error and depth of the tags that turned iso -> line: main, new
+    for c in ev.CONDS:
+        if "B5" not in c.groups and "B6" not in c.groups:
+            continue
+        for k in sorted(k for k in Dm if k[0] == c.name):
+            a, b = Dm[k], Dn[k]
+            wrong_m += sum(x[0][0] != a["tid"] for x in a["dets"])
+            wrong_n += sum(x[0][0] != a["tid"] for x in b["dets"])
+            for x, y in match_dets(a["dets"], b["dets"]):
+                if x[1] not in ("iso", "saddle") or y is None:
+                    continue
+                if y[1] == x[1]:
+                    n_same += 1
+                    bad += not same_det(x, y)
+                elif y[1] == "line" and x[1] == "iso":
+                    to_line += 1
+                else:
+                    to_other += 1
+            ta, tb = a["tag"], b["tag"]
+            if ta is not None and tb is not None and ta[0] == tb[0] and ta[0] in ("iso", "saddle"):
+                bad += ta != tb
+            elif ta is not None and tb is not None and ta[0] == "iso" and tb[0] == "line":
+                err[0].append(ta[3]), err[1].append(tb[3]), err[2].append(ta[1]), err[3].append(tb[1])
+    o.add("D1 B5", f"main が等方・サドル点と読み新も同じ種類の検出 {n_same} 個のうち、指紋・四隅・誤差が違う数", "-", bad, "= 0", bad, 0)
+    o.add("D1 B5", "別の ID の検出", wrong_m, wrong_n, "= 0", wrong_n, 0)
+    o.add("D1 B5", f"等方 → 直線に変わった検出 {to_line} 個 (等方・サドル点が別の種類になった {to_other} 個)", "-", "-", "報告だけ", 0, 0, False)
+    if err[0]:
+        z0, z1 = np.abs(err[2]), np.abs(err[3])
+        o.add("D1 B5", f"等方 → 直線 {len(err[0])} 個の四隅の誤差の中央値 px と |奥行き| の中央値 %", f"{np.median(err[0]):.3f} px, {np.median(z0):.3f}%",
+              f"{np.median(err[1]):.3f} px, {np.median(z1):.3f}%", "報告だけ", 0, 0, False)
+    pools = {c.name for c in ev.CONDS if "B9" in c.groups}
+    tm_ = [Dm[k]["tag"] for k in Dm if k[0] in pools and Dm[k]["tag"] is not None]
+    tn_ = [Dn[k]["tag"] for k in Dn if k[0] in pools and Dn[k]["tag"] is not None]
+    if not tm_ or not tn_:
+        raise DataError("D2: no tags of the conditions of B9")
+    rm_, rn_ = np.array([t[2] for t in tm_]), np.array([t[2] for t in tn_])
+    a, b = float(np.median(rm_)), float(np.median(rn_))
+    o.add("D2", f"B9 (本物の直線のブレ): 回転の中央値 (°) (読めた {len(tm_)} → {len(tn_)})", f"{a:.3f}", f"{b:.3f}", "<= 今", b, a)
+    a, b = _cnt(rm_, CRIT253["D2_over"]), _cnt(rn_, CRIT253["D2_over"])
+    o.add("D2", f"B9: 回転 {CRIT253['D2_over']:g}° 超の数", a, b, f"<= 今 + {CRIT253['D2_add']}", b, a + CRIT253["D2_add"])
+    a, b = sum(t[0] == "iso" for t in tm_), sum(t[0] == "iso" for t in tn_)
+    o.add("D2", "B9: 等方と読んだ数", a, b, f"<= 今 x {CRIT253['D2_iso_mul']}", b, CRIT253["D2_iso_mul"] * a, a >= MIN_N)
+
+
 def load_de(out, label, seeds):
     rows, stamps = {}, set()
     for seed in seeds:
@@ -676,7 +943,8 @@ def load_fp(out, seeds):
     return res["main"], res["new"]
 
 
-def load_time(out):
+def load_time(out, names=None):
+    names = TIME_NAMES_248 if names is None else names
     res, stamps = {}, {"main": set(), "new": set()}
     passes = {"main": [], "new": []}
     for lab in ("main", "new"):
@@ -695,7 +963,7 @@ def load_time(out):
     if [lab for _, lab in order] != ["main", "new"] * len(pm):
         raise DataError("time: the passes must alternate main, new, main, new ... in time")
     for lab, ps in (("main", pm), ("new", pn)):
-        res[lab] = {name: float(np.median([float(np.median(p[2][name])) for p in ps])) for name, *_ in TIME_CONDS}
+        res[lab] = {name: float(np.median([float(np.median(p[2][name])) for p in ps])) for name in names}
     return res
 
 
@@ -703,9 +971,9 @@ def sum_cmd(args):
     check_seeds(args.seeds, args.final)
     Rm, Rn = load_pair(args.out, args.seeds)
     fpd = None if args.skip_fp else load_fp(args.out, args.seeds)
-    tm = None if args.skip_time else load_time(args.out)
+    tm = None if args.skip_time else load_time(args.out, TIME_NAMES_253 if ISSUE == 253 else None)
     de = None if args.skip_de else load_de_pair(args.out, args.seeds)
-    o = judge(Rm, Rn, args.seeds, tm, fpd, de)
+    o = (judge253 if ISSUE == 253 else judge)(Rm, Rn, args.seeds, tm, fpd, de)
     print(f"seeds {list(args.seeds)}")
     print("項目 | 内容 | 今 | 新 | 基準 | 合否 | 余白 (基準 - 値)")
     for cid, what, old, new, rule, ok, mg in o.rows:
@@ -766,13 +1034,14 @@ def final_cmd(args):
     if any(out.glob("blurkind_*.pkl")):
         raise DataError(f"{out} has results of an earlier run: use an empty folder")
     fin = [] if args.rehearsal else ["--final"]
+    iss = ["--issue", str(ISSUE)]
     for lab, src in srcs.items():
-        run_tasks([(f"tree {lab}", src, ["tree", "--label", lab, "--out", str(out)])], 1, None)
+        run_tasks([(f"tree {lab}", src, ["tree", "--label", lab, "--out", str(out), *iss])], 1, None)
     seeds = [str(s) for s in args.seeds]
     tasks = []
     for seed in seeds:
         for lab, src in srcs.items():
-            common = ["--label", lab, "--seeds", seed, "--out", str(out), *fin]
+            common = ["--label", lab, "--seeds", seed, "--out", str(out), *fin, *iss]
             tasks += [(f"gen {lab} {seed} {k}/{GEN_PARTS}", src, ["gen", *common, "--part", f"{k}/{GEN_PARTS}"]) for k in range(GEN_PARTS)]
             tasks += [(f"fp {lab} {seed} {k}/{FP_PARTS}", src, ["fp", *common, "--part", f"{k}/{FP_PARTS}"]) for k in range(FP_PARTS)]
             tasks += [(f"de {lab} {seed} {k}/{DE_PARTS}", src, ["de", *common, "--part", f"{k}/{DE_PARTS}"]) for k in range(DE_PARTS)]
@@ -784,11 +1053,11 @@ def final_cmd(args):
     try:
         for pid in range(TIME_PASSES):
             for lab, src in srcs.items():
-                run_tasks([(f"time {lab} pass {pid}", src, ["time", "--label", lab, "--pass-id", str(pid), "--out", str(out), *fin, "--seeds", seeds[0]])], 1, None)
+                run_tasks([(f"time {lab} pass {pid}", src, ["time", "--label", lab, "--pass-id", str(pid), "--out", str(out), *fin, *iss, "--seeds", seeds[0]])], 1, None)
     finally:
         if mine:
             Path(args.lock).unlink()
-    return sum_cmd(argparse.Namespace(out=str(out), seeds=args.seeds, final=not args.rehearsal, skip_fp=False, skip_time=False, skip_de=False))
+    return sum_cmd(argparse.Namespace(out=str(out), issue=ISSUE, seeds=args.seeds, final=not args.rehearsal, skip_fp=False, skip_time=False, skip_de=False))
 
 
 def main(argv=None):
@@ -799,6 +1068,7 @@ def main(argv=None):
         p.add_argument("--out", required=True)
         p.add_argument("--seeds", type=int, nargs="+", default=[])
         p.add_argument("--final", action="store_true")
+        p.add_argument("--issue", type=int, choices=(248, 253), default=248, help="何の直しを判定するか。253 は直線のブレを等方と読む取り違え (criteria.md の A・B・K・G・N・S・F・D・T)")
         if name not in ("sum", "final"):
             p.add_argument("--label", required=True, choices=("main", "new"))
         if name == "gen":
@@ -821,14 +1091,16 @@ def main(argv=None):
             p.add_argument("--jobs", type=int, default=3)
             p.add_argument("--lock", help="a file: nothing is started while it exists; the time passes make it while they run")
     args = ap.parse_args(argv)
+    global ISSUE
+    ISSUE = args.issue
     try:
         if args.cmd == "sum":
             return sum_cmd(args)
         if args.cmd == "final":
             return final_cmd(args)
-        label_ok = stamp()["fixed"] == (args.label == "new")
+        label_ok = stamp()["fixed"] == (args.label == "new")        # #253: main has `_gate_line` too, `MOTION_FROM_DARK` tells
         if not label_ok:
-            raise DataError(f"--label {args.label} does not match the tree on PYTHONPATH ({st.__file__}): main has no `_gate_line` slot, new has it")
+            raise DataError(f"--label {args.label} does not match the tree on PYTHONPATH ({st.__file__}): main has no `_gate_line` slot (--issue 253: no `MOTION_FROM_DARK`), new has it")
         if args.cmd == "tree":
             print(args.label, stamp()["src"])
             return 0
