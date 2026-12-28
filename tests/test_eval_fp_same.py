@@ -1,5 +1,10 @@
 """eval_fp_same.py の比べ方（画像ごとの検出の一致）。"""
-import eval_fp_same as fp
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "benchmarks"))
+
+import eval_fp_same as fp  # noqa: E402
 
 
 def test_diff_rows_counts_images_whose_detections_differ():
