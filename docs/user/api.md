@@ -209,7 +209,7 @@ n = st.auto_work_size(1080, 1920)                 # 960.0
 | `blur` | タプルまたは None | 推定したぼけ `(sigma, length, theta)`。`sigma` はガウスぼけの標準偏差 [px]、`length` と `theta` は直線ブレの長さ [px] と向き [rad]。推定しなかったときは `None` |
 | `score` | float または None | 模様全体と画像の相関。`refine=False` のときなどは `None` |
 | `iso` | float または None | 等方的なぼけのモデルでの相関。ぼけた画像として模様全体を合わせ込んだときだけ入り、ほかは `None` |
-| `fit` | float または None | 合わせ込みの相関（周りが暗いブレの救済、#256 で採ったときは 0.5〜0.85 の値もある）。合わせ込みの結果を使わなかったときは `None` |
+| `fit` | float または None | 合わせ込みの相関（相関が低い読みの救済、#256 で採ったときは 0.5〜0.85 の値もある）。合わせ込みの結果を使わなかったときは `None` |
 
 詳しい説明: [戻り値 Detection](usage.md#戻り値-detection)。
 
@@ -349,7 +349,7 @@ Tracker.pose_cov(d)
 |---|---|---|---|
 | `d` | Detection | 必須 | 直前の `update` が返した検出 |
 
-戻り値: `(cov, ambiguous)`。`Detection.pose_cov` と同じ約束で、`Tracker.pose(d)` が返す姿勢に対する誤差です（投票で選ばれた解、`rolling_shutter` の補正後）。`pose(d)` が円筒の姿勢を返したフレームでは、投票の結果によらず、`Detection.poses()[0]`（その姿勢に近いほうの平面解）のまわりです。`ambiguous` は、そのフレームの 2 解の検定（`Detection.pose_cov` と同じ）に加えて、直近 5 フレームの投票の窓に、2 つの枝のそれぞれを支持するフレームが混じっているときも `True` です（傾きが定まっていない印）。
+戻り値: `(cov, ambiguous)`。`Detection.pose_cov` と同じ約束で、`Tracker.pose(d)` が返す姿勢に対する誤差です（投票で選ばれた解、`rolling_shutter` の補正後）。`pose(d)` が円筒の姿勢を返したフレームでは、投票の結果によらず、`Detection.poses()[0]`（その姿勢に近いほうの平面解）のまわりです。`ambiguous` は、そのフレームの 2 解の検定（`Detection.pose_cov` と同じ）に加えて、直近 5 フレームの投票の窓に、2 つの枝のそれぞれを支持するフレームが混じっているときも `True` です（傾きが定まっていない印）。そのフレームの 2 解が回転で 3° より離れているときだけ見ます（正面に近いタグの 2 解はほぼ同じで、どちらが先かは雑音で決まるため）。
 
 例外: `Tracker.pose` と同じ。
 

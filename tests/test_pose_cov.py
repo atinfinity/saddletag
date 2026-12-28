@@ -631,11 +631,17 @@ def test_blur_shift_conditions_each_at_their_edge():
     assert not st._blur_shift(H, H1, mpx, 0.5 * mpx)                  # a shrink is not blur
 
 
-def _single(seed, i):
-    """A scene of `eval_pose_cov` (one tag, 20 to 130 px): (detection of the tag, true R, true t)."""
+def _single_all(seed, i):
+    """The detections of the tag of a scene of `eval_pose_cov` (one tag, 20 to 130 px), the true R and t."""
     cv2.setRNGSeed((seed * 100003 + i) % 2147483647)
     img, tid, R0, t0, _ = ev.single_scene(seed, i, "single")
-    d, = [d for d in st.detect(img) if d.id == tid]
+    return [d for d in st.detect(img) if d.id == tid], R0, t0
+
+
+def _single(seed, i):
+    """A scene of `eval_pose_cov`: (detection of the tag, true R, true t)."""
+    ds, R0, t0 = _single_all(seed, i)
+    d, = ds
     return d, R0, t0
 
 
@@ -676,9 +682,9 @@ def test_a_detection_that_was_not_rescued_has_no_saddle_reading_to_compare():
     assert d.pose_cov(K, None, SIZE)[1] in (True, False)
 
 
-def _tracked(vote, frames=2):
+def _tracked(vote, frames=2, tilt=30):
     """A Tracker that has seen a clear 130 px tag `frames` times, with `_vote_step` returning the window `vote` on the last frame."""
-    img, R0, t0 = scene(130, 30)
+    img, R0, t0 = scene(130, tilt)
     trk = st.Tracker(K=K, size=SIZE)
     for _ in range(frames - 1):
         trk.update(img)
@@ -725,16 +731,130 @@ def test_tracker_pose_cov_of_an_old_pickle_without_the_window_item():
     assert trk.pose_cov(d)[1] == _cov.pose_cov(e, K, None, SIZE, sols, k)[1]
 
 
-def test_flag_for_a_rescued_reading_of_a_larger_tag_follows_the_saddle_reading():
-    """The same as for a small tag, with modules of 3 px or more (a 40 px tag with a shadow edge, seed 777, scene 17)."""
+def test_flag_for_a_rescued_reading_of_a_larger_tag_follows_the_saddle_reading(monkeypatch):
+    """The same as for a small tag, with modules of 3 px or more (a 40 px tag with a shadow edge, seed 777, scene 17). Its two
+    solutions are 0.005 degrees apart (the tag is nearly frontal), so there is no tilt to disagree on: no flag, whichever solution
+    of the saddle reading is first. Only where the solutions are apart (`_cov.apart` made True here) does the order of the saddle
+    reading's first solution decide, here by a difference of 0.003 degrees in the angle from it to the two solutions."""
     cv2.setRNGSeed((777 * 100003 + 17) % 2147483647)
     img, tid, R0, t0 = _shaded_scene(777, 17)
     d, = [d for d in st.detect(img) if d.id == tid]
     assert st._geom(d.H)[1] >= st.SKIP_SADDLE_MPX
     assert d.fit is not None and d.fit < st.DENSE_MIN_FIT and isinstance(d._resc, tuple)
+    sols = d.poses(K, None, SIZE)
+    assert not _cov.apart(sols)
+    assert d.pose_cov(K, None, SIZE)[1] is False
+    monkeypatch.setattr(_cov, "apart", lambda sols: True)
     assert d.pose_cov(K, None, SIZE)[1] is True
     saved, d._resc = d._resc, None
     try:
         assert d.pose_cov(K, None, SIZE)[1] is False
     finally:
         d._resc = saved
+
+
+def test_two_solutions_that_are_not_apart_in_rotation_give_no_flag_from_the_comparison_or_the_window():
+    """A clear, nearly frontal tag has two almost equal solutions: which is first is noise (single 777 and 778, 5 frames, only
+    the noise changed: 7 % of the frames from the third on were flagged by this alone). Not flagged when they are within
+    `AMB_ROT_DEG`, flagged when they are apart (a tag tilted 30 degrees)."""
+    img, R0, t0 = scene(130, 0)
+    d, = [d for d in st.detect(img) if d.id == 5]
+    sols = d.poses(K, None, SIZE)
+    assert not _cov.apart(sols) and _cov.apart([(np.zeros(3),), (np.array([0.1, 0.0, 0.0]),)])
+    trk, d = _tracked([-1.0, 1.0], tilt=0)                          # a split window, but nothing to be split about
+    assert trk._cov_src[id(d)][3] is False
+    e, sols, k, _ = trk._cov_src[id(d)]
+    assert trk.pose_cov(d)[1] == _cov.pose_cov(e, K, None, SIZE, sols, k)[1]
+
+
+
+# --- the saddle reading `_resc` of a rescued detection goes where `saddles` goes (#256): points and H, in each place that moves a detection
+
+def _with_resc():
+    """A hand-built detection with a saddle reading equal to its own saddles and H."""
+    d = fake(rodr([0.5, 0.2, 0.0]), [0.0, 0.0, 0.6])
+    d._resc = (d.obj_modules.copy(), d.saddles.copy(), d.H.copy(), True)
+    return d
+
+
+def _resc_agrees(d):
+    mod, pts, H, measured = d._resc
+    assert measured is True
+    assert np.allclose(pts, d.saddles, atol=1e-6)                                    # the same pixels as the saddles
+    assert np.allclose(cv2.perspectiveTransform(mod.reshape(-1, 1, 2), H).reshape(-1, 2), pts, atol=1e-3)   # and its H maps to them
+
+
+def test_resc_is_moved_with_the_crop_shift():
+    d = _with_resc()
+    before = d._resc[1].copy()
+    st._shift(d, 130, 70)
+    assert np.allclose(d._resc[1], before + (130, 70))
+    _resc_agrees(d)
+
+
+def test_resc_is_moved_with_the_lens_view():
+    from saddletag import lens as sl
+    lens = sl.Brown(np.array([[800.0, 0, 320], [0, 800.0, 240], [0, 0, 1]]), [-0.1, 0.01, 0, 0, 0])
+    v = sl.view(lens, (350.0, 260.0), 200.0)
+    d = _with_resc()
+    before = d._resc[1].copy()
+    sad, cor = sl.to_image(lens, v, d.saddles), sl.to_image(lens, v, d.corners)
+    assert sl._back(lens, v, d, sad, cor)
+    assert not np.allclose(d._resc[1], before, atol=1.0)                              # it did move
+    _resc_agrees(d)
+
+
+def test_resc_is_moved_with_the_stretched_look(monkeypatch):
+    from saddletag import _stretch
+    d = _with_resc()
+    d.corners = d.corners.copy()
+    before = d._resc[1].copy()
+    monkeypatch.setattr(_stretch, "places", lambda *a, **k: [(1.0, np.array([150.0, 120.0]), np.eye(2), np.array([60.0, 20.0]))])
+    out = _stretch.look(np.full((300, 300), 128, np.uint8), lambda crop, **k: [d], 1.0, [], 4, (0.5,), 0.0, 0.0, 0.0)
+    assert out == [d]
+    assert not np.allclose(d._resc[1], before, atol=1.0)
+    _resc_agrees(d)
+
+
+def test_resc_is_corrected_for_the_rolling_shutter_like_the_saddles():
+    d = _with_resc()
+    prev = np.array([[1, 0, -6.0], [0, 1, 0], [0, 0, 1]]) @ d.H                      # the tag moved 6 px to the right in a frame
+    e = st._rs_corrected(d, [(prev, 1.0)], 0.8, 480)
+    assert e is not d and not np.allclose(e.saddles, d.saddles)
+    assert np.allclose(e._resc[1], e.saddles, atol=1e-6)                             # moved with them, the same way
+    assert np.allclose(d._resc[1], d.saddles)                                        # `d` itself is not changed
+
+
+@pytest.mark.parametrize("seed, i", [(9940005, 1735), (777, 24)])      # the plain way, and the way back from the search for a straight blur (#253)
+def test_poor_dense_reading_is_not_rescued_for_a_detection_whose_frame_check_failed(monkeypatch, seed, i):
+    """`near` is for a detection that passed the frame check (`_weak` False). The same scene with `_weak` True when `_refine` runs
+    (as if the frame check had failed) keeps no dense reading."""
+    d, R0, t0 = _single(seed, i)
+    assert d.fit is not None and isinstance(d._resc, tuple)        # as it is: rescued
+    real = st._refine
+
+    def weak(gray, d):
+        d._weak = True
+        return real(gray, d)
+    monkeypatch.setattr(st, "_refine", weak)
+    ds, _, _ = _single_all(seed, i)
+    assert all(not (x.fit is not None and x.fit < st.DENSE_MIN_FIT) for x in ds)
+
+
+def test_each_condition_of_the_blur_shift_counts_on_a_real_scene(monkeypatch):
+    """The shadow edge of seed 778, scene 165 is turned away by the blur size (0.209 modules, under `NEAR_BLUR`) and by nothing
+    else: with that condition lowered it is taken (the dense fit 0.83), and then `NEAR_WARP` (the remainder after an affine
+    fit, 0.06 modules) and `NEAR_GROW` each turn it away again when they are made strict. The edges of each condition are
+    checked on artificial grids above; this is the same on an image."""
+    def rescued(**kw):
+        with monkeypatch.context() as m:
+            for k, v in kw.items():
+                m.setattr(st, k, v)
+            cv2.setRNGSeed((778 * 100003 + 165) % 2147483647)
+            img, tid, R0, t0 = _shaded_scene(778, 165)
+            d, = [d for d in st.detect(img) if d.id == tid]
+            return isinstance(d._resc, tuple)
+    assert not rescued()
+    assert rescued(NEAR_BLUR=0.2)
+    assert not rescued(NEAR_BLUR=0.2, NEAR_WARP=0.05)
+    assert not rescued(NEAR_BLUR=0.2, NEAR_GROW=0.5)

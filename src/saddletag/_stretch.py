@@ -105,6 +105,10 @@ def look(gray, detect, kc, found, most, levels, min0, min2, min_aspect):
                 v = getattr(d, name, None)
                 if v is not None:
                     setattr(d, name, (v[0], _map(Ai, v[1])))
+            rs = getattr(d, "_resc", None)
+            if isinstance(rs, tuple):       # the saddle reading of a rescued dense reading (#256): in the same pixels as `saddles`
+                Hs = Ai @ rs[2]
+                d._resc = (rs[0], _map(Ai, rs[1]), Hs / Hs[2, 2], rs[3])
             d._plane = None
             d.blur = d.iso = None       # measured in the stretched crop: not a blur of the image
             out.append(d)

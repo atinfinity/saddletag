@@ -317,7 +317,7 @@ class Detection:
         and `cov` is centred on that plane solution, not on `pose()`; it is not calibrated for the error of the bent sheet's
         pose.
         For a detection whose dense reading was taken although its fit is below 0.85 (it agrees with the saddle pose, #256),
-        `ambiguous` is also True when the first solution of the saddle reading is nearer in rotation to `poses()[1]` than
+        `ambiguous` is also True when the two solutions are more than `AMB_ROT_DEG` apart in rotation and the first solution of the saddle reading is nearer in rotation to `poses()[1]` than
         to the one returned: the two readings do not agree on which way the tag is tilted. `cov` is not changed."""
         from ._cov import pose_cov
         return pose_cov(self, K, dist, size, self.poses(K, dist, size))
@@ -785,6 +785,9 @@ def _shift(d, x0, y0):
     rem = getattr(d, "_remeas", None)
     if rem is not None:
         d._remeas = (rem[0], rem[1] + (x0, y0))
+    rs = getattr(d, "_resc", None)
+    if isinstance(rs, tuple):       # the saddle reading of a rescued dense reading (#256): in the same pixels as `saddles`
+        d._resc = (rs[0], rs[1] + (x0, y0), np.array([[1, 0, x0], [0, 1, y0], [0, 0, 1.0]]) @ rs[2], rs[3])
     d.corners = d.corners + (x0, y0)
     plane = getattr(d, "_plane", None)
     if plane is not None:
@@ -3274,7 +3277,7 @@ def _rs_velocity(H0, hist, r, h, mod):
 
 
 def _rs_corrected(d, hist, r, h):
-    """A shallow copy of `d` whose saddles (and `_meas`, `_remeas`) are moved to the time the row of the tag's centre was read;
+    """A shallow copy of `d` whose saddles (and `_meas`, `_remeas`, `_resc`) are moved to the time the row of the tag's centre was read;
     `d` itself is not changed. `d` unchanged (returned as it is) when the velocity cannot be found."""
     yc = _hp(d.H, [[M / 2.0, M / 2.0]])[0, 1]
     e = copy.copy(d)
@@ -3295,6 +3298,12 @@ def _rs_corrected(d, hist, r, h):
             if q is None:
                 return d
             setattr(e, a, (m[0], q))
+    rs = getattr(d, "_resc", None)
+    if isinstance(rs, tuple):       # the saddle reading of a rescued dense reading (#256) is moved with the others
+        q = fix(rs[0], rs[1])
+        if q is None:
+            return d
+        e._resc = (rs[0], q, rs[2], rs[3])
     return e
 
 
@@ -3479,6 +3488,7 @@ class Tracker:
         return out
 
     def _update_poses(self, out, h=None, dt=1.0):
+        from ._cov import apart as _cov_apart
         self._pose = {}
         if not hasattr(self, "_shape"):       # a Tracker pickled before #245
             self._shape = {}
@@ -3505,7 +3515,7 @@ class Tracker:
                 continue
             prev, hist = self._mem.get(d.id, (None, []))
             k, prev, hist = _vote_step(prev, hist, [s[0] for s in sols], [s[2] for s in sols], ev)
-            split = min(hist) < 0 < max(hist)       # the frames of the window do not all favour the same branch (`pose_cov` reports it)
+            split = min(hist) < 0 < max(hist) and _cov_apart(sols)    # the frames of the window do not all favour the same branch (`pose_cov` reports it); two solutions that are not apart in rotation have no tilt to vote on
             self._mem[d.id] = (prev, hist)
             self._pose[id(d)] = bent[0] if bent else (sols[k][0], sols[k][1])    # a fitted surface goes before the vote
             self._cov_src[id(d)] = (e, sols, 0 if bent else k, split)    # a fitted surface: the plane solution `poses()` puts first
@@ -3549,7 +3559,7 @@ class Tracker:
         is `Detection.pose_cov`'s test on this frame's two solutions, and also True while the frames of the vote window
         (the last 5) do not all favour the same branch: one frame that tips the vote the other way, or a long run
         of frames that fits the other branch better, is a sign that the tilt is not settled even when this frame alone
-        looks clear. It can be True when the vote has settled the tilt. In a frame that returned the pose of a
+        looks clear. This is looked at only where this frame's two solutions are more than `AMB_ROT_DEG` apart in rotation (a nearly frontal tag has two almost equal ones, and which is first is noise). It can be True when the vote has settled the tilt. In a frame that returned the pose of a
         fitted surface (#231) it is around the plane solution nearer to that pose (`Detection.poses()[0]`). Computed when
         called. Raises ValueError as `pose()` does."""
         self.pose(d)
