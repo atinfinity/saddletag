@@ -735,7 +735,8 @@ def test_flag_for_a_rescued_reading_of_a_larger_tag_follows_the_saddle_reading(m
     """The same as for a small tag, with modules of 3 px or more (a 40 px tag with a shadow edge, seed 777, scene 17). Its two
     solutions are 0.005 degrees apart (the tag is nearly frontal), so there is no tilt to disagree on: no flag, whichever solution
     of the saddle reading is first. Only where the solutions are apart (`_cov.apart` made True here) does the order of the saddle
-    reading's first solution decide, here by a difference of 0.003 degrees in the angle from it to the two solutions."""
+    reading's first solution decide, here by a difference of 0.003 degrees in the angle from it to the two solutions. `apart` is replaced because no scene drawn so
+    far (about 1000 with a shadow) has a tag of this size with two solutions apart and a flag from this comparison."""
     cv2.setRNGSeed((777 * 100003 + 17) % 2147483647)
     img, tid, R0, t0 = _shaded_scene(777, 17)
     d, = [d for d in st.detect(img) if d.id == tid]
@@ -855,6 +856,6 @@ def test_each_condition_of_the_blur_shift_counts_on_a_real_scene(monkeypatch):
             d, = [d for d in st.detect(img) if d.id == tid]
             return isinstance(d._resc, tuple)
     assert not rescued()
-    assert rescued(NEAR_BLUR=0.2)
-    assert not rescued(NEAR_BLUR=0.2, NEAR_WARP=0.05)
-    assert not rescued(NEAR_BLUR=0.2, NEAR_GROW=0.5)
+    assert rescued(NEAR_BLUR=0.15)
+    assert not rescued(NEAR_BLUR=0.15, NEAR_WARP=0.03)
+    assert not rescued(NEAR_BLUR=0.15, NEAR_GROW=0.5)
