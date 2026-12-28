@@ -1037,7 +1037,7 @@ def _pair_kind(x, y):
 def _explain(r):
     """指紋が前と違う 1 場面（行）が何で説明できるか（#253、#263 で突き合わせを直した）。検出は ID ごとに _match_dk で 1 つずつ突き合わせる（並び順は使わない）。
     "kind": 読みの種類（サドル点 s・等方 i・直線 l）が変わった検出がある、"ll": 種類が同じ直線のまま四隅が動いた検出だけ（hamming は同じ）、
-    "gl": 検出が増えた・減った（単一の場面では検出がタグ 1 つだけの出入り。Layout では見せたタグが 1 つ増えただけ）。どちらも、残りの検出の全部が上の規則で説明できること、
+    "gl": 検出が増えた・減った（単一の場面では検出がタグ 1 つだけの出入り。Layout では main の検出が全部そのまま残り、見せたタグが 1 つ増えただけ。条件は変更前のまま）。単一の場面では、残りの検出の全部が上の規則で説明できること、
     None: 説明できない（サドル点・等方で何か変わった、種類が同じで hamming が変わった、ほかの検出が出入りした、突き合わせ不能、並び順だけ違う、など）。同じ指紋なら "same"。"""
     a, b = r["main"].get("dk"), r.get("dk")
     if a is None or b is None:
@@ -1055,10 +1055,13 @@ def _explain(r):
         if len(only_a) + len(only_b) != 1:
             return None
         if vis is None:
-            x = (only_a + only_b)[0]
-            return "gl" if r.get("tid") is not None and x[0] == r["tid"] else None
-        # 変更 A（2026-12-28 にユーザーが承認）: Layout で見せたタグが 1 つ増えただけの場面（main の検出は全部残る）
-        if only_b and only_b[0][0] in vis and only_b[0][0] not in {x[0] for x in a}:
+            # 単一の場面: 変更前と同じ条件（(ID, hamming) の集合の差がちょうど 1 つで、どちらにも同じ (ID, hamming) が重ならず、その ID が見せたタグ）。
+            ka, kb = [(x[0], x[1]) for x in a], [(x[0], x[1]) for x in b]
+            sym = set(ka) ^ set(kb)
+            one = len(set(ka)) == len(ka) and len(set(kb)) == len(kb) and len(sym) == 1
+            return "gl" if one and r.get("tid") is not None and next(iter(sym))[0] == r["tid"] else None
+        # 変更 A（2026-12-28 にユーザーが承認）: Layout で main の検出が全部そのまま残り、見せたタグが 1 つ増えただけの場面（変更前と同じ条件）
+        if len(b) == len(a) + 1 and all(x in b for x in a) and only_b and only_b[0][0] in vis and only_b[0][0] not in {x[0] for x in a}:
             return "gl"
         return None
     return "kind" if "kind" in ks else "ll" if "ll" in ks else None
@@ -1089,11 +1092,15 @@ def _kh(rows):
                     lost_rows[h].append(f"hamming {x[1]} → {y[1]} で失う（h = {h}）seed {r['seed']} i {r['i']} ID {x[0]}")
                 elif y[1] <= h < x[1]:
                     gain[h] += 1
+        ids_a = {x[0] for x in a}
+        new_hams = {}
         for y in only_b:
-            if y[0] in ok_ids:
-                ngain += 1
-                for h in (0, 1):
-                    gain[h] += y[1] <= h
+            if y[0] in ok_ids and y[0] not in ids_a:      # main がその場面で読んでいない、見せたタグだけ（同じ ID は 1 つと数える。hamming は大きいほう）
+                new_hams[y[0]] = max(new_hams.get(y[0], 0), y[1])
+        for hm in new_hams.values():
+            ngain += 1
+            for h in (0, 1):
+                gain[h] += hm <= h
     ok = npair > 0 and all(lose[h] <= gain[h] for h in (0, 1))
     return _it("KH", f"hamming（訂正の数）の変化。突き合わせた組 {npair}（hamming が増えた {up}、減った {down}）と、増えた検出のうち見せたタグ {ngain} 件（突き合わせ不能の場面 {namb} は数えない）。"
                f"h = 0・1 のそれぞれで、失う（main が h 以下で新が h 超）が得る（main が h 超で新が h 以下の組 + 増えた検出で h 以下）以下。組が 0 件は不合格",
@@ -1291,7 +1298,7 @@ def judge_bend(M, N):
     """曲がった紙（#263 で B2・B3 を分けた）: 円筒を使ったタグ（N の used）の回転の被覆が main から CMP_CRIT["bend"] の幅より下がらない（B1）。M・N は eval_bend_pose の gen の行（同じ順）。
     同じ場面 = sig と sig_all がどちらも一致（eval_bend_pose の C10 と同じ。行に sig がなければ全部を同じ場面として扱う）。
     B2・B3: 同じ場面で pose・poses・pose_cov の 6x6 が完全一致。B2d: 違う場面で、回転が 5° 超悪くなって新に印がない数 0、奥行きが 1 ポイント超悪くなって新に印がない数 0、
-    印がある悪化は 1 ポイント超良くなった数以下。B2s: 違う場面の割合 0.5% 以下。B3d: 違う場面の回転の被覆が main -0.05 以上（30 枚未満は判定なし）。"""
+    印がある悪化は 1 ポイント超良くなった数以下。B2s: 違う場面の割合 0.5% 以下。B3d: 違う場面の回転の被覆が main -0.05 以上（used に限らない全行。B1 は used だけ。30 枚未満は判定なし）。"""
     c = CMP_CRIT["bend"]
     if [(r["spec"], r["size"], r["tilt"], r["seed"], r["i"]) for r in M] != [(r["spec"], r["size"], r["tilt"], r["seed"], r["i"]) for r in N]:
         raise ValueError("main と新しい src の行が同じ場面でない")
@@ -1338,7 +1345,7 @@ def judge_bend(M, N):
             _it("B2s", f"曲がった紙: sig が違う場面の割合 {nd} / {len(N)} が {BEND_DIFF_LIMIT * 100:g}% 以下（KC3 の occ の値を借りた。根拠は弱い）",
                 "-", f"{100 * nd / max(len(N), 1):.2f}%", bool(N) and nd <= BEND_DIFF_LIMIT * len(N), f"<= {BEND_DIFF_LIMIT * 100:g}%"),
             _it("B3", f"曲がった紙: 同じ場面 {len(SN)} / {len(N)} で pose_cov の 6x6 の不一致 / {len(SN)}。同じ場面が 0 件は不合格", "-", str(badc), badc == 0 and bool(SN)),
-            _it("B3d", f"曲がった紙: 違う場面 {nd} 枚の回転の被覆が main -0.05 以上（30 枚未満は判定なし）", _f3(cdm) if nd else "nan", (_f3(cdn) if nd else "nan") + ("" if judged else "（判定なし）"),
+            _it("B3d", f"曲がった紙: 違う場面 {nd} 枚（used に限らない）の回転の被覆が main -0.05 以上（30 枚未満は判定なし）", _f3(cdm) if nd else "nan", (_f3(cdn) if nd else "nan") + ("" if judged else "（判定なし）"),
                 (cdn >= cdm - 0.05) if judged else None, ">= main - 0.05"),
             _it("B3b", f"曲がった紙: 印が変わった画像（報告）と、印あり → なしの数 / {len(N)}", "-", f"変化 {chg}、印あり → なし {off}", off == 0 and bool(N))]
 

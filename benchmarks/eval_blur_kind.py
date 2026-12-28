@@ -708,7 +708,7 @@ def gained_dets(a, b):
 def ham_balance(Rm, Rn, Dm=None, Dn=None, sets=SETS):
     """K6 (#263): the change of the hamming distance (the corrections) of the same detections, counted for a user who allows h = 0 or 1.
     The pairs (a det of main and the det of the same id of the new tree, by `match_dets`) over the sets and, with Dm and Dn, over the dark-edge scenes,
-    and the detections the new tree gained whose id is the shown tag. lose(h) = main <= h and new > h; gain(h) = the pairs the other way round
+    and the detections the new tree gained whose id is the shown tag and that main did not read in the scene (a second det of an id main read does not count; one id counts once). lose(h) = main <= h and new > h; gain(h) = the pairs the other way round
     plus the gained detections with hamming <= h. Returns (pairs, gained, {h: (lose, gain)}, the first scenes that lose)."""
     pairs = gained = 0
     lose, gain, where = {0: 0, 1: 0}, {0: 0, 1: 0}, []
@@ -726,11 +726,15 @@ def ham_balance(Rm, Rn, Dm=None, Dn=None, sets=SETS):
                     where.append(f"{name} id {x[0][0]} hamming {x[0][1]} -> {y[0][1]} (h = {h})")
                 elif y[0][1] <= h < x[0][1]:
                     gain[h] += 1
+        ids_a = {x[0][0] for x in a["dets"]}
+        new_hams = {}
         for y in gained_dets(a["dets"], b["dets"]):
-            if y[0][0] == a["tid"]:
-                gained += 1
-                for h in (0, 1):
-                    gain[h] += y[0][1] <= h
+            if y[0][0] == a["tid"] and y[0][0] not in ids_a:       # main がその場面で読んでいない、見せたタグだけ。同じ ID は 1 つと数える（hamming は大きいほう）
+                new_hams[y[0][0]] = max(new_hams.get(y[0][0], 0), y[0][1])
+        for hm in new_hams.values():
+            gained += 1
+            for h in (0, 1):
+                gain[h] += hm <= h
     return pairs, gained, {h: (lose[h], gain[h]) for h in (0, 1)}, where[:10]
 
 

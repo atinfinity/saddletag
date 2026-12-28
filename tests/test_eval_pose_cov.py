@@ -831,6 +831,16 @@ def test_explain_gl_needs_every_other_detection_to_be_explained():
     assert ev._explain(lost) is None
     line = _dkrow([[9, 0, "l", "k"]], [[9, 0, "l", "k2"], [7, 0, "l", "g"]])         # 残りが直線の動きなら説明できる
     assert ev._explain(line) == "gl"
+    dup = _dkrow([[7, 0, "i", "h"]], [[7, 0, "i", "h"], [7, 0, "s", "z"]])           # 見せたタグの 2 つ目の検出: 変更前と同じく説明できない
+    assert ev._explain(dup) is None
+    dup1 = _dkrow([[7, 0, "i", "h"]], [[7, 0, "i", "h"], [7, 1, "s", "z"]])           # hamming が違えば、変更前の条件では "gl"（そのまま）
+    assert ev._explain(dup1) == "gl"
+    lay_moved = _dkrow([[8, 0, "l", "h"]], [[8, 0, "l", "h2"], [7, 0, "l", "g"]], vis=[7, 8], tid=None)
+    assert ev._explain(lay_moved) is None                                            # Layout: main の検出が全部そのまま残るときだけ
+    lay_ok = _dkrow([[8, 0, "l", "h"]], [[8, 0, "l", "h"], [7, 0, "l", "g"]], vis=[7, 8], tid=None)
+    assert ev._explain(lay_ok) == "gl"
+    lay_dup = _dkrow([[7, 0, "l", "h"]], [[7, 0, "l", "h"], [7, 0, "s", "z"]], vis=[7, 8], tid=None)
+    assert ev._explain(lay_dup) is None
     layout = _dkrow([[8, 0, "i", "h"]], [[8, 0, "i", "h2"], [7, 0, "l", "g"]], vis=[7, 8], tid=None)
     assert ev._explain(layout) is None                                               # Layout も同じ
 
@@ -873,6 +883,20 @@ def test_kh_passes_when_the_same_user_gets_a_tag_for_it():
     rows[0].update(dsig="x", dk=[[7, 1, "l", "g"]])
     rows[1].update(dsig="x", dk=[[7, 0, "l", "g"]])
     rows[1]["main"].update(dk=[], det=0)                                             # 新しく読めた（hamming 0、見せたタグ）
+    it = _by_id(ev.judge_what("tgt", rows, kc=True))["KH"]
+    assert it["ok"] is True and it["new"] == "h0 失う 1 得る 1、h1 失う 0 得る 1"
+
+
+def test_kh_does_not_count_a_second_detection_of_an_id_main_reads_as_gained():
+    """レビュー: main がその場面でもう読んでいる ID の 2 つ目の検出で、本当の損失を打ち消してはいけない。新に同じ ID が 2 つ増えても 1 と数える。"""
+    rows = _kh_rows()
+    rows[0].update(dsig="x", dk=[[7, 1, "l", "g"]])                                  # 0 → 1 で失う 1 件
+    rows[1].update(dsig="x", dk=[[7, 0, "i", "h"], [7, 0, "s", "z"]])               # main も ID 7 を読んでいる場面に、ID 7 をもう 1 つ
+    rows[1]["main"]["dk"] = [[7, 0, "i", "h"]]
+    it = _by_id(ev.judge_what("tgt", rows, kc=True))["KH"]
+    assert it["ok"] is False and it["new"] == "h0 失う 1 得る 0、h1 失う 0 得る 0"
+    rows[1].update(dk=[[7, 0, "l", "g"], [7, 0, "l", "g2"]])                          # main が読んでいない ID が 2 つ増えたときは 1 と数える
+    rows[1]["main"]["dk"] = []
     it = _by_id(ev.judge_what("tgt", rows, kc=True))["KH"]
     assert it["ok"] is True and it["new"] == "h0 失う 1 得る 1、h1 失う 0 得る 1"
 

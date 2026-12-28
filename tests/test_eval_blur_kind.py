@@ -702,14 +702,48 @@ def test_263_k6_a_tag_that_needs_a_correction_it_did_not_need_fails(tmp_path, ca
     assert "h0 失う 1 得る 0" in o.out
 
 
-def test_263_k6_passes_when_the_same_user_gets_a_tag_for_it(tmp_path, capsys):
-    def ham1(s, c, seed, i, row):
-        if _first(s, c, seed, i, "G"):
-            return _with(_row(s, c, seed, i, "line"), ham=1, extra=[_gained(3, 0)])       # the shown tag, a new detection with no correction
+def test_263_k6_passes_when_the_same_user_gets_a_tag_main_did_not_read(tmp_path, capsys):
+    """得るのは、main がその場面で読んでいない見せたタグだけ（別の場面で main が ID 3 を読めなかった）。"""
+    def lose(s, c, seed, i, row):
+        return _with(_row(s, c, seed, i, "line"), ham=1) if _first(s, c, seed, i, "G") else row
+
+    def main_misses(s, c, seed, i, row):
+        if s == "G" and c.name == E.conds_of(s)[0].name and seed == SEEDS[0] and i == 1:
+            row["dets"], row["tag"] = [], None
         return row
-    _both253(tmp_path, new_fix=ham1)
+    _both253(tmp_path, new_fix=lose, main_fix=main_misses)
     code, o = _sum253(tmp_path, capsys)
     assert code == 0 and "h0 失う 1 得る 1、h1 失う 0 得る 1" in o.out, o.out
+
+
+def test_263_k6_a_second_detection_of_an_id_main_reads_does_not_pay_for_a_loss(tmp_path, capsys):
+    """レビュー: main も ID 3 を読んでいる場面に ID 3 をもう 1 つ足しても、失う 1 件は打ち消せない（2 重検出は得るに数えない）。"""
+    def lose_and_double(s, c, seed, i, row):
+        if _first(s, c, seed, i, "G"):
+            return _with(_row(s, c, seed, i, "line"), ham=1, extra=[_gained(3, 0)])
+        return row
+    _both253(tmp_path, new_fix=lose_and_double)
+    code, o = _sum253(tmp_path, capsys)
+    assert code == 1 and "K6" in _failed_ids(o) and "h0 失う 1 得る 0" in o.out, o.out
+
+
+def test_263_k6_counts_the_dark_edge_pairs_too(tmp_path, capsys):
+    """暗い縁の場面で 0 → 1 になると K6 が落ちる（ham_balance から暗い縁を外すと、この対照は通ってしまう）。"""
+    args = ["sum", "--issue", "253", "--out", str(tmp_path), "--seeds", *map(str, SEEDS), "--skip-fp", "--skip-time"]
+    _both253(tmp_path)
+
+    def ham1(c, seed, i, row):
+        if "B9" in c.groups:
+            row = _de_row(c, seed, i, "line", z=0.1, rot=0.2)
+        if c.name == E.ev.CONDS[0].name and seed == SEEDS[0] and i == 0:
+            fp, k, *rest = row["dets"][0]
+            row["dets"] = [((fp[0], 1) + tuple(fp[2:]), k, *rest)]
+        return row
+    _de_files(tmp_path, new_fix=ham1)
+    code, o = E.main(args), capsys.readouterr()
+    k6 = [ln for ln in o.out.splitlines() if ln.startswith("K6 | ") and "(参考)" not in ln]
+    assert code == 1 and len(k6) == 1 and "暗い縁を含む" in k6[0] and "h0 失う 1 得る 0" in k6[0] and "外れ" in k6[0], o.out
+    assert any("(参考) 失う: de " in ln for ln in o.out.splitlines())
 
 
 def test_263_k6_counts_only_the_shown_tag_as_gained_and_h1_too(tmp_path, capsys):

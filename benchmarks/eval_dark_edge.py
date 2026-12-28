@@ -600,7 +600,7 @@ def judge(Rm, Rn, line_moves=False):
     if n_di == 0:
         raise DataError("B6: no dense isotropic detections to compare")
     rows.append(("B6", f"画像 {len(Rm)} 枚", "-", f"違い {len(bad)}、等方の四隅の動き最大 {worst:.2f} px (鞍点は最大 {worst_sad:.2f} px、等方 {n_di} 個)",
-                 ("直線と読んだタグは指紋が同じで四隅の動きは " + f"{CRIT['B6_line']:g} px 以下、等方 → 直線は許す、鞍点の四隅は動かない" if line_moves
+                 ("直線と読んだタグは指紋が同じで四隅の動きは " + f"{CRIT['B6_line']:g} px 以下、等方 → 直線は許す、等方 → サドル点は不良、鞍点の四隅は動かない" if line_moves
                   else "検出の指紋が同じ、直線ブレ・鞍点の四隅は動かない (動いた量は参考)"), not bad, float(len(bad))))
     notes += [f"B6 参考: {B6_show_fmt(m)}" for m in moved[:30]]
     return rows, notes, bad

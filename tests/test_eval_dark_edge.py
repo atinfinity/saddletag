@@ -566,7 +566,7 @@ def test_b4_passes_when_new_is_main_even_over_the_old_absolute_limit():
     """#263: main = new = +0.256 passes (the old limit 0.25 was crossed by chance and not by the change)."""
     r = _b4(0.256, 0.256)
     assert r[5] and "+0.256" in r[2] and "+0.256" in r[3]
-    assert _b4(0.39, 0.39)[5]
+    assert _b4(0.37, 0.37)[5]           # 0.03 under the cap
 
 
 def test_b4_fails_when_new_is_more_biased_than_main_allows():
@@ -584,9 +584,11 @@ def test_b4_still_fails_on_a_worse_90th_percentile():
             Rn[k]["tag"] = ("iso", 0.0, 0.5, 0.05)
             Rm[k]["tag"] = ("iso", 0.0, 0.5, 0.05)
     ks = sorted(k for k in Rn if k[0] == B4_COND)
-    for k in ks[:5]:
+    for k in ks[:2]:                                    # 2 of 12 big errors: the mean (+0.167) is inside the limit (0.28), only the 90th percentile is worse
         Rn[k]["tag"] = ("iso", 1.0, 0.5, 0.05)
-    assert not _b4_row(E.judge(Rm, Rn)[0], B4_COND)[5]
+    row = _b4_row(E.judge(Rm, Rn)[0], B4_COND)
+    assert "+0.167" in row[3] and "p90 0.000" in row[2] and not row[3].endswith("p90 0.000 (n 12)")
+    assert not row[5]
 
 
 def test_line_moves_counts_an_isotropic_read_that_became_a_saddle_point():
