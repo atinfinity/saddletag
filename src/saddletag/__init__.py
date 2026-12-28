@@ -2602,7 +2602,8 @@ class _Model:
         length, then one parabolic step each for direction, length and the base sigma.
         Keeps the result (sets self.L / self.theta, returns sigma) only if it explains the image better.
         `exists=True`: the caller only asks whether there is a line (a result or None). The search then stops at the first
-        coarse line that is clearly better (twice the margin asked for below) and leaves self.L / self.theta alone."""
+        coarse line that is clearly better (twice the margin asked for below), without setting self.L / self.theta: do not use
+        the model's line after such a call."""
         s0 = float(np.clip(0.6 * sigma_iso, sigma_min, sigma_iso))
         L0 = np.sqrt(max(24.0 * (sigma_iso ** 2 - s0 ** 2), 1.0))
         best = (-1.0, 0.0, 0.0)
