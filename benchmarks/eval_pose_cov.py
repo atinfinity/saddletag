@@ -356,6 +356,9 @@ def cmd_run(a):
     else:
         lo, hi = a.offset, a.offset + a.n
     _wait_lock()
+    for old in (a.out, a.out + ".meta.json"):       # 前の回の同じ名前の出力は、この run が作り直す（途中で落ちても古い jsonl が残らない）
+        if Path(old).exists():
+            Path(old).unlink()
     with open(a.out + ".part", "w") as f:       # 途中で止まった出力を、そろった出力と取り違えないように、終わってから名前を変える（batch --resume が使う）
         for i in range(lo, hi):
             cv2.setRNGSeed((a.seed * 100003 + i) % 2147483647)
@@ -370,6 +373,9 @@ def cmd_run(a):
             f.write(json.dumps(row) + "\n")
             f.flush()
     os.replace(a.out + ".part", a.out)
+    if main is not None:
+        Path(a.out + ".meta.json.part").write_text(json.dumps(a._meta))
+        os.replace(a.out + ".meta.json.part", a.out + ".meta.json")
     print(f"seed {a.seed} {a.what} scenes {lo}..{hi - 1}: {time.time() - t0:.0f} s -> {a.out}")
 
 
@@ -505,7 +511,7 @@ def cmd_table(a):
         else:
             ok, note = False, "（detect と Tracker.update の main との比が未測定）"
         allpass &= ok
-        print("| C11 | " + ", ".join(f"{k}={v:.4g}" for k, v in speed.items() if k != "calls") + note + " |"
+        print("| C11 | " + ", ".join(f"{k}={v:.4g}" for k, v in speed.items() if k != "calls" and not isinstance(v, str)) + note + " |"
               + " |" * len(seeds) + f" {'合格' if ok else '不合格'} |")
     else:
         print("| C11 | 未測定（--speed がない） |" + " |" * len(seeds))
@@ -662,6 +668,15 @@ def _hash_files(files):
     return h.hexdigest()[:12]
 
 
+TOOL_FILES = ("eval_pose_cov.py", "eval_bend_pose.py", "eval_fp_same.py")      # 道具の版の指紋に入れるファイル（benchmarks/ の中）
+
+
+def _tool_hash():
+    """道具（測る側と判定の側の benchmarks/ のファイル）の指紋。run の meta、speed・F1 の出力に入れ、cmp が今の道具と同じか確かめる。"""
+    d = Path(__file__).resolve().parent
+    return _hash_files({n: (d / n).read_bytes() for n in TOOL_FILES})
+
+
 def _git_files(rev):
     import subprocess
     repo = Path(__file__).resolve().parents[1]
@@ -701,8 +716,8 @@ def _setup_compare(a):
     if a.seed not in TUNING and not a.allow_seed:
         sys.exit(f"seed {a.seed} は調整用 {TUNING} にない。--allow-seed が要る")
     mod, meta = check_main(a.main_src, a.main_rev, a.allow_same)
-    meta.update(what=a.what, seed=a.seed, offset=a.offset, n=a.n, part=a.part, per=a.per)
-    Path(a.out + ".meta.json").write_text(json.dumps(meta))
+    meta.update(what=a.what, seed=a.seed, offset=a.offset, n=a.n, part=a.part, per=a.per, tool_hash=_tool_hash())
+    a._meta = meta          # meta は出力がそろったとき（cmd_run の最後）に jsonl のあとで置く。途中で落ちた回の出力を、そろったものと取り違えないため
     return mod
 
 
@@ -1758,6 +1773,11 @@ def run_trk(seed, i, what, main=None):
     return row
 
 
+def _scene_key(r):
+    """場面の鍵（種類・乱数・i・ID）。乱数をまとめた標本で、同じ i の別の場面が 1 つに数えられないように、場面を集合や辞書で数えるときはこれを使う。"""
+    return (r.get("what"), r.get("seed"), r["i"], r.get("tid"))
+
+
 def _trk_pairs(rows):
     """TRK_FROM 枚目以降の (新のフレーム, main のフレーム, 場面の行)。"""
     return [(a, b, r) for r in rows for a, b in list(zip(r["fr"], r["main"]["fr"]))[TRK_FROM:]]
@@ -1769,7 +1789,7 @@ def judge_trk(rows, label="Tracker", judged=True):
     TR1n: main で向きが正しく印なしだったフレームが、新で印なしの取り違えになった場面が 3 以下（main で印ありだったものは報告）。
     TR2: 事象（印なし・測った点・位置の誤差が見積もりの 8 倍超）のフレームが新で main の 1/4 以下（main が 8 件未満は「判定なし」）、新だけの事象の場面が 3 以下。
     TR3: main で対象でない検出のフレームで、Tracker.pose・pose_cov が変わった割合が 0.5% 以下、その中に回転 5 度超か奥行き 1 ポイント超の悪化で印なしが 0 件。
-    TR4: 向きが正しく印がないフレーム（detect が変わったフレーム）が新で main の 0.45 倍以上（main が 10 件未満は「判定なし」）。
+    TR4: 向きが正しく印がないフレーム（detect が変わった検出のある場面の、すべての比べるフレーム）が新で main の 0.45 倍以上（main が 10 件未満は「判定なし」）。
     TRn: 片方だけ検出が消えたフレーム・同じ ID が 2 つのフレームの数（報告）。比べるフレームが 0 件は「判定なし」。"""
     c = TRK_CRIT
     pr = _trk_pairs(rows)
@@ -1785,12 +1805,12 @@ def judge_trk(rows, label="Tracker", judged=True):
     its = [_it("TR1", f"{label}{tag}: 向きの取り違えで印がないフレーム（Tracker.pose。{TRK_FROM + 1} 枚目以降。比べるフレーム {len(F)}）が新で main の {c['tr1_ratio']} 倍以下。main が {c['tr1_main']} 件未満は「判定なし」。新だけ {s_only}",
                str(sm), str(sn), gate(sn <= c["tr1_ratio"] * sm) if sm >= c["tr1_main"] else None, f"<= main x {c['tr1_ratio']}", na=judged and (na or sm < c["tr1_main"])),
            ]
-    n1 = {r["i"]: 1 for a, b, r in F if good(b) and swap(a)}
-    n1f = {r["i"]: 1 for a, b, r in F if b["amb"] and swap(a)}
+    n1 = {_scene_key(r) for a, b, r in F if good(b) and swap(a)}
+    n1f = {_scene_key(r) for a, b, r in F if b["amb"] and swap(a)}
     its.append(_it("TR1n", f"{label}{tag}: main で向きが正しく印なしだったフレームが、新で印なしの取り違えになった場面が {c['tr1n']} 以下（main で印ありだったものが印なしの取り違えになった場面は報告: {len(n1f)}）",
                    "-", str(len(n1)), gate(len(n1) <= c["tr1n"]) if not na else None, f"<= {c['tr1n']} 場面", na=judged and na))
     em, en = sum(ev(b) for a, b, r in F), sum(ev(a) for a, b, r in F)
-    eo = {r["i"] for a, b, r in F if ev(a) and not ev(b)}
+    eo = {_scene_key(r) for a, b, r in F if ev(a) and not ev(b)}
     if len(eo) > c["tr2_only"]:
         v2 = False
     elif em < c["tr2_main"]:
@@ -1807,9 +1827,10 @@ def judge_trk(rows, label="Tracker", judged=True):
     its.append(_it("TR3", f"{label}{tag}: main で対象でない検出のフレーム（{len(N)}）で Tracker.pose・pose_cov が変わった割合が {c['tr3_frac']:.1%} 以下（{len(ch)}）、"
                    f"その中の回転 5 度超か奥行き 1 ポイント超の悪化で印なしが 0 件（{len(wo)}）", "-", f"{len(ch)} / {len(N)}、悪化で印なし {len(wo)}",
                    gate(frac <= c["tr3_frac"] and not wo) if N else None, f"<= {c['tr3_frac']:.1%}・印なしの悪化 0", na=judged and not N))
-    C = [(a, b) for a, b, r in F if a["dsig"] != b["dsig"]]
+    chg_sc = {_scene_key(r) for a, b, r in F if a["dsig"] != b["dsig"]}
+    C = [(a, b) for a, b, r in F if _scene_key(r) in chg_sc]
     gm, gn = sum(good(b) for a, b in C), sum(good(a) for a, b in C)
-    its.append(_it("TR4", f"{label}{tag}: detect が変わったフレーム（{len(C)}）の、向きが正しく印がないフレームが新で main の {c['tr4_ratio']} 倍以上。main が {c['tr4_main']} 件未満は「判定なし」",
+    its.append(_it("TR4", f"{label}{tag}: 変わった検出のある場面（{len(chg_sc)} 場面。比べるフレーム {len(C)}）の、向きが正しく印がないフレームが新で main の {c['tr4_ratio']} 倍以上。main が {c['tr4_main']} 件未満は「判定なし」",
                    str(gm), str(gn), gate(gn >= c["tr4_ratio"] * gm) if gm >= c["tr4_main"] else None, f">= main x {c['tr4_ratio']}", na=judged and (na or gm < c["tr4_main"])))
     lost_new = sum(not a.get("ok") and bool(b.get("ok")) for a, b, r in pr)
     lost_main = sum(bool(a.get("ok")) and not b.get("ok") for a, b, r in pr)
@@ -2075,7 +2096,64 @@ def cmp_json(meta, items, per_seed, calib=None):
                 per_seed={w: {str(sd): [{k: v for k, v in it.items() if k != "notes"} for it in its] for sd, its in d.items()} for w, d in per_seed.items()})
 
 
+def _check_inputs(a, tf):
+    """cmp --target-fix（#256）: 読む jsonl のすべてが、同じ src・同じ道具で作られ、予定の job が全部そろっていることを確かめる（足りなければ止める）。
+    1) meta の道具の指紋（tool_hash）が今の道具と同じ。違うときは --allow-tool-diff（--tuning のときだけ。測る側が同じと分かっている調整用の記録を読む）。
+    2) meta の main・新の src を今もう一度見た指紋が、meta の指紋と同じ（測ったあとに src が変わっていない）。
+    3) 同じ（種類, 乱数）の部分（part k/N）が 0..N-1 全部あり、行数が予定どおり。--partial でなければ TF_WHATS の全種類が全乱数にそろっている。"""
+    metas = {f: json.loads(Path(str(f) + ".meta.json").read_text()) for f in a.files}
+    cur = _tool_hash()
+    stale = [Path(f).name for f, m in metas.items() if m.get("tool_hash") != cur]
+    if stale:
+        if not (getattr(a, "allow_tool_diff", False) and a.tuning):
+            sys.exit(f"道具の指紋が今と違う（今 {cur}、違う記録 {len(stale)} 件: {' '.join(stale[:3])}）。同じ道具で流し直す（測る側が同じと分かっている調整用の記録だけ --allow-tool-diff --tuning）")
+        print(f"注意: 道具の指紋が違う記録 {len(stale)} / {len(metas)} 件を --allow-tool-diff で読んだ（調整用だけ。最終では使えない）")
+    seen = {}
+    for m in metas.values():
+        for k, h in (("main_src", "main_hash"), ("new_src", "new_hash")):
+            if m[k] not in seen:
+                try:
+                    seen[m[k]] = _hash_files(_tree_files(m[k]))
+                except OSError:
+                    seen[m[k]] = "ない"
+            if seen[m[k]] != m[h]:
+                sys.exit(f"{k} {m[k]} の今の指紋 {seen[m[k]]} が、測ったときの {m[h]} と違う（測ったあとに src が変わった）")
+    parts = {}
+    for f, m in metas.items():
+        n_rows = sum(1 for line in open(f) if line.strip())
+        pk, pn = (int(v) for v in m["part"].split("/")) if m.get("part") else (0, 1)
+        want = m["n"] * (pk + 1) // pn - m["n"] * pk // pn
+        if n_rows != want:
+            sys.exit(f"{Path(f).name}: 行数 {n_rows} が予定 {want} と違う（途中で落ちた回の出力）")
+        parts.setdefault((m["what"], m["seed"]), []).append((pk, pn, m["n"]))
+    for key, v in parts.items():
+        if len({(pn, n) for _, pn, n in v}) != 1 or sorted(k for k, _, _ in v) != list(range(v[0][1])):
+            sys.exit(f"{key[0]} seed {key[1]}: 部分がそろっていない（{sorted(v)}）。予定の job が全部ない、または別の分け方の出力が混ざっている")
+    if not getattr(a, "partial", False):
+        seeds = {sd for _, sd in parts}
+        miss = [f"{w}:{sd}" for w in TF_WHATS for sd in sorted(seeds) if (w, sd) not in parts]
+        if miss:
+            sys.exit(f"予定の job が足りない: {' '.join(miss[:10])}（一部だけの確認は --partial）")
+        if not a.bend:
+            sys.exit("bend（曲がった紙）がない。batch の --what に bend を入れて --bend を付ける（一部だけの確認は --partial）")
+
+
+def _check_speed(a, meta, files):
+    """cmp --target-fix --speed: speed の出力の main・新の src と道具の指紋が、読んだ run と同じことを確かめる。"""
+    cur = _tool_hash()
+    for f in files:
+        sp = json.loads(Path(f).read_text())
+        if (sp.get("main_hash"), sp.get("new_hash")) != (meta["main_hash"], meta["new_hash"]):
+            sys.exit(f"{f}: speed を測った src の指紋 {sp.get('main_hash')}/{sp.get('new_hash')} が run の {meta['main_hash']}/{meta['new_hash']} と違う（古い測定。測り直す）")
+        if sp.get("tool_hash") != cur and not (getattr(a, "allow_tool_diff", False) and a.tuning):
+            sys.exit(f"{f}: speed の道具の指紋 {sp.get('tool_hash')} が今 {cur} と違う")
+
+
 def cmd_cmp(a):
+    if getattr(a, "target_fix", False):
+        if a.kind_changes:
+            sys.exit("--target-fix と --kind-changes は同時に使えない（どちらも完全一致を緩める。別々に判定する）")
+        _check_inputs(a, True)
     rows, meta = _load_cmp(a.files)
     if meta["same"] and not a.expect_same:
         sys.exit("main と新しい src の内容が同じ（取り違えの疑い）。main 対 main の確認なら --expect-same")
@@ -2141,6 +2219,8 @@ def cmd_cmp(a):
         print(f"\n## bend（seed {bs}、{len(Nr)} 場面）\n" + "\n".join(render_items(its)))
         allit += its
     if a.speed:
+        if tf:
+            _check_speed(a, meta, a.speed)
         its = judge_speed([json.loads(Path(f).read_text()) for f in a.speed], tf)
         print("\n## speed\n" + "\n".join(render_items(its)))
         allit += its
@@ -2165,7 +2245,7 @@ def cmd_cmp(a):
     return 0 if (ok and not hard) or a.expect_same else 1
 
 
-def _part_done(outf, want, hashes):
+def _part_done(outf, want, hashes, allow_tool_diff=False):
     """batch --resume: 部分の出力 outf が、want 行そろい、meta の src の指紋が今の（main, 新）と同じなら True。指紋が違えば止める（途中で src を変えた）。"""
     mp = Path(str(outf) + ".meta.json")
     if not (outf.exists() and mp.exists()):
@@ -2173,6 +2253,8 @@ def _part_done(outf, want, hashes):
     meta = json.loads(mp.read_text())
     if (meta["main_hash"], meta["new_hash"]) != hashes:
         sys.exit(f"{outf.name}: 出力を作ったときの src の指紋が今と違う（{meta['main_hash']}/{meta['new_hash']} と {hashes[0]}/{hashes[1]}）。src を変えたら別の出力先で最初から")
+    if meta.get("tool_hash") != _tool_hash() and not allow_tool_diff:
+        sys.exit(f"{outf.name}: 出力を作ったときの道具の指紋 {meta.get('tool_hash')} が今 {_tool_hash()} と違う。道具を変えたら別の出力先で最初から")
     return sum(1 for line in open(outf) if line.strip()) == want
 
 
@@ -2181,6 +2263,8 @@ def cmd_batch(a):
     import subprocess
     if not 1 <= a.jobs <= 3:
         sys.exit("--jobs は 1〜3")
+    if a.allow_tool_diff and any(sd not in TUNING for sd in a.seeds):
+        sys.exit("--allow-tool-diff は調整用の乱数だけ（最終では使えない）")
     out = Path(a.outdir)
     out.mkdir(parents=True, exist_ok=True)
     bench = Path(__file__).resolve().parent
@@ -2209,7 +2293,7 @@ def cmd_batch(a):
             parts = max(1, -(-n // (CMP_PER_PART_TF if a.target_fix else CMP_PER_PART)[what]))
             for k in range(parts):
                 outf = out / f"{what}_{sd}_{k}of{parts}.jsonl"
-                if a.resume and _part_done(outf, n * (k + 1) // parts - n * k // parts, hashes):
+                if a.resume and _part_done(outf, n * (k + 1) // parts - n * k // parts, hashes, a.allow_tool_diff):
                     skipped += 1
                     continue
                 cmd = [sys.executable, str(Path(__file__).resolve()), "run", "--what", what, "--seed", str(sd), "--n", str(n), "--part", f"{k}/{parts}",
@@ -2279,8 +2363,10 @@ def _speed(a):
     rng = np.random.default_rng(a.seed)
     tp, tc, mp, mc = [], [], [], []
     sm = None
+    fp = dict(tool_hash=_tool_hash(), new_hash=_hash_files(_tree_files(Path(st.__file__).resolve().parents[1])))
     if a.main_src:
         sm, _meta = check_main(a.main_src, a.main_rev, a.allow_same)
+        fp.update(main_hash=_meta["main_hash"], new_hash=_meta["new_hash"])
     for i in range(a.n):
         px = float(rng.choice([30, 55, 130]))
         tid, R0, t0 = _draw(rng, px, float(rng.choice(TILT)), 1.0, 2, 110.0)
@@ -2301,7 +2387,7 @@ def _speed(a):
                 lp.append((a1 - a0) * 1000)
                 lc.append((a2 - a1) * 1000)
     out = dict(calls=len(tp), poses_ms=float(np.median(tp)), pose_cov_ms=float(np.median(tc)),
-               extra_ms=float(np.median(tc) - np.median(tp)))
+               extra_ms=float(np.median(tc) - np.median(tp)), **fp)       # fp: main・新の src と道具の指紋（cmp が今の測定と同じか確かめる）
     if mp:
         out.update(main_poses_ms=float(np.median(mp)), main_pose_cov_ms=float(np.median(mc)), main_extra_ms=float(np.median(mc) - np.median(mp)))
     if a.main_src:
@@ -2397,6 +2483,8 @@ def main():
     c.add_argument("--kind-changes", action="store_true", help="#253: E1〜E3・X1・X2 を detect の指紋が前と同じ場面だけで判定し、違う場面の数とその c95 を報告する。XB1 は常に判定する")
     c.add_argument("--target-fix", action="store_true", help="#256: 対象の検出（密な合わせ込みを捨てた検出）が変わってよい判定にする。--kind-changes とは同時に使えない。"
                    "tgt・shade・occs・trk・trks は --target-fix のときだけ #256 の項目で判定する")
+    c.add_argument("--partial", action="store_true", help="--target-fix: 予定の job が全部そろっていなくても読む（一部だけの確認用。判定には使わない）")
+    c.add_argument("--allow-tool-diff", action="store_true", help="--target-fix --tuning: 道具の指紋が違う記録も読む（測る側が同じと分かっている調整用の記録だけ。最終では使えない）")
     c.add_argument("--write", action="store_true", help="benchmarks/results/pose_cov.json に書く")
     c.add_argument("--expect-same", action="store_true", help="main 対 main の確認: 誤差の値の差が 0 であること")
     b = sub.add_parser("batch", help="対比つきの run を約 1 分ずつに分けて 3 本まで並列に回す")
@@ -2415,6 +2503,7 @@ def main():
     b.add_argument("--allow-seed", action="store_true")
     b.add_argument("--dry", action="store_true", help="コマンドを出すだけ")
     b.add_argument("--target-fix", action="store_true", help="#256: 場面数の既定と 1 回の場面数を --target-fix の値にする")
+    b.add_argument("--allow-tool-diff", action="store_true", help="--resume: 道具の指紋が違う記録も、そろっていれば飛ばす（調整用の乱数だけ。最終では使えない）")
     b.add_argument("--resume", action="store_true", help="出力がそろっている部分は回さず、続きから回す（src が変わっていたら止める）")
     a = ap.parse_args()
     r = {"run": cmd_run, "table": cmd_table, "speed": cmd_speed, "cmp": cmd_cmp, "batch": cmd_batch}[a.cmd](a)

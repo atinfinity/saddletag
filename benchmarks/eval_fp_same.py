@@ -105,7 +105,9 @@ def gen_scenes(seed, n):
 
 def cmd_gen(a):
     rows = gen_blurkind(a.seed, a.n, a.mirror_n) + gen_shake(a.shake_n) + gen_uneven(a.uneven_n) + gen_scenes(a.seed, a.scenes_n)
-    json.dump(dict(src=str(Path(st.__file__).resolve().parent), rows=rows), open(a.out, "w"))
+    import eval_pose_cov as pc
+    src = Path(st.__file__).resolve().parent
+    json.dump(dict(src=str(src), src_hash=pc._hash_files(pc._tree_files(src.parent)), tool_hash=pc._tool_hash(), rows=rows), open(a.out, "w"))
     print(f"{len(rows)} 枚 / 検出あり {sum(bool(r[1]) for r in rows)} 枚 -> {a.out}")
 
 
@@ -117,9 +119,24 @@ def diff_rows(A, B):
     return len(names), len(bad), bad
 
 
+def _die(msg):
+    """F1 を判定できない（取り違え・古い形）は終了コード 2。F1 の不合格（検出が違う）は 1。"""
+    print(msg, file=sys.stderr)
+    sys.exit(2)
+
+
 def cmd_diff(a):
     """F1 は誤検出用の画像（scene 以外）で検出が 1 枚も違わないこと。scene（タグのある場面）は報告だけ（対象の検出は変わってよく、pose_cov の評価の E0 が見る）。"""
-    A, B = json.load(open(a.a))["rows"], json.load(open(a.b))["rows"]
+    JA, JB = json.load(open(a.a)), json.load(open(a.b))
+    if not (JA.get("src_hash") and JB.get("src_hash") and JA.get("tool_hash")):
+        _die("F1: gen の出力に src・道具の指紋がない（古い形。流し直す）")
+    if JA["tool_hash"] != JB["tool_hash"]:
+        _die("F1: main と新で道具の指紋が違う")
+    if a.main_hash and a.new_hash and (JA["src_hash"], JB["src_hash"]) != (a.main_hash, a.new_hash):
+        _die(f"F1: 測った src の指紋 {JA['src_hash']}/{JB['src_hash']} が、run の {a.main_hash}/{a.new_hash} と違う（古い結果か取り違え）")
+    if JA["src_hash"] == JB["src_hash"]:
+        _die("F1: main と新の src の内容が同じ（取り違えの疑い）")
+    A, B = JA["rows"], JB["rows"]
     keep = lambda R, sc: [r for r in R if r[0].startswith("scene") == sc]
     n, nb, bad = diff_rows(keep(A, False), keep(B, False))
     ns, nsb, sbad = diff_rows(keep(A, True), keep(B, True))
@@ -145,6 +162,8 @@ def main():
     d = sp.add_parser("diff")
     d.add_argument("a")
     d.add_argument("b")
+    d.add_argument("--main-hash", default="", help="main の src の指紋（run の meta の main_hash）。あれば F1 の gen がその src のものか確かめる")
+    d.add_argument("--new-hash", default="", help="新しい src の指紋（run の meta の new_hash）")
     a = ap.parse_args()
     {"gen": cmd_gen, "diff": cmd_diff}[a.cmd](a)
 

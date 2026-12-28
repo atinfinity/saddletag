@@ -1,5 +1,5 @@
 """#256: benchmarks/eval_pose_cov.py の --target-fix の判定（K・G・H・OR・Tracker の段）。
-悪い変更が不合格になること、標本が空・少ないときに合格にならない（判定なし）ことを確かめる。scipy と pupil_apriltags は要らない（場面を作るもの以外）。
+悪い変更が不合格になること、標本が空・少ないときに合格にならない（判定なし）ことを確かめる。CI にないパッケージは要らない（場面を作るもの以外）。
 境目の値は、しきい値から離して作る（x86 と arm で浮動小数点が少し違っても同じ答えになるように）。"""
 import importlib.util
 import pathlib
@@ -347,12 +347,39 @@ def test_tr3_outside_changes_are_nearly_zero_and_never_worse_without_a_flag():
     assert _by(ev.judge_trk(_tr(n, worse_f, main_f)))["TR3"]["ok"] is True                               # 印があれば数えない
 
 
-def test_tr4_detections_that_changed_keep_enough_right_unflagged_frames():
-    chg = lambda good: (lambda k: _fr(dsig="b", amb=not (k < good)))
-    assert _by(ev.judge_trk(_tr(12, chg(9))))["TR4"]["ok"] is True                                       # 9 / 12 = 0.75
-    assert _by(ev.judge_trk(_tr(12, chg(3))))["TR4"]["ok"] is False                                      # 0.25
-    few = _by(ev.judge_trk(_tr(5, chg(5))))["TR4"]
-    assert few["ok"] is None and few["na"]
+def test_tr4_scenes_with_a_changed_detection_keep_enough_right_unflagged_frames():
+    def rows(n, good_scenes):
+        """n 場面すべてで detect が変わり（3 枚目）、新は good_scenes 場面だけ向きが正しく印なし（3・4 枚目とも）。"""
+        out = []
+        for k in range(n):
+            amb = k >= good_scenes
+            out.append(_trow([_fr(), _fr(), _fr(dsig="b", amb=amb), _fr(amb=amb)], [_fr()] * 4, i=k))
+        return out
+    assert _by(ev.judge_trk(rows(12, 9)))["TR4"]["ok"] is True                                           # 18 / 24 = 0.75
+    assert _by(ev.judge_trk(rows(12, 3)))["TR4"]["ok"] is False                                          # 6 / 24 = 0.25
+    few = _by(ev.judge_trk(rows(4, 4)))["TR4"]
+    assert few["ok"] is None and few["na"]                                                               # main が 10 件未満
+    only_changed_scenes = rows(12, 3) + [_trow([_fr()] * 4, [_fr()] * 4, i=100 + k) for k in range(40)]
+    assert _by(ev.judge_trk(only_changed_scenes))["TR4"]["ok"] is False                                  # 変わった検出のない場面は数えない（薄まらない）
+
+
+def test_tr1n_and_tr2_count_scenes_across_seeds_separately():
+    """乱数 777 と 778 の同じ i は別の場面（鍵が i だけだと 4 場面が 2 場面に数えられ、上限 3 を通ってしまった）。"""
+    def two_seeds(new_fn, main_fn, n_seeds=2, per_seed=2):
+        out = []
+        for sd in (777, 778)[:n_seeds]:
+            for i in range(per_seed):
+                r = _trow([_fr(), _fr(), new_fn(), _fr()], [_fr(), _fr(), main_fn(), _fr()], i=i)
+                r["seed"] = sd
+                out.append(r)
+        return out
+    it = _by(ev.judge_trk(two_seeds(lambda: _fr(**SWAP), _fr)))
+    assert it["TR1n"]["new"] == "4" and it["TR1n"]["ok"] is False                                        # 4 場面 > 3
+    it = _by(ev.judge_trk(two_seeds(lambda: _fr(z=9.0), lambda: _fr(amb=True))))
+    assert "新だけの事象の場面が 3 以下（4）" in it["TR2"]["text"] and it["TR2"]["ok"] is False
+    it = _by(ev.judge_trk(two_seeds(lambda: _fr(**SWAP), lambda: _fr(amb=True))))
+    assert "報告: 4" in it["TR1n"]["text"]
+    assert ev._scene_key(dict(what="trk", seed=1, i=5, tid=2)) != ev._scene_key(dict(what="trk", seed=2, i=5, tid=2))
 
 
 def test_trn_counts_lost_and_duplicate_frames_and_empty_is_not_judged():
@@ -404,11 +431,7 @@ def test_default_mode_still_judges_tgt_and_shade_the_old_way():
 
 
 def test_target_fix_and_kind_changes_do_not_mix(tmp_path):
-    import json
-    f = tmp_path / "a.jsonl"
-    f.write_text(json.dumps(_r(0)))
-    (tmp_path / "a.jsonl.meta.json").write_text(json.dumps(dict(main_hash="a", new_hash="b", same=False, main_src="m", new_src="n", main_rev="")))
-    a = type("A", (), dict(files=[str(f)], expect_same=False, tuning=True, diff_rev="", bend="", speed=[], write=False, kind_changes=True, target_fix=True))()
+    a = _cmp_args(tmp_path, [_r(0)], kind_changes=True)
     with pytest.raises(SystemExit, match="同時に使えない"):
         ev.cmd_cmp(a)
 
@@ -581,18 +604,164 @@ def test_soft_na_does_not_stop_the_merge_but_hard_na_does():
     assert ev.na_ids(its, False) == ["A"] and ev.na_ids(its, True) == ["B"] and ev.na_ids(its) == ["A", "B"]
 
 
-def _cmp_args(tmp_path, rows, **kw):
+def _meta(**kw):
+    return dict(dict(main_hash="h", new_hash="h", same=False, main_src="m", new_src="n", main_rev="", what="shade", seed=1, offset=0, n=40, part="",
+                     tool_hash=ev._tool_hash()), **kw)
+
+
+def _cmp_args(tmp_path, rows, meta=None, name="a.jsonl", **kw):
     import json
-    f = tmp_path / "a.jsonl"
+    f = tmp_path / name
     f.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
-    (tmp_path / "a.jsonl.meta.json").write_text(json.dumps(dict(main_hash="a", new_hash="b", same=False, main_src="m", new_src="n", main_rev="")))
-    return type("A", (), dict(dict(files=[str(f)], expect_same=False, tuning=True, diff_rev="", bend="", speed=[], write=False, kind_changes=False, target_fix=True), **kw))()
+    (tmp_path / (name + ".meta.json")).write_text(json.dumps(meta or _meta(n=len(rows))))
+    return type("A", (), dict(dict(files=[str(f)], expect_same=False, tuning=True, diff_rev="", bend="", speed=[], write=False, kind_changes=False,
+                                   target_fix=True, partial=True), **kw))()
 
 
-def test_cmp_target_fix_shows_unmeasured_t2_e7_and_never_says_all_passed(tmp_path, capsys):
+@pytest.fixture
+def fake_trees(monkeypatch):
+    """meta の src の今の指紋が、いつも meta の指紋 h と同じ、という状態にする。"""
+    monkeypatch.setattr(ev, "_tree_files", lambda src: {})
+    monkeypatch.setattr(ev, "_hash_files", lambda files: "h")
+
+
+def test_cmp_target_fix_shows_unmeasured_t2_e7_and_never_says_all_passed(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(ev, "_check_inputs", lambda a, tf: None)
     rows = [_r(i, what="shade", changed=False, target=False) for i in range(40)]
     rc = ev.cmd_cmp(_cmp_args(tmp_path, rows))
     out = capsys.readouterr().out
     assert rc == 1 and "未測定" in out and "全部合格" not in out
     assert any(line.startswith("| E7 ") and "判定なし" in line for line in out.splitlines())
     assert any(line.startswith("| T2 ") and "判定なし" in line for line in out.splitlines())
+
+
+# ---- 古い結果・足りない job を読まない（再レビュー）
+def _chk(tmp_path, **kw):
+    ev._check_inputs(_cmp_args(tmp_path, [_r(i, what="shade") for i in range(40)], **kw), True)
+
+
+def test_check_inputs_passes_for_a_complete_matching_set(tmp_path, fake_trees):
+    _chk(tmp_path)
+
+
+def test_check_inputs_stops_when_the_tool_differs_unless_allowed_for_tuning(tmp_path, fake_trees, capsys):
+    old = _meta(n=40)
+    old["tool_hash"] = "old"
+    with pytest.raises(SystemExit, match="道具の指紋"):
+        _chk(tmp_path, meta=old)
+    with pytest.raises(SystemExit, match="道具の指紋"):
+        _chk(tmp_path, meta=old, allow_tool_diff=True, tuning=False)                  # 最終では使えない
+    del old["tool_hash"]                                                              # 道具の指紋のない古い記録も同じ
+    with pytest.raises(SystemExit, match="道具の指紋"):
+        _chk(tmp_path, meta=old)
+    _chk(tmp_path, meta=old, allow_tool_diff=True)
+    assert "--allow-tool-diff" in capsys.readouterr().out
+
+
+def test_check_inputs_stops_when_src_changed_after_the_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(ev, "_tree_files", lambda src: {})
+    monkeypatch.setattr(ev, "_hash_files", lambda files: "changed")
+    with pytest.raises(SystemExit, match="src が変わった"):
+        _chk(tmp_path)
+
+
+def test_check_inputs_stops_for_missing_parts_short_files_and_missing_kinds(tmp_path, fake_trees):
+    with pytest.raises(SystemExit, match="行数"):
+        ev._check_inputs(_cmp_args(tmp_path, [_r(i, what="shade") for i in range(10)], meta=_meta(n=40)), True)       # 途中で落ちた回
+    with pytest.raises(SystemExit, match="部分がそろっていない"):
+        ev._check_inputs(_cmp_args(tmp_path, [_r(i, what="shade") for i in range(20)], meta=_meta(n=40, part="1/2")), True)        # 0/2 がない
+    with pytest.raises(SystemExit, match="予定の job が足りない"):
+        ev._check_inputs(_cmp_args(tmp_path, [_r(i, what="shade") for i in range(40)], partial=False), True)
+    full = _cmp_args(tmp_path, [_r(i, what="shade") for i in range(40)], partial=True)
+    full.partial = False
+    full.bend = "x"
+    with pytest.raises(SystemExit, match="予定の job が足りない"):
+        ev._check_inputs(full, True)                                                    # 種類が 1 つしかない
+
+
+def test_check_inputs_stops_without_bend_when_all_kinds_are_present(tmp_path, fake_trees, monkeypatch):
+    import json
+    files = []
+    for w in ev.TF_WHATS:
+        f = tmp_path / f"{w}.jsonl"
+        f.write_text(json.dumps(_r(0)) + "\n")
+        (tmp_path / f"{w}.jsonl.meta.json").write_text(json.dumps(_meta(what=w, n=1)))
+        files.append(str(f))
+    a = type("A", (), dict(files=files, tuning=True, bend="", partial=False))()
+    with pytest.raises(SystemExit, match="bend"):
+        ev._check_inputs(a, True)
+    a.bend = "x"
+    ev._check_inputs(a, True)
+
+
+def test_speed_json_must_come_from_the_same_src_and_tool(tmp_path):
+    import json
+    meta = _meta()
+    a = type("A", (), dict(tuning=True))()
+    good = dict(extra_ms=0.1, main_hash="h", new_hash="h", tool_hash=ev._tool_hash())
+    f = tmp_path / "s.json"
+    f.write_text(json.dumps(good))
+    ev._check_speed(a, meta, [str(f)])
+    for k, v in (("new_hash", "x"), ("main_hash", "x"), ("tool_hash", "x")):
+        f.write_text(json.dumps(dict(good, **{k: v})))
+        with pytest.raises(SystemExit, match="speed"):
+            ev._check_speed(a, meta, [str(f)])
+    f.write_text(json.dumps(dict(extra_ms=0.1)))                                        # 指紋のない古い形
+    with pytest.raises(SystemExit, match="speed"):
+        ev._check_speed(a, meta, [str(f)])
+
+
+def test_part_done_needs_meta_and_the_same_src_and_tool(tmp_path):
+    import json
+    out = tmp_path / "p.jsonl"
+    out.write_text("{}\n{}\n")
+    assert ev._part_done(out, 2, ("h", "h")) is False                                    # meta がない = そろっていない
+    mp = tmp_path / "p.jsonl.meta.json"
+    mp.write_text(json.dumps(dict(main_hash="h", new_hash="h", tool_hash=ev._tool_hash())))
+    assert ev._part_done(out, 2, ("h", "h")) is True and ev._part_done(out, 3, ("h", "h")) is False
+    with pytest.raises(SystemExit, match="src の指紋"):
+        ev._part_done(out, 2, ("h", "other"))
+    mp.write_text(json.dumps(dict(main_hash="h", new_hash="h", tool_hash="old")))
+    with pytest.raises(SystemExit, match="道具の指紋"):
+        ev._part_done(out, 2, ("h", "h"))
+    assert ev._part_done(out, 2, ("h", "h"), True) is True
+
+
+def test_run_leaves_no_old_output_when_it_crashes(tmp_path, monkeypatch):
+    out = tmp_path / "x.jsonl"
+    out.write_text("old\n")
+    (tmp_path / "x.jsonl.meta.json").write_text("{}")
+    monkeypatch.setattr(ev, "run_single", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(ev, "_setup_compare", lambda a: setattr(a, "_meta", {"x": 1}) or object())
+    a = type("A", (), dict(main_src="m", part="", offset=0, n=2, out=str(out), what="single", seed=777, per=1))()
+    with pytest.raises(RuntimeError):
+        ev.cmd_run(a)
+    assert not out.exists() and not (tmp_path / "x.jsonl.meta.json").exists()          # 古い jsonl・meta は残らない
+    monkeypatch.setattr(ev, "run_single", lambda *a, **k: {"seed": 777, "i": 0})
+    ev.cmd_run(a)
+    assert out.exists() and (tmp_path / "x.jsonl.meta.json").exists() and not (tmp_path / "x.jsonl.part").exists()
+
+
+def test_f1_diff_refuses_stale_or_mixed_results(tmp_path):
+    import json
+    sys.path.insert(0, str(_B))
+    import eval_fp_same as fp
+    sys.path.remove(str(_B))
+    def mk(name, h):
+        (tmp_path / name).write_text(json.dumps(dict(src="s", src_hash=h, tool_hash="t", rows=[["a", []]])))
+        return str(tmp_path / name)
+    args = lambda a, b, mh="", nh="": type("A", (), dict(a=a, b=b, main_hash=mh, new_hash=nh))()
+    with pytest.raises(SystemExit) as e:
+        fp.cmd_diff(args(mk("a.json", "m"), mk("b.json", "n"), "m", "x"))               # 測った src が run の src と違う
+    assert e.value.code == 2
+    with pytest.raises(SystemExit) as e:
+        fp.cmd_diff(args(mk("a.json", "m"), mk("b.json", "m")))                         # main と新が同じ内容
+    assert e.value.code == 2
+    old = tmp_path / "o.json"
+    old.write_text(json.dumps(dict(src="s", rows=[])))
+    with pytest.raises(SystemExit) as e:
+        fp.cmd_diff(args(str(old), mk("b.json", "n")))
+    assert e.value.code == 2
+    with pytest.raises(SystemExit) as e:
+        fp.cmd_diff(args(mk("a.json", "m"), mk("b.json", "n"), "m", "n"))
+    assert e.value.code == 1 or e.value.code == 0                                       # F1 の判定そのもの（0 枚は不合格）
