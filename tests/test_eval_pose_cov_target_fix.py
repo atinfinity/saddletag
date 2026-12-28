@@ -20,9 +20,9 @@ def _r(i, what="tgt", changed=True, tz=(3.0, 0.2), rot=(2.0, 0.5), amb=(False, F
     """対比つきの 1 場面。tz・rot・amb は (main, 新)。changed なら新の dsig と dp が違う。"""
     zz = lambda v: [0.5, 0.5, 0.5, v, v, v]
     zm, zn = (z if isinstance(z, tuple) else (z, z))
-    m = dict(det=det, dsig="a", dp=["p"], dks=[target], nall=1, nwrong=0, tg=target, tz=tz[0], rot=[rot[0], 20.0], amb=amb[0], z=zz(zm), meas=meas,
+    m = dict(det=det, dsig="a", dp=["p"], dk=[[0, 0, "k", "fp"]], dks=[target], nall=1, nwrong=0, tg=target, tz=tz[0], rot=[rot[0], 20.0], amb=amb[0], z=zz(zm), meas=meas,
              d2=3.0, te=[0.1, 0.1, tz[0]], ph="p", ch="c" * 16 + "False", tp="t", bn=True)
-    r = dict(seed=1, i=i, what=what, px=px, tilt=20.0, blur=1.5, noise=2.0, bg=30.0, det=det, dsig="b" if changed else "a", dp=["q" if changed else "p"],
+    r = dict(seed=1, i=i, what=what, px=px, tilt=20.0, blur=1.5, noise=2.0, bg=30.0, det=det, dsig="b" if changed else "a", dp=["q" if changed else "p"], dk=[[0, 0, "k", "fq" if changed else "fp"]], tid=0,
              dks=[target], nall=1, nwrong=0, tg=target, tz=tz[1], rot=[rot[1], 20.0], amb=amb[1], z=zz(zn), meas=meas, d2=3.0, te=[0.1, 0.1, tz[1]],
              ph="p", ch="c" * 16 + "False", tp="t", bn=True)
     r["main"] = m
@@ -217,27 +217,58 @@ def test_h3_exact_outside_the_target_and_not_worse_inside():
 
 
 # ---- 向きと印
-def _orient(n_new_wrong, n_main_wrong, what="single", n=50):
+def _orient(n_new_wrong, n_main_wrong, what="single", n=50, changed=False):
     rows = []
     for i in range(n):
-        r = _r(i, what=what, rot=(0.5, 0.5), changed=False)
+        r = _r(i, what=what, rot=(0.5, 0.5), changed=changed)
         r["rot"] = [30.0 if i < n_new_wrong else 0.5, 1.0]
         r["main"]["rot"] = [30.0 if i < n_main_wrong else 0.5, 1.0]
         rows.append(r)
     return rows
 
 
+def _or_rows(what, n, new_wrong=0, new_flag=0, changed=True):
+    """向きは main・新とも正しい（rot 0.5）n 場面。先頭 new_wrong 場面は新だけ向きが違い、末尾 new_flag 場面は新だけ印がある。"""
+    rows = _orient(new_wrong, 0, what, n, changed)
+    for r in rows[n - new_flag:]:
+        r["amb"] = True
+    return rows
+
+
 def test_orientation_total_must_not_exceed_main_and_shade_is_always_shown():
     ok = _by(ev.judge_orient({"single": _orient(2, 3), "shade": _orient(7, 4, "shade")}))
-    assert ok["OR1"]["ok"] is True and ok["OR1"]["main"] == "7" and ok["OR1"]["new"] == "9" or ok["OR1"]["ok"] is False
-    # 合計: main 3 + 4 = 7、新 2 + 7 = 9 は main より多いので不合格
-    assert ok["OR1"]["ok"] is False
-    assert ok["OR1s"]["main"] == "4" and ok["OR1s"]["new"] == "7" and ok["OR1s"]["ok"] is None     # 影だけの数は上限を決めない（報告）
+    assert ok["OR1"]["ok"] is False and ok["OR1"]["main"] == "7" and ok["OR1"]["new"] == "9"       # 合計 main 3 + 4、新 2 + 7
     assert "shade:4→7" in ok["OR1"]["text"] and "single:3→2" in ok["OR1"]["text"]
-    fine = _by(ev.judge_orient({"single": _orient(1, 3), "shade": _orient(7, 4, "shade")}))          # 合計 8 <= 7 ... 8 > 7 なので不合格
-    assert fine["OR1"]["ok"] is False
-    fine = _by(ev.judge_orient({"single": _orient(0, 3), "shade": _orient(7, 4, "shade")}))          # 合計 7 <= 7
-    assert fine["OR1"]["ok"] is True and fine["OR1s"]["new"] == "7"
+    assert _by(ev.judge_orient({"single": _orient(1, 3), "shade": _orient(7, 4, "shade")}))["OR1"]["ok"] is False        # 8 > 7
+    fine = _by(ev.judge_orient({"single": _orient(0, 3), "shade": _orient(7, 4, "shade")}))          # 7 <= 7
+    assert fine["OR1"]["ok"] is True
+    assert fine["OR1s"]["na"] and "4→7" in fine["OR1s"]["text"]                                       # 影の全検出の数も出す。影の場面が 21000 でないので判定なし
+
+
+def test_or1s_judges_only_changed_shade_detections_and_only_with_the_full_scene_count():
+    n = ev.OR1S_SCENES
+    base = _or_rows("shade", n, new_wrong=ev.OR1S_MAX)
+    it = _by(ev.judge_orient({"shade": base}))["OR1s"]
+    assert it["ok"] is True and it["new"] == str(ev.OR1S_MAX)
+    it = _by(ev.judge_orient({"shade": _or_rows("shade", n, new_wrong=ev.OR1S_MAX + 1)}))["OR1s"]
+    assert it["ok"] is False
+    short = _by(ev.judge_orient({"shade": _or_rows("shade", n - 1, new_wrong=0)}))["OR1s"]
+    assert short["ok"] is None and short["na"]
+    unchanged = _by(ev.judge_orient({"shade": _or_rows("shade", n, new_wrong=ev.OR1S_MAX + 5, changed=False)}))["OR1s"]
+    assert unchanged["ok"] is True                                                                    # 変わっていない検出は OR1s に数えない（OR1 が見る）
+
+
+def test_or2_and_or2b_borders():
+    m = 200
+    it = _by(ev.judge_orient({"tgt": _or_rows("tgt", m, new_flag=80)}))["OR2"]                       # 120 / 200 = 0.60 >= 0.55
+    assert it["ok"] is True and it["main"] == "200" and it["new"].startswith("120")
+    assert _by(ev.judge_orient({"tgt": _or_rows("tgt", m, new_flag=100)}))["OR2"]["ok"] is False      # 0.50 < 0.55
+    few = _by(ev.judge_orient({"tgt": _or_rows("tgt", ev.OR2_MAIN_MIN - 1)}))["OR2"]
+    assert few["ok"] is None and few["na"]                                                            # main が 100 件未満
+    assert _by(ev.judge_orient({"shade": _or_rows("shade", m, new_flag=100)}))["OR2"]["ok"] is False  # 影の変わった検出も数える
+    assert _by(ev.judge_orient({"single": _or_rows("single", 50)}))["OR2b"]["ok"] is True
+    assert _by(ev.judge_orient({"single": _or_rows("single", 50, new_flag=1)}))["OR2b"]["ok"] is False
+    assert _by(ev.judge_orient({"single": _or_rows("single", 50, changed=False)}))["OR2b"]["na"]
 
 
 def test_orientation_flagged_ones_are_not_counted_and_empty_is_not_judged():
@@ -252,50 +283,93 @@ def test_orientation_flagged_ones_are_not_counted_and_empty_is_not_judged():
     assert _by(ev.judge_orient({}))["OR1"]["na"]
 
 
-def test_orientation_right_but_unflagged_is_a_report():
-    rows = _orient(0, 0)
-    for r in rows[:10]:
-        r["amb"] = True
-    it = _by(ev.judge_orient({"single": rows}))
-    assert it["OR2"]["main"] == "50" and it["OR2"]["new"] == "40" and it["OR2"]["ok"] is None
-
-
 # ---- Tracker の段
-def _fr(rot=0.5, alt=20.0, amb=False, z=0.5, meas=True, ok=True, dsig="a"):
-    f = dict(dsig=dsig, nall=1, nwrong=0, dp=["p"], dks=[True])
+def _fr(rot=0.5, alt=20.0, amb=False, z=0.5, meas=True, ok=True, dsig="a", th="h", tg=True, tz=0.1, nid=1):
+    f = dict(dsig=dsig, nall=1, nwrong=0, dp=["p"], dks=[True], nid=nid)
     if ok:
-        f.update(ok=True, rot=rot, alt=alt, amb=amb, z=[0.5, 0.5, 0.5, z, z, z], meas=meas, tz=0.1, tg=True)
+        f.update(ok=True, rot=rot, alt=alt, amb=amb, z=[0.5, 0.5, 0.5, z, z, z], meas=meas, tz=tz, tg=tg, th=th)
     return f
 
 
-def _trow(new, main):
-    return dict(seed=1, i=0, what="trk", fr=new, main=dict(fr=main))
+def _trow(new, main, i=0):
+    return dict(seed=1, i=i, what="trk", fr=new, main=dict(fr=main))
 
 
-def test_tracker_stage_counts_swaps_events_and_outside_changes():
-    swap = _fr(rot=30.0, alt=1.0)
-    rows = [_trow([_fr(), _fr(), _fr(), _fr()], [_fr(), _fr(), swap, swap])]
-    it = _by(ev.judge_trk(rows))
-    assert it["TR1"]["main"] == "2" and it["TR1"]["new"] == "0" and it["TR1"]["ok"] is None            # 合否は付けない
-    assert it["TR3"]["new"] == "0"
-    worse = [_trow([_fr(), _fr(), swap, _fr(rot=30.0, alt=1.0, amb=True)], [_fr()] * 4)]
-    it = _by(ev.judge_trk(worse))
-    assert it["TR1"]["main"] == "0" and it["TR1"]["new"] == "1" and "新だけ 1" in it["TR1"]["text"]       # 印あり（amb）は数えない
-    ev9 = [_trow([_fr(), _fr(), _fr(z=9.0), _fr()], [_fr()] * 4)]
-    assert _by(ev.judge_trk(ev9))["TR2"]["new"] == "1" and "新だけ 1" in _by(ev.judge_trk(ev9))["TR2"]["text"]
-    outside = _fr(dsig="b")
-    outside["dp"], outside["dks"] = ["q"], [False]
-    main_f = _fr()
-    main_f["dks"] = [False]
-    assert _by(ev.judge_trk([_trow([_fr(), _fr(), outside, _fr()], [_fr(), _fr(), main_f, _fr()])]))["TR3"]["new"] == "1"
-    assert all(it[k]["ok"] is None for k in ("TR1", "TR2", "TR3"))
+def _tr(n, new_fn=None, main_fn=None):
+    """n 場面。各場面の 3 枚目（比べる 1 枚目）に new_fn(k)・main_fn(k) のフレームを置き、4 枚目と最初の 2 枚は普通のフレーム。"""
+    ident = lambda k: _fr()
+    return [_trow([_fr(), _fr(), (new_fn or ident)(k), _fr()], [_fr(), _fr(), (main_fn or ident)(k), _fr()], i=k) for k in range(n)]
 
 
-def test_tracker_stage_with_nothing_to_compare_is_not_judged():
+SWAP = dict(rot=30.0, alt=1.0)
+
+
+def test_tr1_swaps_without_a_flag_must_drop_by_half():
+    it = lambda new_swaps: _by(ev.judge_trk(_tr(12, lambda k: _fr(**SWAP) if k < new_swaps else _fr(), lambda k: _fr(**SWAP))))
+    assert it(3)["TR1"]["ok"] is True and it(3)["TR1"]["main"] == "12" and it(3)["TR1"]["new"] == "3"      # 0.25 倍
+    assert it(9)["TR1"]["ok"] is False                                                                   # 0.75 倍
+    few = _by(ev.judge_trk(_tr(5, None, lambda k: _fr(**SWAP))))["TR1"]
+    assert few["ok"] is None and few["na"]                                                               # main が 10 件未満
+    flagged = _by(ev.judge_trk(_tr(12, lambda k: _fr(amb=True, **SWAP), lambda k: _fr(**SWAP))))["TR1"]
+    assert flagged["ok"] is True and flagged["new"] == "0"                                               # 印ありは数えない
+
+
+def test_tr1n_new_swaps_where_main_was_right_and_unflagged():
+    sw = lambda k: _fr(**SWAP)
+    assert _by(ev.judge_trk(_tr(4, sw)))["TR1n"]["ok"] is False
+    assert _by(ev.judge_trk(_tr(3, sw)))["TR1n"]["ok"] is True
+    fl = _by(ev.judge_trk(_tr(4, sw, lambda k: _fr(amb=True))))["TR1n"]
+    assert fl["ok"] is True and "報告: 4" in fl["text"]                                                  # main で印ありだったものは報告だけ
+
+
+def test_tr2_events_drop_and_few_new_only_events():
+    ev9 = lambda k: _fr(z=9.0)
+    mk = lambda n_main, n_new, n_only=0: _tr(40, lambda k: ev9(k) if k < n_new or k >= 40 - n_only else _fr(), lambda k: ev9(k) if k < n_main else _fr())
+    assert _by(ev.judge_trk(mk(16, 2)))["TR2"]["ok"] is True                                              # 0.125 倍
+    assert _by(ev.judge_trk(mk(16, 8)))["TR2"]["ok"] is False                                             # 0.5 倍
+    assert _by(ev.judge_trk(mk(20, 0, 3)))["TR2"]["ok"] is True                                           # 新だけ 3 場面
+    assert _by(ev.judge_trk(mk(20, 0, 4)))["TR2"]["ok"] is False                                          # 新だけ 4 場面
+    few = _by(ev.judge_trk(mk(3, 0)))["TR2"]
+    assert few["ok"] is None and few["na"]
+
+
+def test_tr3_outside_changes_are_nearly_zero_and_never_worse_without_a_flag():
+    n = 600                                                                                              # 比べるフレーム 1200
+    main_f = lambda k: _fr(tg=False)
+    assert _by(ev.judge_trk(_tr(n, None, main_f)))["TR3"]["ok"] is True
+    one = lambda k: _fr(th="x") if k == 0 else _fr()
+    assert _by(ev.judge_trk(_tr(n, one, main_f)))["TR3"]["ok"] is True                                   # 1 / 1200 = 0.08%
+    many = lambda k: _fr(th="x") if k < 12 else _fr()
+    assert _by(ev.judge_trk(_tr(n, many, main_f)))["TR3"]["ok"] is False                                # 12 / 1200 = 1%
+    worse = lambda k: _fr(th="x", rot=9.0) if k == 0 else _fr()
+    assert _by(ev.judge_trk(_tr(n, worse, main_f)))["TR3"]["ok"] is False                                # 回転が悪くなって印なし
+    worse_f = lambda k: _fr(th="x", rot=9.0, amb=True) if k == 0 else _fr()
+    assert _by(ev.judge_trk(_tr(n, worse_f, main_f)))["TR3"]["ok"] is True                               # 印があれば数えない
+
+
+def test_tr4_detections_that_changed_keep_enough_right_unflagged_frames():
+    chg = lambda good: (lambda k: _fr(dsig="b", amb=not (k < good)))
+    assert _by(ev.judge_trk(_tr(12, chg(9))))["TR4"]["ok"] is True                                       # 9 / 12 = 0.75
+    assert _by(ev.judge_trk(_tr(12, chg(3))))["TR4"]["ok"] is False                                      # 0.25
+    few = _by(ev.judge_trk(_tr(5, chg(5))))["TR4"]
+    assert few["ok"] is None and few["na"]
+
+
+def test_trn_counts_lost_and_duplicate_frames_and_empty_is_not_judged():
+    rows = _tr(3, lambda k: _fr(ok=False), lambda k: _fr(nid=2) if k == 0 else _fr())
+    t = _by(ev.judge_trk(rows))["TRn"]
+    assert "新だけ検出が消えた 3" in t["text"] and "main 1・新 0" in t["text"] and t["ok"] is None
     it = _by(ev.judge_trk([]))
-    assert all(it[k]["na"] and it[k]["ok"] is None for k in ("TR1", "TR2", "TR3"))
+    assert all(it[k]["na"] and it[k]["ok"] is None for k in ("TR1", "TR1n", "TR2", "TR3", "TR4"))
     nothing = _trow([_fr(ok=False)] * 4, [_fr(ok=False)] * 4)
     assert _by(ev.judge_trk([nothing]))["TR1"]["na"]
+
+
+def test_moving_scenes_are_only_reported():
+    bad = _tr(12, lambda k: _fr(**SWAP), lambda k: _fr(**SWAP) if k < 6 else _fr())
+    it = ev.judge_trk(bad, "Tracker・動き", judged=False)
+    assert all(x["ok"] is None and not x["na"] for x in it)
+    assert _by(ev.judge_trk(bad))["TR1n"]["ok"] is False                                                 # 静止の場面なら不合格になる形
 
 
 def test_run_trk_same_module_has_no_difference():
@@ -303,7 +377,16 @@ def test_run_trk_same_module_has_no_difference():
     row = ev.run_trk(777, 3, "trk", main=st)
     assert len(row["fr"]) == ev.TRK_FRAMES and row["fr"] == row["main"]["fr"]
     it = _by(ev.judge_trk([row]))
-    assert it["TR3"]["new"] == "0" and it["TR1"]["main"] == it["TR1"]["new"] and it["TR2"]["main"] == it["TR2"]["new"]
+    assert it["TR3"]["new"].startswith("0 /") and it["TR1"]["main"] == it["TR1"]["new"] and it["TR2"]["main"] == it["TR2"]["new"]
+
+
+def test_moving_scene_shifts_x_per_frame_and_keeps_frame_zero_and_static_scenes():
+    s0, s1 = ev.single_scene(777, 5, "tgt", 1), ev.single_scene(777, 5, "tgt", 1, 0.3)
+    assert np.array_equal(ev.single_scene(777, 5, "tgt", 0, 0.3)[0], ev.single_scene(777, 5, "tgt")[0])
+    assert abs(s1[3][0] - s0[3][0] - 0.3 * s0[3][2] / ev.K[0, 0]) < 1e-9 and s1[3][1] == s0[3][1] and s1[3][2] == s0[3][2]
+    assert np.array_equal(s1[0], ev.single_scene(777, 5, "tgt", 1, 0.3)[0])                              # 同じ引数なら同じ画像
+    assert not np.array_equal(s0[0], s1[0])
+    assert np.array_equal(s0[0], ev.single_scene(777, 5, "tgt", 1, 0.0)[0])
 
 
 # ---- 道具の使い方
@@ -315,7 +398,9 @@ def test_default_mode_still_judges_tgt_and_shade_the_old_way():
     assert "K1" in new and "G2" in new and "TG1" not in new and "E0" in new
     assert {"H1", "H2"} <= {it["id"] for it in ev.judge_what("shade", rows, tf=True)}
     assert {"H3"} <= {it["id"] for it in ev.judge_what("occs", rows, tf=True)}
-    assert {"TR1"} <= {it["id"] for it in ev.judge_what("trk", [_trow([_fr()] * 4, [_fr()] * 4)], tf=True)}
+    assert {"TR1", "TR4", "TRn"} <= {it["id"] for it in ev.judge_what("trk", [_trow([_fr()] * 4, [_fr()] * 4)], tf=True)}
+    mv = ev.judge_what("trkm", [_trow([_fr()] * 4, [_fr()] * 4)], tf=True)
+    assert mv and all(it["ok"] is None for it in mv)
 
 
 def test_target_fix_and_kind_changes_do_not_mix(tmp_path):
@@ -375,4 +460,139 @@ def test_target_fix_mode_keeps_the_existing_single_items():
     ids = {it["id"] for it in ev.judge_what("single", rows, tf=True)}
     assert {"S1", "S9a", "S9b", "S13", "S14", "M1", "XB1", "E0", "D0", "E1", "G1", "G3", "K0"} <= ids
     s13 = _by(ev.judge_what("single", rows, tf=True))["S13"]
-    assert s13["ok"] is False                                                    # 印が新しく付いた検出がない（N が 0 件）は main と同じく不合格
+    assert s13["ok"] is None and not s13["na"]                                   # tf では報告（N が 30 件未満）。判定なしにも不合格にもしない
+
+
+# ---- レビューの直し（H1・E4・H3・HM0・D0・G1・S13・判定なしの扱い）
+def _shade_good(n=40):
+    return [_r(i, what="shade", tz=(3.0, 0.2), rot=(10.0, 0.5), target=False) for i in range(n)]
+
+
+def test_h1_unflagged_worsening_fails_even_below_the_changed_count():
+    rows = _shade_good(26) + [_r(100 + k, what="shade", tz=(0.2, 0.2), rot=(0.5, 9.0)) for k in range(3)]         # 変わった検出 29 件、印なしの悪化 3
+    h1 = _by(ev.judge_shade(rows))["H1"]
+    assert h1["ok"] is False and not h1["na"]
+    rows = _shade_good(26) + [_r(100 + k, what="shade", tz=(0.2, 3.0), rot=(0.5, 0.5)) for k in range(3)]         # 奥行きの悪化で印なし
+    assert _by(ev.judge_shade(rows))["H1"]["ok"] is False
+    rows = _shade_good(7) + [_r(100 + k, what="shade", tz=(0.2, 3.0), rot=(0.5, 0.5), amb=(False, True)) for k in range(3)]      # 印あり悪化 3 > 良 7 ではないが
+    assert _by(ev.judge_shade(rows))["H1"]["ok"] is None                                                            # 悪化が良くなった数以下で 30 件未満: 判定なし
+    only_dep = [_r(k, what="shade", tz=(0.2, 3.0), rot=(0.5, 0.5), amb=(False, True)) for k in range(3)]
+    for r in only_dep:
+        r["main"]["rot"] = [1.0, 20.0]
+    assert _by(ev.judge_shade(only_dep))["H1"]["ok"] is False                                                       # 奥行きの悪 3 > 良 0（件数によらず）
+
+
+def test_h1_with_nothing_wrong_and_few_changes_is_not_judged():
+    it = _by(ev.judge_shade(_shade_good(10)))["H1"]
+    assert it["ok"] is None and it["na"]
+
+
+def test_e4_same_reading_must_give_identical_pose_cov_and_flags():
+    rows = [_r(i, changed=False, target=False) for i in range(30)]
+    it = _by(ev._exact_items(rows, what="single", gate=True))
+    assert it["E4"]["ok"] is True and it["HM0"]["ok"] is True
+    for k, tgt in ((3, False), (4, True)):                                                       # 対象かどうかによらない
+        bad = [_r(i, changed=False, target=tgt) for i in range(30)]
+        bad[k]["ch"] = "x" * 16 + "True"                                                          # 読みは同じで cov と印だけ変わった
+        assert _by(ev._exact_items(bad, what="single", gate=True))["E4"]["ok"] is False
+        bad = [_r(i, changed=False, target=tgt) for i in range(30)]
+        bad[k]["ph"] = "other"
+        assert _by(ev._exact_items(bad, what="single", gate=True))["E4"]["ok"] is False
+    assert _by(ev._exact_items([_r(i, changed=True) for i in range(30)], what="single", gate=True))["E4"]["ok"] is False      # 読みが同じ検出が 0 件は不合格
+
+
+def test_e4_for_layout_compares_the_reads_of_every_tag_in_the_layout():
+    rows = []
+    for i in range(30):
+        r = _r(i, what="layout", changed=False, target=False)
+        r["vis"], r["one"], r["main"]["one"] = [0], [1], [1]
+        rows.append(r)
+    assert _by(ev._exact_items(rows, what="layout", gate=True))["E4"]["ok"] is True
+    rows[2]["one"] = [2]
+    assert _by(ev._exact_items(rows, what="layout", gate=True))["E4"]["ok"] is False
+
+
+def test_hm0_hamming_increase_in_a_changed_reading_fails():
+    rows = [_r(i, changed=True) for i in range(30)]
+    assert _by(ev._exact_items(rows, what="tgt", gate=True))["HM0"]["ok"] is True
+    rows[0]["dk"] = [[0, 2, "k", "fq"]]                                                          # 同じ ID で四隅か H が変わり、hamming が 0 → 2
+    it = _by(ev._exact_items(rows, what="tgt", gate=True))["HM0"]
+    assert it["ok"] is False and it["new"] == "1"
+    rows[0]["main"]["dk"] = [[0, 3, "k", "fp"]]                                                  # hamming が減るなら通る
+    assert _by(ev._exact_items(rows, what="tgt", gate=True))["HM0"]["ok"] is True
+
+
+def test_d0_fails_when_an_id_changes_into_another_id():
+    rows = [_r(i, what="layout", changed=False, target=False) for i in range(30)]
+    assert _by(ev._exact_items(rows, what="layout", gate=True))["D0"]["ok"] is True
+    rows[5]["dk"] = [[7, 0, "k", "fp"]]                                                          # 数は同じで ID だけ変わった
+    assert _by(ev._exact_items(rows, what="layout", gate=True))["D0"]["ok"] is False
+
+
+def test_h3_target_detection_with_the_same_reading_must_be_identical():
+    rows = _occs()
+    rows[0] = _r(0, what="occs", changed=False, target=True)
+    assert _by(ev.judge_occs(rows))["H3"]["ok"] is not False
+    rows[0]["ch"] = "x" * 16 + "True"                                                          # 読みが同じ対象の検出の cov と印が変わった
+    h3 = _by(ev.judge_occs(rows))["H3"]
+    assert h3["ok"] is False and "E4" in h3["new"]
+
+
+def test_h3_unflagged_worsening_fails_and_a_shortage_alone_is_a_soft_na():
+    bad = _occs(n_changed=5)
+    bad[-1] = _r(3000, what="occs", tz=(0.2, 3.0), rot=(0.5, 0.5))                              # 5 件しかなくても、印なしの悪化は不合格
+    it = _by(ev.judge_occs(bad))
+    assert it["H3w"]["ok"] is False and it["H3"]["ok"] is False
+    few = _by(ev.judge_occs(_occs(n_changed=5)))
+    assert few["H3"]["na"] and few["H3"]["soft"] and few["H3w"]["soft"]
+
+
+def test_g1_fails_on_new_only_events_even_when_main_has_few():
+    g1 = lambda rows: _by(ev._events(rows, "1 枚", "single"))["G1"]
+    assert g1(_events(3, 1, only=1))["ok"] is False                                              # main 3 件（< 4）、新だけの事象 1 件
+    assert g1(_events(0, 1, only=1))["ok"] is False
+    assert g1(_events(3, 0))["na"] and not g1(_events(3, 0))["soft"] if "soft" in g1(_events(3, 0)) else True
+
+
+def _single_rows(n_flagged, n=2400):
+    base = dict(det=1, amb=False, rot=[0.5, 20.0], meas=False, weak=False, bn=False, q=0.2, ch="c" * 16 + "False", ph="p", tp="t", dsig="d",
+                dp=["p"], dks=[False], nall=1, nwrong=0, tg=False, tz=0.1, te=[0.1, 0.1, 0.1], d2=3.0, z=[0.5] * 6)
+    rows = []
+    for i in range(n):
+        r = dict(seed=1, i=i, what="single", px=25.0, tilt=20.0, blur=0.6, noise=2.0, bg=ev.BG[i % 3], **dict(base, amb=i < n_flagged))
+        r["main"] = dict(base)
+        rows.append(r)
+    return rows
+
+
+def test_s13_is_a_report_with_a_limit_in_target_fix_mode_only():
+    n = ev.S13_MAX
+    low = _by(ev._judge_single(_single_rows(n - 1), "single", True))["S13"]
+    assert low["ok"] is None and not low["na"]
+    high = _by(ev._judge_single(_single_rows(n), "single", True))["S13"]
+    assert high["ok"] is None and high["na"] and not high["soft"]                                  # N が上限以上: 判定なし（マージを止める）
+    assert n == 30
+    old = _by(ev._judge_single(_single_rows(n), "single"))["S13"]                                  # 既定の判定は main のまま（不合格か合格かを返す）
+    assert old["ok"] is not None
+
+
+def test_soft_na_does_not_stop_the_merge_but_hard_na_does():
+    its = [ev._it("A", "t", "-", "-", None, na=True), ev._it("B", "t", "-", "-", None, na=True, soft=True), ev._it("C", "t", "-", "-", True)]
+    assert ev.na_ids(its, False) == ["A"] and ev.na_ids(its, True) == ["B"] and ev.na_ids(its) == ["A", "B"]
+
+
+def _cmp_args(tmp_path, rows, **kw):
+    import json
+    f = tmp_path / "a.jsonl"
+    f.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    (tmp_path / "a.jsonl.meta.json").write_text(json.dumps(dict(main_hash="a", new_hash="b", same=False, main_src="m", new_src="n", main_rev="")))
+    return type("A", (), dict(dict(files=[str(f)], expect_same=False, tuning=True, diff_rev="", bend="", speed=[], write=False, kind_changes=False, target_fix=True), **kw))()
+
+
+def test_cmp_target_fix_shows_unmeasured_t2_e7_and_never_says_all_passed(tmp_path, capsys):
+    rows = [_r(i, what="shade", changed=False, target=False) for i in range(40)]
+    rc = ev.cmd_cmp(_cmp_args(tmp_path, rows))
+    out = capsys.readouterr().out
+    assert rc == 1 and "未測定" in out and "全部合格" not in out
+    assert any(line.startswith("| E7 ") and "判定なし" in line for line in out.splitlines())
+    assert any(line.startswith("| T2 ") and "判定なし" in line for line in out.splitlines())
