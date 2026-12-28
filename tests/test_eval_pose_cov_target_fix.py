@@ -644,18 +644,14 @@ def test_check_inputs_passes_for_a_complete_matching_set(tmp_path, fake_trees):
     _chk(tmp_path)
 
 
-def test_check_inputs_stops_when_the_tool_differs_unless_allowed_for_tuning(tmp_path, fake_trees, capsys):
+def test_check_inputs_stops_when_the_tool_differs(tmp_path, fake_trees):
     old = _meta(n=40)
     old["tool_hash"] = "old"
     with pytest.raises(SystemExit, match="道具の指紋"):
         _chk(tmp_path, meta=old)
-    with pytest.raises(SystemExit, match="道具の指紋"):
-        _chk(tmp_path, meta=old, allow_tool_diff=True, tuning=False)                  # 最終では使えない
     del old["tool_hash"]                                                              # 道具の指紋のない古い記録も同じ
     with pytest.raises(SystemExit, match="道具の指紋"):
         _chk(tmp_path, meta=old)
-    _chk(tmp_path, meta=old, allow_tool_diff=True)
-    assert "--allow-tool-diff" in capsys.readouterr().out
 
 
 def test_check_inputs_stops_when_src_changed_after_the_run(tmp_path, monkeypatch):
@@ -724,7 +720,6 @@ def test_part_done_needs_meta_and_the_same_src_and_tool(tmp_path):
     mp.write_text(json.dumps(dict(main_hash="h", new_hash="h", tool_hash="old")))
     with pytest.raises(SystemExit, match="道具の指紋"):
         ev._part_done(out, 2, ("h", "h"))
-    assert ev._part_done(out, 2, ("h", "h"), True) is True
 
 
 def test_run_leaves_no_old_output_when_it_crashes(tmp_path, monkeypatch):
@@ -765,3 +760,75 @@ def test_f1_diff_refuses_stale_or_mixed_results(tmp_path):
     with pytest.raises(SystemExit) as e:
         fp.cmd_diff(args(mk("a.json", "m"), mk("b.json", "n"), "m", "n"))
     assert e.value.code == 1 or e.value.code == 0                                       # F1 の判定そのもの（0 枚は不合格）
+
+
+# ---- Tracker の段・一般のタグ（trkg。TR5・TR5b）
+def _g(n, new_fn=None, main_fn=None, tg=False):
+    """n 場面。3 枚目に new_fn(k)・main_fn(k) のフレーム（対象でない検出 tg=False）を置く。5 フレーム。"""
+    ident = lambda k: _fr(tg=tg, th="h")
+    nf, mf = new_fn or ident, main_fn or ident
+    return [dict(seed=1, i=k, what="trkg", fr=[_fr(), _fr(), nf(k), _fr(tg=tg), _fr(tg=tg)], main=dict(fr=[_fr(), _fr(), mf(k), _fr(tg=tg), _fr(tg=tg)])) for k in range(n)]
+
+
+def test_tr5_extra_flags_on_a_correct_plain_tag_are_limited_to_half_a_percent():
+    # 場面 100 x 比べるフレーム 3 = 300。0.5% は 1.5 フレーム
+    flag = lambda k: _fr(tg=False, amb=True, th="g")
+    assert _by(ev.judge_trkg(_g(100)))["TR5"]["ok"] is True
+    one = _by(ev.judge_trkg(_g(100, lambda k: flag(k) if k < 1 else _fr(tg=False))))
+    assert one["TR5"]["ok"] is True and "（1）" in one["TR5"]["text"]                            # 1 / 300 = 0.33%
+    many = _by(ev.judge_trkg(_g(100, lambda k: flag(k) if k < 6 else _fr(tg=False))))["TR5"]
+    assert many["ok"] is False and "（6）" in many["text"]                                         # 6 / 300 = 2%
+    assert many["new"].startswith("6 / 300")
+
+
+def test_tr5_counts_only_correct_orientation_unflagged_in_main_and_non_target():
+    flag = lambda k: _fr(tg=False, amb=True, th="g")
+    mk = lambda **kw: _by(ev.judge_trkg(_g(100, flag, lambda k: _fr(tg=False, **kw))))["TR5"]
+    assert mk()["ok"] is False                                                                       # 向きが正しく main は印なし: 数える
+    assert mk(amb=True)["ok"] is True                                                                # main も印あり: 余計ではない
+    assert mk(rot=30.0)["ok"] is True                                                                # main の向きが誤り: 余計ではない（印が正しい）
+    wrong = _by(ev.judge_trkg(_g(100, lambda k: _fr(tg=False, amb=True, rot=30.0, th="g"), lambda k: _fr(tg=False))))["TR5"]
+    assert wrong["ok"] is True                                                                       # 新の向きが誤りで印あり: 余計ではない
+    tgt = _by(ev.judge_trkg(_g(100, lambda k: _fr(tg=True, amb=True, th="g"), lambda k: _fr(tg=True), tg=True)))
+    assert tgt["TR5"]["ok"] is None and tgt["TR5"]["na"] and tgt["TR5b"]["na"]                     # main で対象の検出だけ: 判定なし
+
+
+def test_tr5b_pose_changes_are_reported_and_worse_without_a_flag_fails():
+    ch = _by(ev.judge_trkg(_g(20, lambda k: _fr(tg=False, th="x"))))["TR5b"]
+    assert ch["ok"] is True and "変わった 20" in ch["new"] and "悪化で印なし 0" in ch["new"]
+    worse = _by(ev.judge_trkg(_g(20, lambda k: _fr(tg=False, th="x", rot=9.0), lambda k: _fr(tg=False, rot=1.0))))["TR5b"]
+    assert worse["ok"] is False and "悪化で印なし 20" in worse["new"]
+    flagged = _by(ev.judge_trkg(_g(20, lambda k: _fr(tg=False, th="x", rot=9.0, amb=True), lambda k: _fr(tg=False, rot=1.0))))["TR5b"]
+    assert flagged["ok"] is True                                                                    # 印ありの悪化は報告だけ（TR3 と同じ）
+    assert _by(ev.judge_trkg([]))["TR5b"]["na"]
+
+
+def test_trkg_is_wired_to_the_batch_and_the_judge():
+    assert "trkg" in ev.TRK_WHATS and "trkg" in ev.TF_WHATS and ev.CMP_N_TF["trkg"] == 1500 and ev.TRK_CRIT["tr5_frac"] == 0.005
+    ids = [it["id"] for it in ev._judge_what_tf("trkg", _g(10))]
+    assert ids == ["TR5", "TR5b"]
+
+
+def test_single_scene_frames_redraw_noise_only_and_frame_zero_is_unchanged():
+    a0, a1, a2 = (ev.single_scene(777, 4, "single", f) for f in (0, 1, 2))
+    assert np.array_equal(a0[0], ev.single_scene(777, 4, "single")[0])
+    assert not np.array_equal(a0[0], a1[0]) and not np.array_equal(a1[0], a2[0])
+    assert np.array_equal(a1[0], ev.single_scene(777, 4, "single", 1)[0]) and a0[1] == a1[1]
+    assert np.allclose(a0[3], a1[3]) and np.array_equal(a0[2], a1[2])                               # 姿勢は同じ
+
+
+def test_run_trkg_same_module_has_five_frames_and_no_difference():
+    import saddletag as st
+    row = ev.run_trk(777, 3, "trkg", main=st)
+    assert len(row["fr"]) == ev.TRKG_FRAMES == 5 and row["fr"] == row["main"]["fr"]
+    it = _by(ev._judge_what_tf("trkg", [row]))
+    assert it["TR5"]["main"] == "-" and not it["TR5"]["ok"] is False
+
+
+def test_tr5_fails_for_the_measured_extra_flags_of_the_detector_under_review():
+    """負の対照（合成の記録）: 乱数 777 の 400 場面で、検出器 0945828 を実測したときの数（比べるフレーム 980 のうち、余計な印 65 = 6.6%）。直した検出器の想定（3 = 0.3%）は合格。"""
+    flag = lambda k: _fr(tg=False, amb=True, th="g")
+    rows = lambda extra: [dict(seed=777, i=k, what="trkg", fr=[_fr(), _fr()] + [flag(k) if (3 * k + j) < extra else _fr(tg=False) for j in range(3)],
+                               main=dict(fr=[_fr(), _fr()] + [_fr(tg=False)] * 3)) for k in range(327)]       # 327 x 3 = 981 フレーム
+    bad, ok = _by(ev.judge_trkg(rows(65)))["TR5"], _by(ev.judge_trkg(rows(3)))["TR5"]
+    assert bad["ok"] is False and bad["new"].startswith("65 / 981") and ok["ok"] is True

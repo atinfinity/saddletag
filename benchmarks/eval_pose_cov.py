@@ -32,8 +32,9 @@ main との対比（#249。同じ画像を main の src と今の src の両方�
   H3（occs = 小さいタグの遮蔽。読みが同じ検出は完全一致、対象の検出は悪くなっていない）で判定する。件数が足りない項目は「判定なし」（合格にしない）と出し、
   マージを止めない判定なし（暗い縁の K、H3・H3w）とそれ以外（止める）を分けて数える。OR1・OR1s・OR2・OR2b（向きと印）は single・tgt・shade・dark・occs をまたいで数える。
   trk・trks（Tracker の段。同じタグ・同じ姿勢で雑音だけ引き直した 4 枚を順に入れ、3 枚目以降の Tracker.pose・pose_cov を見る）は TR1〜TR4 で判定し、
+  trkg（single の場面を 5 フレーム。1 乱数 1500 場面）は TR5・TR5b（はっきり読める一般のタグに、新しい印が余計に付かない・pose が悪くならない）で判定する。
   trkm・trksm（1 フレーム 0.3 px の平行移動つき）は同じ数を表に出すだけで合否に入れない。--diff-rev・--speed を付けないときは E7・T2 を「未測定」の判定なしにする。
-  python benchmarks/eval_pose_cov.py batch --outdir D --main-src <main の src> --seeds 777 --target-fix [--resume] --what single dark tgt shade occs trk trks trkm trksm
+  python benchmarks/eval_pose_cov.py batch --outdir D --main-src <main の src> --seeds 777 --target-fix [--resume] --what single dark tgt shade occs trk trks trkm trksm trkg
   python benchmarks/eval_pose_cov.py cmp D/*.jsonl --target-fix --tuning
   数の定数（CMP_N_TF・CHG_CRIT・TRK_CRIT・OR1S_MAX・OR2_MIN・S13_MAX）はまだ固定ではない。予行とユーザーの判断で変わりうる。
 
@@ -226,6 +227,9 @@ def single_scene(seed, i, what, frame=0, move=0.0):
     tilt = float(rng.choice(TILT))
     blur, noise, bg = float(rng.choice(BLUR)), float(rng.choice(NOISE)), float(rng.choice(BG))
     tid, R0, t0 = _draw(rng, px, tilt, blur, noise, bg)
+    if frame and what == "single":                       # trkg（Tracker の段・一般のタグ）: 同じタグ・同じ姿勢で、ノイズだけ引き直した画像（frame = 0 は前と同じ）
+        rng = _frame_rng(seed, i, frame)
+        t0 = _moved(t0, frame, move)
     img = L.render([(tid, I3, Z3, SIZE)], R0, t0, blur, noise, rng, bg)
     if what == "occ":
         img = occlude(img, R0, t0, rng, noise)
@@ -558,10 +562,10 @@ CMP_CRIT = dict(
     dark=dict(cell=0.85, cell_n=20),
 )
 # --target-fix（#256）の場面数（1 乱数あたり）。調整用の乱数 5 つ分で、承認の数字（影 21000・対象 36000 など）を測った集合と同じ数にそろえる。まだ固定ではない
-CMP_N_TF = {**CMP_N, "tgt": 7200, "shade": 4200, "occs": 3000, "trk": 6000, "trks": 4200, "trkm": 1000, "trksm": 1000}
+CMP_N_TF = {**CMP_N, "tgt": 7200, "shade": 4200, "occs": 3000, "trk": 6000, "trks": 4200, "trkm": 1000, "trksm": 1000, "trkg": 1500}
 # 1 回（約 1 分）に収める場面の数。--target-fix の batch が使う（この Mac、1 スレッド、2 つの src で測る。1 場面あたり 15〜20 ms、Tracker 70〜140 ms の実測から。予行で測り直す）
 CMP_PER_PART_TF = dict(single=2000, occ=600, layout=1000, line=1600, layoutbg=1000, dark=2100, calib=800, tgt=2400, shade=2100, occs=1500,
-                       trk=500, trks=300, trkm=250, trksm=250)
+                       trk=500, trks=300, trkm=250, trksm=250, trkg=400)
 TF_CRIT = dict(e_vs_main=0.005, flag_vs_main=0.010, layout_vs_main=0.005, detect_ratio=1.010)      # --target-fix（#256）だけで足す基準
 S13_MAX = 30       # --target-fix の S13: 新しく印が付いた検出（N）がこの件数以上なら「判定なし」（前回固定した値。変えるにはユーザーの承認が要る）
 CMP_SEEDS = 5                       # cmp が判定にまとめる乱数の数（--tuning で外す）
@@ -1479,7 +1483,7 @@ def judge_small(what, rows):
 # 対象の中は K0〜K5（single・tgt・dark）、G1・G3（single）、G2（tgt）、H1・H2（shade）、H3（occs）、OR1・OR2（向きと印）で判定する。
 CHG_CRIT = dict(k0=80, k1=0.25, p90=2.0, over3=0.02, good=0.70, bad=0.05, rot_half=0.5, unflag_bad=0, z3=0.10, min_n=30, g1=1, g2=0.10, g2_main=50,
                 k3_dark_few=40, k3_dark_bad=2, min_n_tgt=150, min_n_dark=20, k5_min=20, g1_main=4, g1_frac=0.25, h1_rot=0.20, h3_min=30, h2_vs=0.010)
-TF_WHATS = ("single", "occ", "layout", "line", "layoutbg", "dark", "tgt", "shade", "occs", "trk", "trks", "trkm", "trksm", "calib")
+TF_WHATS = ("single", "occ", "layout", "line", "layoutbg", "dark", "tgt", "shade", "occs", "trk", "trks", "trkm", "trksm", "trkg", "calib")
 ORIENT_WHATS = ("single", "tgt", "shade", "dark", "occs")      # OR1・OR2 に集める場面（向きと印を測る単一タグの場面）
 
 
@@ -1733,17 +1737,18 @@ def judge_orient(rows_by_what):
 TRK_FRAMES = 4
 TRK_FROM = 2
 TRK_MOVE = 0.3
-TRK_WHATS = ("trk", "trks", "trkm", "trksm")
-TRK_CRIT = dict(tr1_ratio=0.5, tr1_main=10, tr1n=3, tr2_ratio=0.25, tr2_main=8, tr2_only=3, tr3_frac=0.005, tr4_ratio=0.45, tr4_main=10)      # まだ固定ではない（予行で確かめる）
+TRK_WHATS = ("trk", "trks", "trkm", "trksm", "trkg")
+TRKG_FRAMES = 5          # trkg: single の場面を 5 フレーム（3 フレーム目以降の 3 枚を見る）
+TRK_CRIT = dict(tr1_ratio=0.5, tr1_main=10, tr1n=3, tr2_ratio=0.25, tr2_main=8, tr2_only=3, tr3_frac=0.005, tr4_ratio=0.45, tr4_main=10, tr5_frac=0.005)      # まだ固定ではない（予行で確かめる）
 
 
-def _trk_series(mod, scene, tid, R0):
+def _trk_series(mod, scene, tid, R0, frames=TRK_FRAMES):
     """モジュール mod の新しい Tracker に TRK_FRAMES 枚を順に入れ、各フレームの検出の指紋・対象かどうか・tid の検出の数 nid と、TRK_FROM 枚目以降は tid の
     Tracker.pose・Tracker.pose_cov の量（rot: 回転誤差、alt: poses の中の最良の回転誤差、tz、z、amb、th: pose・cov・印の指紋）を返す。
     scene(f) は (そのフレームの画像, そのフレームの本当の位置 t0)。"""
     T = mod.Tracker(K=K, size=SIZE)
     out = []
-    for f in range(TRK_FRAMES):
+    for f in range(frames):
         img, t0 = scene(f)
         ds = T.update(img)
         o = [d for d in ds if d.id == tid]
@@ -1761,15 +1766,16 @@ def _trk_series(mod, scene, tid, R0):
 
 
 def run_trk(seed, i, what, main=None):
-    """what = trk（tgt の条件）・trks（影）・trkm・trksm（それぞれに TRK_MOVE px/フレームの平行移動をつけたもの）。行: fr（新の各フレーム）と main.fr。"""
-    base = "tgt" if what in ("trk", "trkm") else "shade"
+    """what = trk（tgt の条件）・trks（影）・trkg（一般のタグ single。5 フレーム）・trkm・trksm（それぞれに TRK_MOVE px/フレームの平行移動をつけたもの）。行: fr（新の各フレーム）と main.fr。"""
+    base = {"trk": "tgt", "trkm": "tgt", "trkg": "single"}.get(what, "shade")
+    frames = TRKG_FRAMES if what == "trkg" else TRK_FRAMES
     move = TRK_MOVE if what in ("trkm", "trksm") else 0.0
     img, tid, R0, t0, row = single_scene(seed, i, base)
     row["what"] = what
     scene = lambda f: single_scene(seed, i, base, f, move)[0::3]
-    row["fr"] = _trk_series(st, scene, tid, R0)
+    row["fr"] = _trk_series(st, scene, tid, R0, frames)
     if main is not None:
-        row["main"] = dict(fr=_trk_series(main, scene, tid, R0))
+        row["main"] = dict(fr=_trk_series(main, scene, tid, R0, frames))
     return row
 
 
@@ -1838,6 +1844,23 @@ def judge_trk(rows, label="Tracker", judged=True):
     its.append(_it("TRn", f"{label}{tag}: 比べられなかったフレーム（報告。{TRK_FROM + 1} 枚目以降 {len(pr)}）: 新だけ検出が消えた {lost_new}・main だけ消えた {lost_main}、同じ ID が 2 つ以上 main {dup_main}・新 {dup_new}",
                    str(dup_main), str(dup_new), None))
     return its
+
+
+def judge_trkg(rows, label="Tracker（一般のタグ）"):
+    """Tracker の段の、一般のタグ（trkg。single の場面を 5 フレーム、3 フレーム目以降を見る）。新しい印が、はっきり読めるタグに余計に付かないことを見る。
+    TR5: main で対象でない検出のフレームのうち、向きが正しい（main・新とも 5 度以内）のに main は印なしで新は印ありのフレームの割合が 0.5% 以下（TRK_CRIT の tr5_frac。まだ固定ではない）。
+    TR5b: 同じフレームで Tracker.pose・pose_cov が変わった数（報告）と、回転 5 度超か奥行き 1 ポイント超の悪化で印なしの数（0 が合格）。比べるフレームが 0 件は「判定なし」。"""
+    c = TRK_CRIT
+    F = [(a, b, r) for a, b, r in _trk_pairs(rows) if a.get("ok") and b.get("ok")]
+    N = [(a, b) for a, b, r in F if not b["tg"]]
+    ex = [(a, b) for a, b in N if a["rot"] <= ROT_BAD and b["rot"] <= ROT_BAD and not b["amb"] and a["amb"]]
+    ch = [(a, b) for a, b in N if a["th"] != b["th"]]
+    wo = [(a, b) for a, b in ch if not a["amb"] and (a["rot"] - b["rot"] > ROT_BAD or abs(a["tz"]) - abs(b["tz"]) > 1)]
+    frac = len(ex) / len(N) if N else float("nan")
+    return [_it("TR5", f"{label}: main で対象でない検出のフレーム（{len(N)}）のうち、向きが正しい（5 度以内）のに main は印なしで新は印ありのフレームの割合が {c['tr5_frac']:.1%} 以下（{len(ex)}）",
+                "-", f"{len(ex)} / {len(N)}（{frac:.2%}）" if N else "判定なし", (frac <= c["tr5_frac"]) if N else None, f"<= {c['tr5_frac']:.1%}", na=not N),
+            _it("TR5b", f"{label}: 同じフレーム（{len(N)}）で Tracker.pose・pose_cov が変わった数（報告 {len(ch)}）と、回転 5 度超か奥行き 1 ポイント超の悪化で印なしの数（0 が合格）",
+                "-", f"変わった {len(ch)}、悪化で印なし {len(wo)}", (not wo) if N else None, "印なしの悪化 0", na=not N)]
 
 
 def judge_what(what, rows, kc=False, tf=False):
@@ -1947,6 +1970,8 @@ def _judge_what_tf(what, rows):
         return judge_occs(rows)
     if what == "shade":
         return judge_shade(rows) + _exact_items(rows, what=what, gate=True) + [_xb(rows)]
+    if what == "trkg":
+        return judge_trkg(rows)
     if what in TRK_WHATS:
         return judge_trk(rows, {"trk": "Tracker（対象の条件）", "trks": "Tracker（影）", "trkm": "Tracker（対象の条件・動き）", "trksm": "Tracker（影・動き）"}[what], what in ("trk", "trks"))
     if what in ("single", "calib"):
@@ -2098,16 +2123,14 @@ def cmp_json(meta, items, per_seed, calib=None):
 
 def _check_inputs(a, tf):
     """cmp --target-fix（#256）: 読む jsonl のすべてが、同じ src・同じ道具で作られ、予定の job が全部そろっていることを確かめる（足りなければ止める）。
-    1) meta の道具の指紋（tool_hash）が今の道具と同じ。違うときは --allow-tool-diff（--tuning のときだけ。測る側が同じと分かっている調整用の記録を読む）。
+    1) meta の道具の指紋（tool_hash）が今の道具と同じ。違えば止める（道具を変えたら流し直す）。
     2) meta の main・新の src を今もう一度見た指紋が、meta の指紋と同じ（測ったあとに src が変わっていない）。
     3) 同じ（種類, 乱数）の部分（part k/N）が 0..N-1 全部あり、行数が予定どおり。--partial でなければ TF_WHATS の全種類（報告だけの calib は除く）が全乱数にそろっている。"""
     metas = {f: json.loads(Path(str(f) + ".meta.json").read_text()) for f in a.files}
     cur = _tool_hash()
     stale = [Path(f).name for f, m in metas.items() if m.get("tool_hash") != cur]
     if stale:
-        if not (getattr(a, "allow_tool_diff", False) and a.tuning):
-            sys.exit(f"道具の指紋が今と違う（今 {cur}、違う記録 {len(stale)} 件: {' '.join(stale[:3])}）。同じ道具で流し直す（測る側が同じと分かっている調整用の記録だけ --allow-tool-diff --tuning）")
-        print(f"注意: 道具の指紋が違う記録 {len(stale)} / {len(metas)} 件を --allow-tool-diff で読んだ（調整用だけ。最終では使えない）")
+        sys.exit(f"道具の指紋が今と違う（今 {cur}、違う記録 {len(stale)} 件: {' '.join(stale[:3])}）。同じ道具で流し直す")
     seen = {}
     for m in metas.values():
         for k, h in (("main_src", "main_hash"), ("new_src", "new_hash")):
@@ -2145,7 +2168,7 @@ def _check_speed(a, meta, files):
         sp = json.loads(Path(f).read_text())
         if (sp.get("main_hash"), sp.get("new_hash")) != (meta["main_hash"], meta["new_hash"]):
             sys.exit(f"{f}: speed を測った src の指紋 {sp.get('main_hash')}/{sp.get('new_hash')} が run の {meta['main_hash']}/{meta['new_hash']} と違う（古い測定。測り直す）")
-        if sp.get("tool_hash") != cur and not (getattr(a, "allow_tool_diff", False) and a.tuning):
+        if sp.get("tool_hash") != cur:
             sys.exit(f"{f}: speed の道具の指紋 {sp.get('tool_hash')} が今 {cur} と違う")
 
 
@@ -2245,7 +2268,7 @@ def cmd_cmp(a):
     return 0 if (ok and not hard) or a.expect_same else 1
 
 
-def _part_done(outf, want, hashes, allow_tool_diff=False):
+def _part_done(outf, want, hashes):
     """batch --resume: 部分の出力 outf が、want 行そろい、meta の src の指紋が今の（main, 新）と同じなら True。指紋が違えば止める（途中で src を変えた）。"""
     mp = Path(str(outf) + ".meta.json")
     if not (outf.exists() and mp.exists()):
@@ -2253,7 +2276,7 @@ def _part_done(outf, want, hashes, allow_tool_diff=False):
     meta = json.loads(mp.read_text())
     if (meta["main_hash"], meta["new_hash"]) != hashes:
         sys.exit(f"{outf.name}: 出力を作ったときの src の指紋が今と違う（{meta['main_hash']}/{meta['new_hash']} と {hashes[0]}/{hashes[1]}）。src を変えたら別の出力先で最初から")
-    if meta.get("tool_hash") != _tool_hash() and not allow_tool_diff:
+    if meta.get("tool_hash") != _tool_hash():
         sys.exit(f"{outf.name}: 出力を作ったときの道具の指紋 {meta.get('tool_hash')} が今 {_tool_hash()} と違う。道具を変えたら別の出力先で最初から")
     return sum(1 for line in open(outf) if line.strip()) == want
 
@@ -2263,8 +2286,6 @@ def cmd_batch(a):
     import subprocess
     if not 1 <= a.jobs <= 3:
         sys.exit("--jobs は 1〜3")
-    if a.allow_tool_diff and any(sd not in TUNING for sd in a.seeds):
-        sys.exit("--allow-tool-diff は調整用の乱数だけ（最終では使えない）")
     out = Path(a.outdir)
     out.mkdir(parents=True, exist_ok=True)
     bench = Path(__file__).resolve().parent
@@ -2293,7 +2314,7 @@ def cmd_batch(a):
             parts = max(1, -(-n // (CMP_PER_PART_TF if a.target_fix else CMP_PER_PART)[what]))
             for k in range(parts):
                 outf = out / f"{what}_{sd}_{k}of{parts}.jsonl"
-                if a.resume and _part_done(outf, n * (k + 1) // parts - n * k // parts, hashes, a.allow_tool_diff):
+                if a.resume and _part_done(outf, n * (k + 1) // parts - n * k // parts, hashes):
                     skipped += 1
                     continue
                 cmd = [sys.executable, str(Path(__file__).resolve()), "run", "--what", what, "--seed", str(sd), "--n", str(n), "--part", f"{k}/{parts}",
@@ -2450,7 +2471,7 @@ def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
-    r.add_argument("--what", choices=("single", "occ", "layout", "calib", "line", "layoutbg", "dark", "tgt", "shade", "occs", "trk", "trks", "trkm", "trksm"), default="single")
+    r.add_argument("--what", choices=("single", "occ", "layout", "calib", "line", "layoutbg", "dark", "tgt", "shade", "occs", "trk", "trks", "trkm", "trksm", "trkg"), default="single")
     r.add_argument("--seed", type=int, required=True)
     r.add_argument("--n", type=int, default=1000)
     r.add_argument("--offset", type=int, default=0)
@@ -2484,7 +2505,6 @@ def main():
     c.add_argument("--target-fix", action="store_true", help="#256: 対象の検出（密な合わせ込みを捨てた検出）が変わってよい判定にする。--kind-changes とは同時に使えない。"
                    "tgt・shade・occs・trk・trks は --target-fix のときだけ #256 の項目で判定する")
     c.add_argument("--partial", action="store_true", help="--target-fix: 予定の job が全部そろっていなくても読む（一部だけの確認用。判定には使わない）")
-    c.add_argument("--allow-tool-diff", action="store_true", help="--target-fix --tuning: 道具の指紋が違う記録も読む（測る側が同じと分かっている調整用の記録だけ。最終では使えない）")
     c.add_argument("--write", action="store_true", help="benchmarks/results/pose_cov.json に書く")
     c.add_argument("--expect-same", action="store_true", help="main 対 main の確認: 誤差の値の差が 0 であること")
     b = sub.add_parser("batch", help="対比つきの run を約 1 分ずつに分けて 3 本まで並列に回す")
@@ -2494,7 +2514,7 @@ def main():
     b.add_argument("--new-src", default="", help="今の src（既定: 読んだ saddletag の src）")
     b.add_argument("--seeds", type=int, nargs="+", required=True)
     b.add_argument("--what", nargs="+", default=["single", "occ", "layout", "line", "layoutbg", "dark", "bend", "tgt", "shade"],
-                   choices=("single", "occ", "layout", "line", "layoutbg", "dark", "calib", "bend", "tgt", "shade", "occs", "trk", "trks", "trkm", "trksm"))
+                   choices=("single", "occ", "layout", "line", "layoutbg", "dark", "calib", "bend", "tgt", "shade", "occs", "trk", "trks", "trkm", "trksm", "trkg"))
     b.add_argument("--n", nargs="*", help="what=場面数（例 single=800）")
     b.add_argument("--per", type=int, default=DARK_PER)
     b.add_argument("--bend-per", type=int, default=0, help="bend: 条件ごとの枚数（0 = eval_bend_pose の既定）")
@@ -2503,7 +2523,6 @@ def main():
     b.add_argument("--allow-seed", action="store_true")
     b.add_argument("--dry", action="store_true", help="コマンドを出すだけ")
     b.add_argument("--target-fix", action="store_true", help="#256: 場面数の既定と 1 回の場面数を --target-fix の値にする")
-    b.add_argument("--allow-tool-diff", action="store_true", help="--resume: 道具の指紋が違う記録も、そろっていれば飛ばす（調整用の乱数だけ。最終では使えない）")
     b.add_argument("--resume", action="store_true", help="出力がそろっている部分は回さず、続きから回す（src が変わっていたら止める）")
     a = ap.parse_args()
     r = {"run": cmd_run, "table": cmd_table, "speed": cmd_speed, "cmp": cmd_cmp, "batch": cmd_batch}[a.cmd](a)
