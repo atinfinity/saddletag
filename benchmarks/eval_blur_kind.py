@@ -22,6 +22,12 @@ tree の確認 (main と new を取り違えていないか)、gen/fp/de を 1 �
 
 sum の終了コード: 0 = 全部通った、1 = 外れた (表は出す)、2 = データの不備 (乱数・条件・枚数がそろわない、同じ画像でない、main と new を取り違えた、など)。
 main と new は Detection の `_gate_line` のスロットの有無で見分けるので、直しをマージしたあとは main の木がなく、この評価は回せない (結果は benchmarks/results に残す)。
+
+#263 で変えた判定（#253 の最終確認は 4 項目が不合格で、例外としてマージした（記録はそのまま）。）:
+  K5（新）と D1 B5: main が等方・直線と読んだ検出が、新でサドル点に変わった数 = 0。
+  K6（新）: 組になった検出で、hamming 0 と 1 までの利用者について、失うタグ <= 得るタグ（暗い縁の場面を含む）。
+  D1 B4: 新の |平均| <= max(main の |平均|, 0.25) + 0.03 かつ <= 0.40、90% 点は main 以下。
+  過去の乱数は benchmarks/results にあり check_seeds が拒否するので、読み直しは results/ を除いた benchmarks の写しで回す。
 """
 import argparse
 import hashlib
@@ -693,6 +699,41 @@ def kind_moves(Rm, Rn, sets=SETS):
     return dict(n=n, bad_iso=bad_iso, bad_sad=bad_sad, sad_fp=sad_fp, bad_line_fp=bad_line_fp, worst=worst, iso_line=iso_line)
 
 
+def gained_dets(a, b):
+    """The dets of b that no det of a was matched to by `match_dets` (a det of an id main did not read, or a second one of an id)."""
+    used = {id(y) for _, y in match_dets(a, b) if y is not None}
+    return [y for y in b if id(y) not in used]
+
+
+def ham_balance(Rm, Rn, Dm=None, Dn=None, sets=SETS):
+    """K6 (#263): the change of the hamming distance (the corrections) of the same detections, counted for a user who allows h = 0 or 1.
+    The pairs (a det of main and the det of the same id of the new tree, by `match_dets`) over the sets and, with Dm and Dn, over the dark-edge scenes,
+    and the detections the new tree gained whose id is the shown tag. lose(h) = main <= h and new > h; gain(h) = the pairs the other way round
+    plus the gained detections with hamming <= h. Returns (pairs, gained, {h: (lose, gain)}, the first scenes that lose)."""
+    pairs = gained = 0
+    lose, gain, where = {0: 0, 1: 0}, {0: 0, 1: 0}, []
+    groups = [(f"{s} {k}", a, Rn[s][k]) for s in sets for k, a in Rm[s].items()]
+    if Dm is not None:
+        groups += [(f"de {k}", a, Dn[k]) for k, a in Dm.items()]
+    for name, a, b in groups:
+        for x, y in match_dets(a["dets"], b["dets"]):
+            if y is None:
+                continue
+            pairs += 1
+            for h in (0, 1):
+                if x[0][1] <= h < y[0][1]:
+                    lose[h] += 1
+                    where.append(f"{name} id {x[0][0]} hamming {x[0][1]} -> {y[0][1]} (h = {h})")
+                elif y[0][1] <= h < x[0][1]:
+                    gain[h] += 1
+        for y in gained_dets(a["dets"], b["dets"]):
+            if y[0][0] == a["tid"]:
+                gained += 1
+                for h in (0, 1):
+                    gain[h] += y[0][1] <= h
+    return pairs, gained, {h: (lose[h], gain[h]) for h in (0, 1)}, where[:10]
+
+
 def _cnt(x, thr):
     return int((np.asarray(x) > thr).sum())
 
@@ -782,6 +823,17 @@ def judge253(Rm, Rn, seeds, tm=None, fpd=None, de=None):
         for x, y in match_dets(a["dets"], Rr_n[k]["dets"]):
             turned_r += x[1] == "line" and y is not None and y[1] != "line"
     o.add("K4", f"R: 今が直線と読んだ {line_r} 個が直線でなくなった数", "-", turned_r, f"<= {c['K4_share'] * 100:g}% = {c['K4_share'] * line_r:.1f}", turned_r, c["K4_share"] * line_r)
+    # K5 (#263): an isotropic or straight reading must not become a saddle point (the same definition as XB1 of eval_pose_cov.py)
+    dense = sum(v for (x_, y_), v in n.items() if x_ in ("iso", "line") and y_ != "-")
+    to_saddle = n.get(("iso", "saddle"), 0) + n.get(("line", "saddle"), 0)
+    o.add("K5", f"等方・直線と読んでいた検出 {dense} 個（新でも読めた組）のうち、新でサドル点に変わった数。組が 0 個は不合格", "-", to_saddle, "= 0", to_saddle if dense else max(to_saddle, 1), 0)
+    pairs_h, gained_h, bal, where_h = ham_balance(Rm, Rn, *(de if de is not None else (None, None)))
+    o.add("K6", f"hamming（訂正の数）の変化。突き合わせた組 {pairs_h}{'（暗い縁を含む）' if de is not None else ''}と、増えた検出のうち見せたタグ {gained_h} 個。"
+          f"h = 0・1 のそれぞれで、失う（今が h 以下で新が h 超）が得る（今が h 超で新が h 以下の組 + 増えた検出で h 以下）以下。組が 0 個は不合格",
+          "-", f"h0 失う {bal[0][0]} 得る {bal[0][1]}、h1 失う {bal[1][0]} 得る {bal[1][1]}", "失う <= 得る（h = 0・1）",
+          max(bal[0][0] - bal[0][1], bal[1][0] - bal[1][1]) if pairs_h else 1, 0)
+    for w in where_h:
+        o.add("K6", f"  (参考) 失う: {w}", "-", "-", "報告だけ", 0, 0, False)
     o.add("K", "  (参考) 読みの移り変わり (今 → 新: 個数)", "-", ", ".join(f"{a}→{b} {v}" for (a, b), v in sorted(n.items())), "報告だけ", 0, 0, False)
     # G
     Gm, Gn = Rm["G"], Rn["G"]
@@ -836,7 +888,7 @@ def judge_c8_253(o, Dm, Dn):
     for r in rows:
         if r[0] not in ("B5", "B6", "B9"):
             o.add_ev(("D1 " + r[0],) + tuple(r[1:]))
-    n_same = bad = to_line = to_other = wrong_m = wrong_n = 0
+    n_same = bad = to_line = to_other = to_saddle = wrong_m = wrong_n = 0
     err = ([], [], [], [])                                   # corner error and depth of the tags that turned iso -> line: main, new
     for c in ev.CONDS:
         if "B5" not in c.groups and "B6" not in c.groups:
@@ -846,6 +898,8 @@ def judge_c8_253(o, Dm, Dn):
             wrong_m += sum(x[0][0] != a["tid"] for x in a["dets"])
             wrong_n += sum(x[0][0] != a["tid"] for x in b["dets"])
             for x, y in match_dets(a["dets"], b["dets"]):
+                if y is not None and x[1] in ("iso", "line") and y[1] == "saddle":
+                    to_saddle += 1
                 if x[1] not in ("iso", "saddle") or y is None:
                     continue
                 if y[1] == x[1]:
@@ -862,6 +916,7 @@ def judge_c8_253(o, Dm, Dn):
                 err[0].append(ta[3]), err[1].append(tb[3]), err[2].append(ta[1]), err[3].append(tb[1])
     o.add("D1 B5", f"main が等方・サドル点と読み新も同じ種類の検出 {n_same} 個のうち、指紋・四隅・誤差が違う数", "-", bad, "= 0", bad, 0)
     o.add("D1 B5", "別の ID の検出", wrong_m, wrong_n, "= 0", wrong_n, 0)
+    o.add("D1 B5", "main が等方・直線と読み新がサドル点に変わった検出の数", "-", to_saddle, "= 0", to_saddle, 0)
     o.add("D1 B5", f"等方 → 直線に変わった検出 {to_line} 個 (等方・サドル点が別の種類になった {to_other} 個)", "-", "-", "報告だけ", 0, 0, False)
     if err[0]:
         z0, z1 = np.abs(err[2]), np.abs(err[3])
