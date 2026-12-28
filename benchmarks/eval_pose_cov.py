@@ -1914,18 +1914,32 @@ def _pair_kinds(pr):
              expected=sum(1 for a, b, r in pr if a["nid"] or b["nid"]))
     F = []
     for a, b, r in pr:
-        c["exc"] += bool(a.get("exc"))
-        c["exc_main"] += bool(b.get("exc"))
         na, nb = a["nid"], b["nid"]
         if na == 0 or nb == 0:
             c["lost_both" if na == nb else "lost_new" if na == 0 else "lost_main"] += 1
         elif na > 1 or nb > 1:
             c["dup_both" if na > 1 and nb > 1 else "dup_new" if na > 1 else "dup_main"] += 1
         elif not (a.get("ok") and b.get("ok")):
-            c["noresult_new" if not a.get("ok") else "noresult_main"] += 1
+            if not a.get("ok") and not a.get("exc"):
+                c["noresult_new"] += 1
+            elif not b.get("ok") and not b.get("exc"):
+                c["noresult_main"] += 1
         else:
             F.append((a, b, r))
     return F, c
+
+
+def _raw_exc(rows):
+    """生の記録（対に分ける前）のすべてのフレーム（0〜1 フレーム目も、main がその ID を失ったフレームも、複数のタグの extra も）から、例外の数を数える: (新, main)。
+    trk・trks・trkm・trksm・trkg・trkgm・小さい段のすべてがこの 1 つの関数を使う。"""
+    n = m = 0
+    for r in rows:
+        n += sum(bool(f.get("exc")) for f in r["fr"])
+        m += sum(bool(f.get("exc")) for f in r["main"]["fr"])
+        for e in r.get("extra", []):
+            n += sum(bool(f.get("exc")) for f in e["fr"])
+            m += sum(bool(f.get("exc")) for f in (e.get("mfr") or []))
+    return n, m
 
 
 def _kinds_text(c, nF):
@@ -1951,7 +1965,8 @@ def judge_trk(rows, label="Tracker", judged=True):
     c = TRK_CRIT
     pr = _trk_pairs(rows)
     F, kc = _pair_kinds(pr)
-    low = judged and len(F) < c["min_frac"] * kc["expected"]          # 比べるフレームが、期待（どちらかに検出がある対）の半分を切った: 判定なし
+    kc["exc"], kc["exc_main"] = _raw_exc(rows)
+    low = judged and (not F or len(F) < c["min_frac"] * kc["expected"])          # 比べるフレームが 0 か、期待（どちらかに検出がある対）の半分を切った: 判定なし
     gate = (lambda v: v) if judged else (lambda v: None)
     swap = lambda x: x["rot"] > ROT_BAD and x["alt"] < ROT_BAD and not x["amb"]
     good = lambda x: x["rot"] <= ROT_BAD and not x["amb"]
@@ -1990,10 +2005,10 @@ def judge_trk(rows, label="Tracker", judged=True):
     gm, gn = sum(good(b) for a, b in C), sum(good(a) for a, b in C)
     its.append(_it("TR4", f"{label}{tag}: 変わった検出のある場面（{len(chg_sc)} 場面。比べるフレーム {len(C)}）の、向きが正しく印がないフレームが新で main の {c['tr4_ratio']} 倍以上。main が {c['tr4_main']} 件未満は「判定なし」",
                    str(gm), str(gn), gate(gn >= c["tr4_ratio"] * gm) if gm >= c["tr4_main"] else None, f">= main x {c['tr4_ratio']}", na=judged and (na or gm < c["tr4_main"])))
-    new_only = kc["lost_new"] + kc["dup_new"] + kc["noresult_new"]
+    new_only = kc["lost_new"] + kc["dup_new"] + kc["noresult_new"] + kc["exc"]
     ok_n = None if not judged else False if new_only else None if (not pr or low) else True
     its.append(_it("TRn", f"{label}{tag}: 除いたフレームの数と、新だけの消失・同じ ID が 2 つ以上・結果なし・例外が 0（比べるフレームが期待 {kc['expected']} の {c['min_frac']:.0%} 未満は「判定なし」）。"
-                   + _kinds_text(kc, len(F)), f"消失 {kc['lost_main']}・重複 {kc['dup_main']}", f"新だけ {new_only}（消失 {kc['lost_new']}・重複 {kc['dup_new']}・結果なし {kc['noresult_new']}）",
+                   + _kinds_text(kc, len(F)), f"消失 {kc['lost_main']}・重複 {kc['dup_main']}", f"新だけ {new_only}（消失 {kc['lost_new']}・重複 {kc['dup_new']}・結果なし {kc['noresult_new']}・例外 {kc['exc']}）",
                    ok_n, "新だけ 0", na=ok_n is None and judged))
     if low:
         its = [dict(it, ok=None, na=True, text=it["text"] + f"（比べるフレーム {len(F)} が期待 {kc['expected']} の {c['min_frac']:.0%} 未満）") if it["id"] in ("TR1", "TR1n", "TR2", "TR3", "TR4") else it for it in its]
@@ -2010,7 +2025,8 @@ def judge_trkg(rows, label="Tracker（一般のタグ）"):
     pr = _trk_pairs(rows)
     F, kc = _pair_kinds(pr)
     kc["expected"] = len(pr)
-    low = len(F) < c["min_frac"] * kc["expected"]
+    kc["exc"], kc["exc_main"] = _raw_exc(rows)
+    low = not F or len(F) < c["min_frac"] * kc["expected"]
     N = [(a, b) for a, b, r in F if not b["tg"]]
     mb = [(a, b) for a, b in N if b["rot"] > ROT_BAD]
     nb = [(a, b) for a, b in N if b["rot"] <= ROT_BAD and a["rot"] > ROT_BAD]
@@ -2021,7 +2037,7 @@ def judge_trkg(rows, label="Tracker（一般のタグ）"):
     wf = [(a, b) for a, b in ch if a["amb"] and _worse(a, b)]
     wf_ok = [(a, b) for a, b in wf if b["rot"] <= ROT_BAD]
     frac = len(ex) / len(N) if N else float("nan")
-    new_only = kc["lost_new"] + kc["dup_new"] + kc["noresult_new"]
+    new_only = kc["lost_new"] + kc["dup_new"] + kc["noresult_new"] + kc["exc"]
     cut = " 比べるフレームが期待の半分未満" if low else ""
     ok5 = None if (not N or low) else frac <= c["tr5_frac"]
     ok5b = None if (not N or low) else not wo
@@ -2032,11 +2048,11 @@ def judge_trkg(rows, label="Tracker（一般のタグ）"):
             _it("TR5b", f"{label}: 同じフレーム（{len(N)}）で Tracker.pose・pose_cov が変わった数（報告 {len(ch)}）、新で回転 5 度超か奥行き 1 ポイント超悪化して印ありの数（報告 {len(wf)}。うち main で正しかった {len(wf_ok)}）、"
                 f"悪化で印なしの数（0 が合格）", "-", f"変わった {len(ch)}、印ありの悪化 {len(wf)}（main で正しかった {len(wf_ok)}）、悪化で印なし {len(wo)}" + cut, ok5b, "印なしの悪化 0", na=ok5b is None),
             _it("TR5n", f"{label}: 除いたフレームの数を全部出す。新だけの消失・同じ ID が 2 つ以上・結果なし・例外が 0（比べるフレームが期待 {kc['expected']} の {c['min_frac']:.0%} 未満は「判定なし」）。"
-                + _kinds_text(kc, len(F)), f"消失 {kc['lost_main']}・重複 {kc['dup_main']}", f"新だけ {new_only}（消失 {kc['lost_new']}・重複 {kc['dup_new']}・結果なし {kc['noresult_new']}）" + cut, okn, "新だけ 0", na=okn is None)]
+                + _kinds_text(kc, len(F)), f"消失 {kc['lost_main']}・重複 {kc['dup_main']}", f"新だけ {new_only}（消失 {kc['lost_new']}・重複 {kc['dup_new']}・結果なし {kc['noresult_new']}・例外 {kc['exc']}）" + cut, okn, "新だけ 0", na=okn is None)]
 
 
 def judge_stage(rows, label="Tracker（小さい段）"):
-    """報告だけの小さい段（trke・trkn・trkd。縁・複数のタグ・レンズの歪み）。合否は 3 つだけ: TS0 新の例外 0、TS1 新だけの消失 0、TS2 印なしの悪化 0（新の回転が main より 5 度超か奥行きが 1 ポイント超悪く、印がない）。
+    """報告だけの小さい段（trke・trkn・trkd。縁・複数のタグ・レンズの歪み）。合否は 3 つだけ: TS0 新の例外 0、TS1 新だけの消失・重複 0、TS2 印なしの悪化 0（新の回転が main より 5 度超か奥行きが 1 ポイント超悪く、印がない）。
     ほかは数を出す（TSn: 除いたフレームの数、余計な印、pose・cov が変わった数、印ありの悪化）。複数のタグの場面は、タグごとに数える。"""
     pr = []
     for r in rows:
@@ -2044,16 +2060,22 @@ def judge_stage(rows, label="Tracker（小さい段）"):
         for e in r.get("extra", []):
             pr += _trk_pairs([dict(r, fr=e["fr"], main=dict(fr=e["mfr"]))])
     F, kc = _pair_kinds(pr)
+    kc["exc"], kc["exc_main"] = _raw_exc(rows)
     ch = [(a, b) for a, b, r in F if a["th"] != b["th"]]
     wo = [(a, b) for a, b in ch if not a["amb"] and _worse(a, b)]
     wf = [(a, b) for a, b in ch if a["amb"] and _worse(a, b)]
     ex = [(a, b) for a, b, r in F if not b["tg"] and a["rot"] <= ROT_BAD and b["rot"] <= ROT_BAD and not b["amb"] and a["amb"]]
     tg = sum(bool(b["tg"]) for a, b, r in F)
+    low = not F or len(F) < TRK_CRIT["min_frac"] * kc["expected"]          # 比べるフレームが 0 か期待の半分未満: 失敗がなければ判定なし（止める側）
     exc_n = kc["exc"] + kc["noresult_new"]
-    return [_it("TS0", f"{label}: 新の例外（Tracker.update・pose・pose_cov）が 0（比べるフレーム {len(F)} / {kc['pairs']}）", str(kc["exc_main"] + kc["noresult_main"]), str(exc_n), exc_n == 0 if pr else None, "0", na=not pr),
-            _it("TS1", f"{label}: 新だけの消失（main は検出あり、新は検出なし）が 0。main だけの消失 {kc['lost_main']}・両方 {kc['lost_both']}、同じ ID が 2 つ以上 新だけ {kc['dup_new']}・main だけ {kc['dup_main']}（報告）",
-                str(kc["lost_main"]), str(kc["lost_new"]), kc["lost_new"] == 0 if pr else None, "0", na=not pr),
-            _it("TS2", f"{label}: 印なしの悪化（新の回転が main より 5 度超か奥行きが 1 ポイント超悪く、印がない）が 0。印ありの悪化 {len(wf)}（報告）", "-", str(len(wo)), (not wo) if pr else None, "0", na=not pr),
+    lost_n = kc["lost_new"] + kc["dup_new"]
+    verdict = lambda bad: False if bad else None if low else True
+    cut = f"（比べるフレーム {len(F)} が期待 {kc['expected']} の {TRK_CRIT['min_frac']:.0%} 未満）" if low else ""
+    return [_it("TS0", f"{label}: 新の例外（Tracker.update・pose・pose_cov。どのフレームでも、main がその ID を失ったフレームでも）が 0（比べるフレーム {len(F)} / {kc['pairs']}）{cut}",
+                f"例外 {kc['exc_main']}", str(exc_n), verdict(exc_n), "0", na=verdict(exc_n) is None),
+            _it("TS1", f"{label}: 新だけの消失（main は検出あり、新は検出なし）と新だけの同じ ID が 2 つ以上が 0。main だけの消失 {kc['lost_main']}・両方 {kc['lost_both']}、main だけの重複 {kc['dup_main']}（報告）{cut}",
+                f"消失 {kc['lost_main']}・重複 {kc['dup_main']}", f"消失 {kc['lost_new']}・重複 {kc['dup_new']}", verdict(lost_n), "0", na=verdict(lost_n) is None),
+            _it("TS2", f"{label}: 印なしの悪化（新の回転が main より 5 度超か奥行きが 1 ポイント超悪く、印がない）が 0。印ありの悪化 {len(wf)}（報告）{cut}", "-", str(len(wo)), verdict(len(wo)), "0", na=verdict(len(wo)) is None),
             _it("TSn", f"{label}: 報告: 比べるフレーム {len(F)}（main で対象 {tg}）のうち、向きが正しいのに main は印なしで新は印ありの余計な印 {len(ex)}、pose・cov が変わった {len(ch)}。" + _kinds_text(kc, len(F)), "-", "-", None)]
 
 
@@ -2156,7 +2178,7 @@ def judge_bend(M, N):
             _it("B3b", f"曲がった紙: 印が変わった画像（報告）と、印あり → なしの数 / {len(N)}", "-", f"変化 {chg}、印あり → なし {off}", off == 0 and bool(N))]
 
 
-def _judge_what_tf(what, rows):
+def _judge_what_tf0(what, rows):
     """--target-fix（#256）の判定。tgt・shade の main の判定（judge_small の TG1〜TG8・SH 系）は使わず、K 系・G 系・H 系に置き換える（影には「新だけの事象」を見る項目がない）。
     そのほかの既存の項目は main のものを使い、S1・S9a・Y1 には main との比較を足す。M1・L1・D1・Y0・Y0b は main で対象の検出がある場面を除く（除いた数を出す）。
     対象の検出がある場面は E0・D0・E4・K 系・H 系などで見る。S13 は報告（N が S13_MAX 件以上なら判定なし）。"""
@@ -2192,6 +2214,43 @@ def _judge_what_tf(what, rows):
     if what in ("single", "dark", "tgt"):
         its.append(_xb(rows))
     return its
+
+
+ROWS_WHATS = ("single", "occ", "layout", "line", "layoutbg", "dark", "tgt", "shade", "occs")
+
+
+def judge_rows(what, rows):
+    """RC（--target-fix）: 記録の行が、判定に使われる行と除かれる行のどれかに全部入っていることを確かめる（記録にあるのに判定に入らない行がない）。
+    検出の数（det。layout・layoutbg は ndet）で行を分ける: 新・main とも 1（比べる）、新だけ 0（新だけの消失）、main だけ 0、両方 0、それ以外（2 つ以上など）、数のない行。
+    合計が行の数と合わない（数のない行がある）と不合格。新だけの消失の数は表に出す（合否は D0 などが見る）。"""
+    key = "ndet" if what in ("layout", "layoutbg") else "det"
+    c = dict(both=0, lost_new=0, lost_main=0, none=0, other=0, nokey=0)
+    for r in rows:
+        a, b = r.get(key), r["main"].get(key)
+        if a is None or b is None:
+            c["nokey"] += 1
+        elif key == "ndet":
+            c["both" if a == b else "other"] += 1
+        elif a == 1 and b == 1:
+            c["both"] += 1
+        elif a == 0 and b == 1:
+            c["lost_new"] += 1
+        elif a == 1 and b == 0:
+            c["lost_main"] += 1
+        elif a == 0 and b == 0:
+            c["none"] += 1
+        else:
+            c["other"] += 1
+    tot = sum(c.values())
+    note = "検出の数が同じ" if key == "ndet" else "比べる（新・main とも 1）"
+    return [_it("RC", f"{what}: 記録の行 {len(rows)} が全部、判定に使う行か除く行のどれかに入っている（{note} {c['both']}・新だけ 0 {c['lost_new']}・main だけ 0 {c['lost_main']}・"
+                f"両方 0 {c['none']}・それ以外 {c['other']}・検出の数がない {c['nokey']}）。合計が合わなければ不合格", str(len(rows)), str(tot),
+                tot == len(rows) and not c["nokey"], "合計 = 行の数、検出の数がない行 0")]
+
+
+def _judge_what_tf(what, rows):
+    its = _judge_what_tf0(what, rows)
+    return its + judge_rows(what, rows) if what in ROWS_WHATS else its
 
 
 def rot3(r):

@@ -895,7 +895,7 @@ def test_stage_judge_passes_only_exceptions_loss_and_unflagged_worse_and_run_sta
     base = ev.judge_stage([mk([_fr()] * 3, [_fr()] * 3)])
     assert [it["id"] for it in base] == ["TS0", "TS1", "TS2", "TSn"] and all(it["ok"] is True for it in base[:3]) and base[3]["ok"] is None
     lost = _by(ev.judge_stage([mk([_fr(nid=0)] * 3, [_fr()] * 3)]))
-    assert lost["TS1"]["ok"] is False and lost["TS2"]["ok"] is True
+    assert lost["TS1"]["ok"] is False and lost["TS2"]["ok"] is None and lost["TS2"]["na"]
     exc = dict(dsig="exc", nid=0, nall=0, nwrong=0, dp=[], dks=[], exc="X: y")
     assert _by(ev.judge_stage([mk([exc] * 3, [_fr()] * 3)]))["TS0"]["ok"] is False
     worse = _by(ev.judge_stage([mk([_fr(rot=9.0, th="w")] * 3, [_fr(rot=1.0)] * 3)]))
@@ -918,3 +918,77 @@ def test_run_trkgm_moves_and_same_module_has_no_difference():
     assert len(row["fr"]) == 5 and row["fr"] == row["main"]["fr"]
     a, b = ev.single_scene(777, 3, "single", 3, 1), ev.single_scene(777, 3, "single", 3)
     assert not np.array_equal(a[3], b[3])
+
+
+EXC = dict(dsig="exc", nid=0, nall=0, nwrong=0, dp=[], dks=[], exc="E: x")
+
+
+def test_new_exceptions_fail_at_any_frame_even_when_main_lost_the_id_in_every_stage():
+    """レビュー 4 回目: 0〜1 フレーム目の例外と、main も消失したフレームの例外が素通りした。生の記録から数える 1 つの関数を全部の段で使う。"""
+    assert ev._raw_exc([]) == (0, 0)
+    g = _g(10)
+    g[0]["fr"][0] = dict(EXC)
+    it = _by(ev.judge_trkg(g))["TR5n"]
+    assert it["ok"] is False and "例外 1）" in it["new"] and "例外 新 1" in it["text"]
+    g = _g(10)
+    g[0]["fr"][1] = dict(EXC)
+    g[1]["main"]["fr"][1] = dict(EXC)                                                   # main だけの例外は数を出すだけ
+    assert _by(ev.judge_trkg(g))["TR5n"]["ok"] is False
+    g = _g(10)
+    g[2]["main"]["fr"][1] = dict(EXC)
+    it = _by(ev.judge_trkg(g))["TR5n"]
+    assert it["ok"] is True and "例外 新 0・main 1" in it["text"]
+    g = _g(10, lambda k: dict(EXC) if k == 0 else _fr(tg=False, th="h"), lambda k: _fr(nid=0) if k == 0 else _fr(tg=False, th="h"))   # main も消失したフレームの新の例外
+    assert _by(ev.judge_trkg(g))["TR5n"]["ok"] is False
+    t = _tr(10, lambda k: dict(EXC) if k == 0 else _fr(), lambda k: _fr(nid=0) if k == 0 else _fr())
+    assert _by(ev.judge_trk(t))["TRn"]["ok"] is False
+    t = _tr(10)
+    t[0]["fr"][0] = dict(EXC)
+    assert _by(ev.judge_trk(t))["TRn"]["ok"] is False and _by(ev.judge_trk(t))["TR3"]["ok"] is not False
+    rep = _by(ev.judge_trk(t, judged=False))["TRn"]                                     # 動きつきも例外は表に出す（合否は付けない）
+    assert rep["ok"] is None and "例外 1" in rep["new"]
+    mk = lambda new, main, extra=None: dict(seed=1, i=0, what="trkn", fr=new, main=dict(fr=main), **({"extra": extra} if extra else {}))
+    ok5 = [_fr()] * 5
+    for k in (0, 1, 3):
+        n = list(ok5)
+        n[k] = dict(EXC)
+        assert _by(ev.judge_stage([mk(n, ok5)]))["TS0"]["ok"] is False
+    n = list(ok5)
+    n[3] = dict(EXC)
+    m = list(ok5)
+    m[3] = _fr(nid=0)
+    assert _by(ev.judge_stage([mk(n, m)]))["TS0"]["ok"] is False                           # main が消失したフレーム
+    both = list(ok5)
+    both[3] = dict(EXC)
+    it = _by(ev.judge_stage([mk(both, both)]))["TS0"]
+    assert it["ok"] is False and it["main"] == "例外 1"                                      # 両方の例外
+    ex = _by(ev.judge_stage([mk(ok5, ok5, [dict(tid=2, fr=n, mfr=ok5)])]))["TS0"]            # 複数のタグの extra
+    assert ex["ok"] is False
+
+
+def test_stage_duplicates_all_lost_and_zero_compared_frames_are_not_a_pass():
+    mk = lambda new, main: dict(seed=1, i=0, what="trkn", fr=new, main=dict(fr=main))
+    ok5 = [_fr()] * 5
+    dup = _by(ev.judge_stage([mk([_fr()] * 2 + [_fr(nid=2)] * 3, ok5)]))
+    assert dup["TS1"]["ok"] is False and "重複 3" in dup["TS1"]["new"]                        # 新だけの重複
+    lost = _by(ev.judge_stage([mk([_fr()] * 2 + [_fr(nid=0)] * 3, ok5)]))
+    assert lost["TS1"]["ok"] is False
+    for new, main in (([_fr(nid=0)] * 5, [_fr(nid=0)] * 5), ([_fr()] * 2 + [_fr(nid=2)] * 3, [_fr()] * 2 + [_fr(nid=2)] * 3)):
+        it = _by(ev.judge_stage([mk(new, main)]))                                            # 両方が全部失った・両方が全部重複: 比べるフレーム 0
+        assert all(it[k]["na"] and it[k]["ok"] is None for k in ("TS0", "TS1", "TS2")), (new[2], main[2])
+    half = _by(ev.judge_stage([mk(ok5, [_fr()] * 2 + [_fr(nid=0)] * 3)] + [mk(ok5, ok5)] * 4))
+    assert half["TS2"]["ok"] is True                                                         # 比べるのが半分以上
+    few = _by(ev.judge_stage([mk([_fr()] * 2 + [_fr(rot=9.0, th="w")] * 1 + [_fr(nid=0)] * 2, [_fr()] * 2 + [_fr(rot=1.0)] * 1 + [_fr(nid=0)] * 2)]))
+    assert few["TS2"]["ok"] is False                                                         # 失敗は判定なしより優先
+
+
+def test_judge_rows_accounts_for_every_row_of_the_detection_kinds():
+    r = lambda a, b: dict(det=a, main=dict(det=b))
+    rows = [r(1, 1), r(0, 1), r(1, 0), r(0, 0), r(2, 1)]
+    it = ev.judge_rows("single", rows)[0]
+    assert it["ok"] is True and it["new"] == "5" and "新だけ 0 1" in it["text"] and "それ以外 1" in it["text"]
+    bad = ev.judge_rows("single", rows + [dict(main=dict(det=1))])[0]
+    assert bad["ok"] is False
+    lay = ev.judge_rows("layout", [dict(ndet=2, main=dict(ndet=2)), dict(ndet=1, main=dict(ndet=2))])[0]
+    assert lay["ok"] is True and "検出の数が同じ 1" in lay["text"]
+    assert [x["id"] for x in ev._judge_what_tf("single", [_r(i) for i in range(10)])][-1] == "RC"
