@@ -590,7 +590,25 @@ Z95 = 1.96
 S6E_PX = (30, 40, 55, 80, 130, 200)
 DIFF_OK = ("src/saddletag/_cov.py",)     # E7: main との差分に許すファイル
 RESC_OK = ("src/saddletag/_stretch.py", "src/saddletag/lens.py")     # E7（--target-fix）: 救済した検出の `_resc` を元の画素に戻す行だけの追加なら許すファイル（承認 approved6.md）
-RESC_HUNK_MAX = 8        # その 1 かたまりの追加の行数の上限
+RESC_ALLOWED = {        # E7: 許す差分の本文（wt6 c71f54f。追加の行・前後 1 行の文脈・見出しの関数名。インデントまで完全一致）
+    "src/saddletag/_stretch.py": dict(
+        func="def look(",
+        before="                    setattr(d, name, (v[0], _map(Ai, v[1])))",
+        added=['            rs = getattr(d, "_resc", None)',
+               "            if isinstance(rs, tuple):       # the saddle reading of a rescued dense reading (#256): in the same pixels as `saddles`",
+               "                Hs = Ai @ rs[2]",
+               "                d._resc = (rs[0], _map(Ai, rs[1]), Hs / Hs[2, 2], rs[3])"],
+        after="            d._plane = None"),
+    "src/saddletag/lens.py": dict(
+        func="def _back(",
+        before="        d._remeas = (rem[0], r) if r_ok else None",
+        added=['    rs = getattr(d, "_resc", None)',
+               "    if isinstance(rs, tuple):       # the saddle reading of a rescued dense reading (#256): its points and its `H` go to the original pixels too",
+               "        q = to_image(lens, v, rs[1])",
+               "        Hq = cv2.findHomography(rs[0].astype(np.float64), q, 0)[0] if np.isfinite(q).all() and len(q) >= 4 else None",
+               "        d._resc = (rs[0], q, Hq, rs[3]) if Hq is not None else None"],
+        after="    return True"),
+}
 DOC_OK = ("src/saddletag/__init__.py", "src/saddletag/layout.py")     # E7: docstring だけの違いなら許すファイル
 SIZE_CLASSES = {"20-30": (20, 30), "40-55": (40, 55), "80-200": (80, 200)}
 
@@ -2009,11 +2027,15 @@ def _tr3_counts(F):
 
 def judge_tr3u(rows_by_what):
     """TR3u: 印なしの悪化（回転 5 度超か奥行き 1 ポイント超悪く、新の pose_cov に曖昧の印がない）のフレームの、trk（対象の条件）と trks（影）の合計が TRK_CRIT["tr3_unflag"] 以下。
-    予行の結果を見たあとに決め直した線（承認 approved6.md）。trk か trks の行がなければ「判定なし」（片方だけでは合計にならない）。内訳は報告に出す。"""
+    予行の結果を見たあとに決め直した線（承認 approved6.md）。trk か trks の行がない、または比べるフレームが 0 か期待の min_frac 倍を切ったら「判定なし」（マージを止める）。内訳は報告に出す。"""
     c = TRK_CRIT
     if not all(rows_by_what.get(w) for w in ("trk", "trks")):
         return [_it("TR3u", f"Tracker（対象の条件と影の合計）: 悪化で印なしのフレームが {c['tr3_unflag']} 以下（trk か trks の行がない）", "-", "判定なし", None, f"<= {c['tr3_unflag']}", na=True)]
-    cnt = {w: _tr3_counts(_pair_kinds(_trk_pairs(rows_by_what[w]))[0]) for w in ("trk", "trks")}
+    pk = {w: _pair_kinds(_trk_pairs(rows_by_what[w])) for w in ("trk", "trks")}
+    short = [w for w in pk if not pk[w][0] or len(pk[w][0]) < c["min_frac"] * pk[w][1]["expected"]]      # 比べるフレームが 0 か、期待の min_frac 倍を切った（TR3 の他の項目と同じ下限）
+    if short:
+        return [_it("TR3u", f"Tracker（対象の条件と影の合計）: 悪化で印なしのフレームが {c['tr3_unflag']} 以下（{'・'.join(short)} の比べるフレームが 0 か、期待の {c['min_frac']} 倍を切った）", "-", "判定なし", None, f"<= {c['tr3_unflag']}", na=True)]
+    cnt = {w: _tr3_counts(pk[w][0]) for w in ("trk", "trks")}
     wo = {w: cnt[w][4] for w in cnt}
     tot = sum(len(v) for v in wo.values())
     where = "、".join(f"{w} {len(wo[w])}（" + "・".join(f"{r.get('seed')}:{r['i']}" for a, b, r in wo[w]) + "）" for w in ("trk", "trks"))
@@ -2440,39 +2462,38 @@ def _code_dump(text):
     return ast.dump(tree)
 
 
-def resc_only_diff(diff_text):
-    """git diff -U0 の出力が「救済した検出の `_resc` を元の画素に戻す行だけの追加」かどうか。戻り値: (合うか, 理由)。
-    条件: 消した行がない（追加だけ。つまり追加の行を取り除くと rev の版と同じ）・1 かたまりが RESC_HUNK_MAX 行以下・各かたまりの最初のコードの行が `getattr(d, "_resc"` を読む・
-    追加の行の `d.<名前> =` の代入先が `_resc` だけ・return・raise・del・import・global・yield を含まない。人の目の確認も要る（差分は judge_diff が表に出す）。"""
+def resc_only_diff(diff_text, n=None):
+    """git diff -U1 の出力（1 ファイル分）が、許した 2 かたまりのうち、そのファイルの 1 かたまりと完全に同じかどうか。戻り値: (合うか, 理由)。
+    推測では判定しない。許すのは RESC_ALLOWED（wt6 c71f54f の `_stretch.py` +4 行、`lens.py` +5 行）の本文だけ: 追加の行がインデントまで完全に一致し、消した行が 0 で、
+    かたまりが 1 つだけで、前後の 1 行の文脈と、かたまりの見出しの関数名も一致する（許した行が別の場所に入ったら不合格）。n はファイル名（なければ差分から読む）。"""
     import re
+    if n is None:
+        m = re.search(r"^diff --git a/(\S+) b/", diff_text, re.M)
+        n = m.group(1) if m else ""
+    want = RESC_ALLOWED.get(n)
+    if want is None:
+        return False, f"{n or '?'} は許したファイルでない"
     hunks, cur = [], None
     for ln in diff_text.splitlines():
-        if ln.startswith(("--- ", "+++ ", "diff ", "index ", "new file", "deleted file", "old mode", "new mode", "similarity", "rename")):
-            if ln.startswith(("new file", "deleted file", "old mode", "new mode", "rename")):
-                return False, f"ファイルの作成・削除・名前変更・権限の変更（{ln[:20]}）"
-            continue
+        if ln.startswith(("new file", "deleted file", "old mode", "new mode", "rename", "similarity")):
+            return False, f"ファイルの作成・削除・名前変更・権限の変更（{ln[:20]}）"
         if ln.startswith("@@"):
-            cur = []
+            m = re.match(r"@@ [^@]*@@ ?(.*)", ln)
+            cur = dict(func=m.group(1) if m else "", lines=[])
             hunks.append(cur)
-        elif ln.startswith("-"):
-            return False, "消した行がある"
-        elif ln.startswith("+") and cur is not None:
-            cur.append(ln[1:])
-    if not hunks:
-        return False, "差分がない"
-    for h in hunks:
-        code = [x for x in h if x.strip() and not x.strip().startswith("#")]
-        if len(h) > RESC_HUNK_MAX:
-            return False, f"1 かたまりが {len(h)} 行（{RESC_HUNK_MAX} 行以下が必要）"
-        if not code or not re.search(r"getattr\(\s*d\s*,\s*[\"']_resc[\"']", code[0]):
-            return False, "かたまりの最初のコードが `getattr(d, \"_resc\"` ではない"
-        for x in code:
-            if re.search(r"\b(return|raise|del|import|global|nonlocal|yield|lambda|exec|eval)\b", x):
-                return False, f"禁止の語がある: {x.strip()[:40]}"
-            for m in re.finditer(r"\b(\w+)\.(\w+)\s*=(?!=)", x):
-                if (m.group(1), m.group(2)) != ("d", "_resc"):
-                    return False, f"`d._resc` 以外への属性の代入: {x.strip()[:40]}"
-    return True, f"{len(hunks)} かたまり、追加 {sum(len(h) for h in hunks)} 行"
+        elif cur is not None and ln[:1] in (" ", "+", "-"):
+            cur["lines"].append(ln)
+    if len(hunks) != 1:
+        return False, f"かたまりが {len(hunks)} 個（1 個だけ許す）"
+    h = hunks[0]
+    if any(x.startswith("-") for x in h["lines"]):
+        return False, "消した行がある"
+    if not h["func"].startswith(want["func"]):
+        return False, f"かたまりの見出しの関数が違う（{h['func'][:40]}。{want['func']} が必要）"
+    exp = [" " + want["before"]] + ["+" + x for x in want["added"]] + [" " + want["after"]]
+    if h["lines"] != exp:
+        return False, "追加の行か前後の文脈が、許した本文と違う"
+    return True, f"許した本文と完全に一致（追加 {len(want['added'])} 行）"
 
 
 def judge_diff(rev, tf=False):
@@ -2489,10 +2510,10 @@ def judge_diff(rev, tf=False):
         if n in diff_ok:
             continue
         if tf and n in RESC_OK:
-            ok, why = resc_only_diff(git("diff", "-U0", rev, "HEAD", "--", n))
+            ok, why = resc_only_diff(git("diff", "-U1", rev, "HEAD", "--", n), n)
             (resc if ok else other).append(n + ("" if ok else f"（{why}）"))
             if ok:
-                resc_notes.append(f"{n}: {why}\n" + git("diff", "-U0", rev, "HEAD", "--", n))
+                resc_notes.append(f"{n}: {why}\n" + git("diff", "-U1", rev, "HEAD", "--", n))
             continue
         if n in doc_ok:
             try:
@@ -2502,7 +2523,7 @@ def judge_diff(rev, tf=False):
             (doc if same else other).append(n)
         else:
             other.append(n)
-    extra = f"、{'・'.join(Path(n).name for n in RESC_OK)} は `_resc` を元の画素に戻す行の追加だけなら可（差分を出力するので人が見る）" if tf else ""
+    extra = f"、{'・'.join(Path(n).name for n in RESC_OK)} は 許した 2 かたまり（`_resc` を元の画素に戻す行。本文が完全に一致するもの）だけなら可（差分を出力するので人も見る）" if tf else ""
     it = _it("E7", f"src の差分（{rev} から HEAD）が {' だけ、'.join(Path(n).name for n in diff_ok)} だけ（{'・'.join(Path(n).name for n in doc_ok)} は docstring だけなら可{extra}）",
              "-", f"{len(names)} ファイル: {' '.join(names) or 'なし'}" + (f"（docstring だけ: {' '.join(doc)}）" if doc else "") + (f"（`_resc` を戻す行だけ: {' '.join(Path(n).name for n in resc)}）" if resc else ""),
              not other and bool(names))
