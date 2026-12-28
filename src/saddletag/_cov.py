@@ -132,6 +132,18 @@ def pose_cov(d, K, dist, size, sols, k=0):
                 R0 = _rot(r0)
                 ang = lambda r: float(np.linalg.norm(cv2.Rodrigues(R0 @ _rot(r).T)[0]))
                 amb = ang(sols[1 - k][0]) < ang(r)
+    if not amb and getattr(d, "_resc", None) is not None:
+        # A dense reading taken by `near` (#256) whose two solutions are not apart in rotation has no order to compare, so the check above
+        # cannot run. If the saddle reading it was taken from has two solutions that are apart, and the saddle reading is itself
+        # ambiguous by the same test, the tilt is not known and the flag is taken from the saddle reading.
+        # Only this case: the saddle reading is judged with its own solutions, and where it is not ambiguous nothing is added.
+        # Known cost: when the two solutions are apart in both readings the comparison above decides alone, and a reading with a wrong
+        # tilt can stay unflagged there (shade scenes: 6 to 11 of 222 changed readings, #256).
+        t = d._resc_det()
+        if t is not None:
+            s0 = t._poses_ev(K, dist, size)[0]
+            if apart(s0) and not apart(sols):
+                amb = pose_cov(t, K, dist, size, s0, 0)[1]
     return C, amb
 
 

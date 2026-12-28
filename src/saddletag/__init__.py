@@ -322,8 +322,9 @@ class Detection:
         from ._cov import pose_cov
         return pose_cov(self, K, dist, size, self.poses(K, dist, size))
 
-    def _resc_first(self, K, dist, size):
-        """The rvec of the first solution of the saddle reading, for a detection whose dense reading was taken by `near` (#256); None otherwise."""
+    def _resc_det(self):
+        """A `Detection` of the saddle reading (the points, `H` and measured flag of `_resc`, in the original pixels) for a detection whose dense
+        reading was taken by `near` (#256); None otherwise. It has no `_resc` itself, so it is never read again."""
         s = getattr(self, "_resc", None)
         if not isinstance(s, tuple):
             return None
@@ -333,6 +334,13 @@ class Detection:
             self.id, self.corners, self.hamming, H, None, self.score, self.iso, None, False, None
         t.obj_modules, t.saddles = mod, pts
         t._meas = (mod, pts) if measured else None
+        return t
+
+    def _resc_first(self, K, dist, size):
+        """The rvec of the first solution of the saddle reading, for a detection whose dense reading was taken by `near` (#256); None otherwise."""
+        t = self._resc_det()
+        if t is None:
+            return None
         sols = t._poses_ev(K, dist, size)[0]
         return sols[0][0] if sols else None
 

@@ -890,6 +890,63 @@ def test_flag_for_a_rescued_reading_of_a_larger_tag_follows_the_saddle_reading(m
         d._resc = saved
 
 
+def _rescued_shade(seed, i):
+    cv2.setRNGSeed((seed * 100003 + i) % 2147483647)
+    img, tid, R0, t0 = _shaded_scene(seed, i)
+    d, = [d for d in st.detect(img) if d.id == tid]
+    assert d.fit is not None and d.fit < st.DENSE_MIN_FIT and isinstance(d._resc, tuple)
+    return d
+
+
+def test_flag_of_the_saddle_reading_is_kept_when_the_two_solutions_of_the_rescued_reading_are_not_apart():
+    """Seed 246801, scene 2503 (24 px, tilt 20, shadow edge): the saddle reading is flagged by its own test and its first solution
+    has 1.3 degrees of error. The dense reading that replaced it has two solutions 0.01 degrees apart (9.5 degrees of error
+    in both), so the comparison of the order has nothing to compare and the flag used to be dropped."""
+    d = _rescued_shade(246801, 2503)
+    assert not _cov.apart(d.poses(K, None, SIZE))
+    t = d._resc_det()
+    assert t is not None and t._resc is None                       # the saddle reading is a plain detection: it is not read again
+    assert _cov.apart(t.poses(K, None, SIZE)) and t.pose_cov(K, None, SIZE)[1] is True
+    assert d.pose_cov(K, None, SIZE)[1] is True
+    saved, d._resc = d._resc, None
+    try:
+        assert d.pose_cov(K, None, SIZE)[1] is False               # without the saddle reading there is nothing to take the flag from
+    finally:
+        d._resc = saved
+
+
+def test_no_flag_when_the_saddle_reading_of_a_rescued_reading_is_not_flagged():
+    """Seed 777, scene 17: the two solutions are 0.005 degrees apart, and the saddle reading is not flagged either."""
+    d = _rescued_shade(777, 17)
+    t = d._resc_det()
+    assert t.pose_cov(K, None, SIZE)[1] is False
+    assert d.pose_cov(K, None, SIZE)[1] is False
+
+
+def test_no_flag_from_the_saddle_reading_when_the_two_solutions_of_the_rescued_reading_are_apart():
+    """Seed 9920021, scene 3851: the saddle reading is flagged, but the two solutions of the rescued reading are apart in rotation,
+    so the comparison of the order decides alone and the flag is not taken over (the narrow rule, #256)."""
+    d = _rescued_shade(9920021, 3851)
+    assert _cov.apart(d.poses(K, None, SIZE))
+    assert d._resc_det().pose_cov(K, None, SIZE)[1] is True
+    assert d.pose_cov(K, None, SIZE)[1] is False
+
+
+def test_saddle_reading_has_the_same_pixels_and_camera_as_the_detection():
+    """The saddle reading is in the pixels of `saddles`, so the same `K` and `dist` serve both, and it is not read again."""
+    d = _rescued_shade(246801, 2503)
+    t = d._resc_det()
+    assert np.allclose(t.saddles, d._resc[1]) and np.allclose(t.H, d._resc[2]) and t.id == d.id
+    assert d._resc_first(K, None, SIZE) is not None
+    assert np.allclose(d._resc_first(K, None, SIZE), t.poses(K, None, SIZE)[0][0])
+    assert _resc_det_of_a_plain_detection_is_none()
+
+
+def _resc_det_of_a_plain_detection_is_none():
+    d, R0, t0 = detect_one(130, 30)
+    return d._resc_det() is None
+
+
 def test_two_solutions_that_are_not_apart_in_rotation_give_no_flag_from_the_comparison_or_the_window():
     """A clear, nearly frontal tag has two almost equal solutions: which is first is noise (single 777 and 778, 5 frames, only
     the noise changed: 7 % of the frames from the third on were flagged by this alone). Not flagged when they are within
