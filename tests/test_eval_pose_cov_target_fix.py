@@ -682,7 +682,7 @@ def test_check_inputs_stops_for_missing_parts_short_files_and_missing_kinds(tmp_
 def test_check_inputs_stops_without_bend_when_all_kinds_are_present(tmp_path, fake_trees, monkeypatch):
     import json
     files = []
-    for w in ev.TF_WHATS:
+    for w in [w for w in ev.TF_WHATS if w != "calib"]:        # calib は報告だけで、そろえなくてよい
         f = tmp_path / f"{w}.jsonl"
         f.write_text(json.dumps(_r(0)) + "\n")
         (tmp_path / f"{w}.jsonl.meta.json").write_text(json.dumps(_meta(what=w, n=1)))

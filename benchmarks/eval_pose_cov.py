@@ -2100,7 +2100,7 @@ def _check_inputs(a, tf):
     """cmp --target-fix（#256）: 読む jsonl のすべてが、同じ src・同じ道具で作られ、予定の job が全部そろっていることを確かめる（足りなければ止める）。
     1) meta の道具の指紋（tool_hash）が今の道具と同じ。違うときは --allow-tool-diff（--tuning のときだけ。測る側が同じと分かっている調整用の記録を読む）。
     2) meta の main・新の src を今もう一度見た指紋が、meta の指紋と同じ（測ったあとに src が変わっていない）。
-    3) 同じ（種類, 乱数）の部分（part k/N）が 0..N-1 全部あり、行数が予定どおり。--partial でなければ TF_WHATS の全種類が全乱数にそろっている。"""
+    3) 同じ（種類, 乱数）の部分（part k/N）が 0..N-1 全部あり、行数が予定どおり。--partial でなければ TF_WHATS の全種類（報告だけの calib は除く）が全乱数にそろっている。"""
     metas = {f: json.loads(Path(str(f) + ".meta.json").read_text()) for f in a.files}
     cur = _tool_hash()
     stale = [Path(f).name for f, m in metas.items() if m.get("tool_hash") != cur]
@@ -2131,7 +2131,7 @@ def _check_inputs(a, tf):
             sys.exit(f"{key[0]} seed {key[1]}: 部分がそろっていない（{sorted(v)}）。予定の job が全部ない、または別の分け方の出力が混ざっている")
     if not getattr(a, "partial", False):
         seeds = {sd for _, sd in parts}
-        miss = [f"{w}:{sd}" for w in TF_WHATS for sd in sorted(seeds) if (w, sd) not in parts]
+        miss = [f"{w}:{sd}" for w in TF_WHATS if w != "calib" for sd in sorted(seeds) if (w, sd) not in parts]
         if miss:
             sys.exit(f"予定の job が足りない: {' '.join(miss[:10])}（一部だけの確認は --partial）")
         if not a.bend:
