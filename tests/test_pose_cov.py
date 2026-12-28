@@ -448,6 +448,80 @@ def test_layout_of_several_tags_has_no_stretch_step(monkeypatch):
     assert np.array_equal(p.cov, lay.pose(dets, K).cov)              # several tags do not
 
 
+def test_dense_reading_that_fits_poorly_but_agrees_with_the_saddles_is_used():
+    """A small tag blurred by 1.5 px on a dark surround (30): the dense model fits it with a correlation under 0.85, but the
+    saddles read from the blurred image are all pulled towards the centre (about 0.5 px, the same for all). That bias
+    is common to the points, so the residual of the saddle pose does not show it and the position error was about 40
+    times the estimate (#256). The dense reading, which agrees with the saddle pose to within a module, is used instead."""
+    cv2.setRNGSeed((777 * 100003 + 24) % 2147483647)
+    img, tid, R0, t0, _ = ev.single_scene(777, 24, "single")
+    d, = [d for d in st.detect(img) if d.id == tid]
+    assert d.blur is not None and not _cov._is_measured(d)
+    sols = d.poses(K, None, SIZE)
+    cov, _ = d.pose_cov(K, None, SIZE)
+    e = ev.err6(sols[0][0], sols[0][1], R0, t0)
+    z = np.abs(e / np.sqrt(np.diag(cov)))
+    assert z.max() < 5.0, z
+    assert abs(e[5]) / t0[2] < 0.02
+
+
+def test_near_pose_check():
+    H = np.array([[6.0, 0.5, 100.0], [-0.5, 6.0, 80.0], [0, 0, 1]])
+    mpx = 6.0
+    assert st._near(H, H.copy(), mpx)
+    Hs = H.copy()
+    Hs[:2, 2] += 0.5 * mpx
+    assert st._near(H, Hs, mpx)                      # half a module off
+    Hs[:2, 2] += 1.0 * mpx
+    assert not st._near(H, Hs, mpx)                  # a module and a half off
+    Hs = H.copy()
+    Hs[:2, :2] *= 1.3                                # 30% bigger
+    assert not st._near(H, Hs, mpx)
+
+
+def _bent_scene(spec, size, tilt, seed, i):
+    """A sheet of `spec` seen at `size` px (the scene `eval_bend_pose` renders): (image, tag id, K, true R, true t)."""
+    import eval_bend_pose as B
+    import eval_camera_still as ec
+    import eval_defocus as ed
+    import eval_paper_curve as pc
+    cond = B.cond_of(pc, spec)
+    sc, ids, phi0, sign = pc.scene_of(seed, size, tilt, i)
+    g = pc.geometry(sc, cond, phi0, sign, 10)
+    tid = ids["SaddleTag"]
+    cv2.setRNGSeed((seed * 1000 + i) % 2147483647)
+    im = pc.render_curved(ed.modules_of("SaddleTag", tid), sc, g["prof"], g["phi"], g["light"])
+    cv2.setRNGSeed((seed * 1000 + i) % 2147483647)
+    return ec.to_u8(im + pc.noise_for(sc["bg"].shape, size, tilt, i, 0)), tid, np.array(sc["K"], float), g
+
+
+@pytest.fixture
+def bench_path():
+    sys.path.insert(0, str(_B))
+    yield
+    sys.path.remove(str(_B))
+
+
+def test_poor_dense_reading_is_not_rescued_for_a_detection_that_failed_the_frame_check(bench_path):
+    """The rescue of #256 is for detections that passed the frame check. A bent sheet (wave 0.02/0.5, 96 px, 45 degrees)
+    whose frame check fails has a dense fit of 0.84: it must stay undetected, as before."""
+    img, tid, Km, g = _bent_scene("wave0.02/0.5@45", 96, 45, 246801, 9)
+    assert tid not in [d.id for d in st.detect(img)]
+
+
+def test_poor_dense_reading_is_not_rescued_where_straight_and_isotropic_blur_are_both_read(bench_path):
+    """Two readings (a straight blur and an isotropic one) are made of a sheet that is bent a little: the rescue of #256
+    does not apply to them. One sheet (wave 0.02/0.5) was not detected before and stays so; on a cylinder (-0.8) the
+    pose with the bend measured had 1.3 degrees of rotation error, and a rescued reading gave 97 degrees with no flag."""
+    img, tid, Km, g = _bent_scene("wave0.02/0.5@0", 96, 45, 777, 3)
+    assert tid not in [d.id for d in st.detect(img)]
+    img, tid, Km, g = _bent_scene("cyl-0.8@45", 96, 45, 778, 11)
+    d, = [d for d in st.detect(img) if d.id == tid]
+    r, t = d.pose(Km, None, ev.SIZE)[:2]
+    e = cv2.Rodrigues(np.array(g["truth"][0], float) @ cv2.Rodrigues(np.asarray(r, float).reshape(3, 1))[0].T)[0].ravel()
+    assert np.degrees(np.linalg.norm(e)) < 5.0
+
+
 def _second_solution_at(d, deg, k=0):
     """`sols` of `d` whose other solution is the first one turned by `deg` degrees about the camera x axis, with the same rms."""
     sols = d.poses(K, None, SIZE)
@@ -478,8 +552,189 @@ def test_tracker_cov_flag_is_the_same_for_the_second_solution():
     img = scene(24, 20, blur=1.5, noise=5, seed=0)[0]
     trk = st.Tracker(K=K, size=SIZE)
     d, = trk.update(img)
-    e, sols, k = trk._cov_src[id(d)]
+    e, sols, k, _ = trk._cov_src[id(d)]
     assert len(sols) == 2
     flags = [_cov.pose_cov(e, K, None, SIZE, sols, kk)[1] for kk in (0, 1)]
     assert flags == [True, True]
     assert trk.pose_cov(d)[1] is True
+
+
+def _shaded_scene(seed, i):
+    """A 24 to 80 px tag with a shadow edge across it (the 0.5 to 0.75 darker side, edge as wide as the blur): (image, tag id, R0, t0)."""
+    erf = pytest.importorskip("scipy.special").erf
+    rng = np.random.default_rng([seed, i, 256])
+    px = float(rng.choice((24, 30, 40, 55, 80)))
+    tilt = float(rng.choice(ev.TILT))
+    blur, noise, bg = float(rng.choice(ev.BLUR)), float(rng.choice(ev.NOISE)), float(rng.choice(ev.BG))
+    tid, R0, t0 = ev._draw(rng, px, tilt, blur, noise, bg)
+    img = ev.L.render([(tid, I3, Z3, SIZE)], R0, t0, blur, 0.0, rng, bg).astype(np.float64)
+    c = K @ t0
+    c = c[:2] / c[2]
+    a = rng.uniform(0, 2 * np.pi)
+    n = np.array([np.cos(a), np.sin(a)])
+    off = rng.uniform(-0.3, 0.3) * px
+    f = rng.uniform(0.5, 0.75)
+    yy, xx = np.mgrid[0:img.shape[0], 0:img.shape[1]]
+    w = 0.5 * (1 + erf(((xx - c[0]) * n[0] + (yy - c[1]) * n[1] - off) / max(blur, 0.5) / np.sqrt(2)))
+    img = np.clip(img * (1 - w * (1 - f)) + rng.normal(0, noise, img.shape) + 0.5, 0, 255).astype(np.uint8)
+    return img, tid, R0, t0
+
+
+def test_shadow_edge_across_a_small_tag_is_not_rescued():
+    """A 30 px tag with a shadow edge across it (seed 778, scene 165): the dense fit (0.7 to 0.85) swaps the two solutions,
+    and the rescue of #256 took it (0.4 degrees of rotation error before, 52 degrees with no flag after). It is not taken."""
+    cv2.setRNGSeed((778 * 100003 + 165) % 2147483647)
+    img, tid, R0, t0 = _shaded_scene(778, 165)
+    d, = [d for d in st.detect(img) if d.id == tid]
+    assert d.blur is None                                           # the saddles are kept
+    sols = d.poses(K, None, SIZE)
+    assert np.degrees(np.linalg.norm(ev.err6(sols[0][0], sols[0][1], R0, t0)[:3])) < 5.0
+
+
+def _grid_pair(k, eps=0.0, mpx=6.0):
+    """The saddle pose H and a dense pose H1 that spreads the tag out by `k` (of the distance to the centre) and bends it by `eps`."""
+    c = st.M / 2
+    H = np.array([[mpx, 0, 100.0 - mpx * c], [0, mpx, 80.0 - mpx * c], [0, 0, 1.0]])
+    S = np.array([[1 + k, 0, -k * c], [0, 1 + k, -k * c], [eps, 0, 1.0]])
+    return H, H @ S, mpx
+
+
+def _grow_rest(H, H1, mpx):
+    a = cv2.perspectiveTransform(st._NEAR_GRID, H).reshape(-1, 2)
+    b = cv2.perspectiveTransform(st._NEAR_GRID, H1).reshape(-1, 2)
+    df, dq = (b - a) / mpx, (a - a.mean(0)) / mpx
+    n2 = (dq ** 2).sum()
+    e = df - df.mean(0)
+    X = np.c_[dq, np.ones(len(dq))]
+    rest = df - X @ np.linalg.lstsq(X, df, rcond=None)[0]
+    return float((e * dq).sum() / n2 * np.sqrt(n2 / len(dq))), float(np.sqrt((rest ** 2).sum(1).mean()))
+
+
+def test_blur_shift_conditions_each_at_their_edge():
+    assert (st.NEAR_BLUR, st.NEAR_GROW, st.NEAR_WARP) == (0.25, 0.15, 0.08)
+    H, H1, mpx = _grid_pair(0.1)
+    grow, rest = _grow_rest(H, H1, mpx)
+    assert grow > 0.15 and rest < 1e-6
+    assert st._blur_shift(H, H1, mpx, 0.26 * mpx)
+    assert not st._blur_shift(H, H1, mpx, 0.24 * mpx)               # the blur is too small
+    for want, k in ((True, 0.15 / grow * 0.1 * 1.05), (False, 0.15 / grow * 0.1 * 0.95)):
+        H, H1, mpx = _grid_pair(k)
+        assert st._blur_shift(H, H1, mpx, 0.5 * mpx) == want          # the spread, either side of 0.15
+    lo, hi = 0.0, 0.05
+    for _ in range(50):                                             # the bend at which what is left over is 0.08
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if _grow_rest(*_grid_pair(0.1, mid))[1] < 0.08 else (lo, mid)
+    for want, eps in ((True, lo * 0.99), (False, hi * 1.01)):
+        H, H1, mpx = _grid_pair(0.1, eps)
+        assert st._blur_shift(H, H1, mpx, 0.5 * mpx) == want          # what is left over, either side of 0.08
+    H, H1, mpx = _grid_pair(-0.1)
+    assert not st._blur_shift(H, H1, mpx, 0.5 * mpx)                  # a shrink is not blur
+
+
+def _single(seed, i):
+    """A scene of `eval_pose_cov` (one tag, 20 to 130 px): (detection of the tag, true R, true t)."""
+    cv2.setRNGSeed((seed * 100003 + i) % 2147483647)
+    img, tid, R0, t0, _ = ev.single_scene(seed, i, "single")
+    d, = [d for d in st.detect(img) if d.id == tid]
+    return d, R0, t0
+
+
+def _rot_err(r, R0):
+    return np.degrees(np.linalg.norm(cv2.Rodrigues(R0 @ rodr(r).T)[0]))
+
+
+def test_poor_dense_reading_is_also_taken_where_the_straight_search_is_dropped():
+    """A 30 px tag, blur 1.5 px, on a dark surround: the search for a straight blur runs only because the surround is dark
+    (#253) and does not win, and the reading falls back to the isotropic one. The rescue of #256 applies to that reading
+    too: the dense reading (fit below 0.85) is the one that is used (seed 777, scene 24)."""
+    d, R0, t0 = _single(777, 24)
+    assert d.fit is not None and d.fit < st.DENSE_MIN_FIT and d.blur is not None
+    assert _rot_err(d.pose(K, None, SIZE)[0], R0) < 5.0
+
+
+def test_flag_for_a_rescued_reading_of_a_small_tag_follows_the_saddle_reading():
+    """Modules under 3 px: the dense reading was taken by `near` and its two solutions are tied in the fit, while the first
+    solution of the saddle reading is the other one. The two readings disagree on the tilt: `ambiguous` is True because
+    of that comparison alone (seed 9940005, scene 1735: 24 px, tilt 60)."""
+    d, R0, t0 = _single(9940005, 1735)
+    assert d.fit is not None and d.fit < st.DENSE_MIN_FIT
+    assert isinstance(d._resc, tuple)                              # the saddle reading is kept for the comparison
+    assert d.pose_cov(K, None, SIZE)[1] is True
+    saved, d._resc = d._resc, None
+    try:
+        assert d.pose_cov(K, None, SIZE)[1] is False               # without the comparison the test sees nothing
+    finally:
+        d._resc = saved
+
+
+def test_a_detection_that_was_not_rescued_has_no_saddle_reading_to_compare():
+    d, R0, t0 = detect_one(130, 30)
+    assert d._resc is None
+    d, R0, t0 = _single(9940005, 152)                              # rescued
+    assert isinstance(d._resc, tuple)
+    del d._resc                                                    # an old pickle has no such slot: `getattr` everywhere
+    assert d.pose_cov(K, None, SIZE)[1] in (True, False)
+
+
+def _tracked(vote, frames=2):
+    """A Tracker that has seen a clear 130 px tag `frames` times, with `_vote_step` returning the window `vote` on the last frame."""
+    img, R0, t0 = scene(130, 30)
+    trk = st.Tracker(K=K, size=SIZE)
+    for _ in range(frames - 1):
+        trk.update(img)
+    real = st._vote_step
+
+    def step(prev, hist, rvecs, rms, ev=False):
+        k, prev, _ = real(prev, hist, rvecs, rms, ev)
+        return k, prev, list(vote)
+    st._vote_step = step
+    try:
+        d, = trk.update(img)
+    finally:
+        st._vote_step = real
+    return trk, d
+
+
+def test_tracker_flag_when_the_vote_window_is_split():
+    """One frame (or a few) fits the other solution better, so the window holds values of both signs (scene 777:1569 of the
+    #256 check: the vote swung to the wrong branch and nothing flagged it). A tag that is clear in this frame is flagged."""
+    trk, d = _tracked([-1.0, -0.5, 2.5])
+    e, sols, k, split = trk._cov_src[id(d)]
+    assert split is True
+    assert _cov.pose_cov(e, K, None, SIZE, sols, k)[1] is False    # this frame alone is clear
+    assert trk.pose_cov(d)[1] is True
+
+
+def test_tracker_flag_is_not_added_when_the_vote_window_agrees():
+    for vote in ([-1.0], [-1.0, -0.5, -2.0], [0.5, 1.0, 2.5, 0.1, 0.2], [0.0, 0.0]):
+        trk, d = _tracked(vote)
+        e, sols, k, split = trk._cov_src[id(d)]
+        assert split is False, vote
+        assert trk.pose_cov(d)[1] == _cov.pose_cov(e, K, None, SIZE, sols, k)[1]
+    img, R0, t0 = scene(130, 30)
+    trk = st.Tracker(K=K, size=SIZE)
+    for _ in range(4):                                             # the same image: the window agrees by itself
+        d, = trk.update(img)
+        assert trk.pose_cov(d)[1] is False
+
+
+def test_tracker_pose_cov_of_an_old_pickle_without_the_window_item():
+    trk, d = _tracked([-1.0, 2.0])
+    e, sols, k, split = trk._cov_src[id(d)]
+    trk._cov_src[id(d)] = (e, sols, k)                             # a Tracker pickled before the window was checked
+    assert trk.pose_cov(d)[1] == _cov.pose_cov(e, K, None, SIZE, sols, k)[1]
+
+
+def test_flag_for_a_rescued_reading_of_a_larger_tag_follows_the_saddle_reading():
+    """The same as for a small tag, with modules of 3 px or more (a 40 px tag with a shadow edge, seed 777, scene 17)."""
+    cv2.setRNGSeed((777 * 100003 + 17) % 2147483647)
+    img, tid, R0, t0 = _shaded_scene(777, 17)
+    d, = [d for d in st.detect(img) if d.id == tid]
+    assert st._geom(d.H)[1] >= st.SKIP_SADDLE_MPX
+    assert d.fit is not None and d.fit < st.DENSE_MIN_FIT and isinstance(d._resc, tuple)
+    assert d.pose_cov(K, None, SIZE)[1] is True
+    saved, d._resc = d._resc, None
+    try:
+        assert d.pose_cov(K, None, SIZE)[1] is False
+    finally:
+        d._resc = saved

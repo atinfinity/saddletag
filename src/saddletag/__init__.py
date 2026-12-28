@@ -260,12 +260,13 @@ class Detection:
     as `hamming` 0, and so gets the looser `MIN_SCORE[0]`; its ID was chosen by correlation, not by bit distance.
     The same holds for one read by the disc/Gaussian templates (`_diskdec`; frame check passed, strong disc defocus, #145),
     which must also reach `_DISKDEC_MIN_SCORE`."""
-    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak", "_meas", "_remeas", "_plane", "_pre", "_gate_line")
+    __slots__ = ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak", "_meas", "_remeas", "_plane", "_pre", "_gate_line", "_resc")
 
     def __init__(self):
         self._pre = None         # (where the last round of `_dense` started, its result, its mpx and sd) when that round was `align_dark`'s (#246)
         self._gate_line = False  # the blur gate of `_dense` took a straight blur at the first pose (before the re-judging of #248)
         self._remeas = None      # set by `_refine` only; an old pickle or a hand-built Detection may lack it (`getattr` everywhere)
+        self._resc = None        # (modules, points, H, measured) of the saddle reading, when the dense reading was taken only by `near` (#256); `getattr` as above
 
     def pose(self, K, dist, size):
         """Returns rvec, tvec (tag frame: origin at centre, x right, y down, z into the tag).
@@ -314,9 +315,26 @@ class Detection:
         Estimated on synthetic images only (see the user guide). `cov` is the one of the first plane solution of `poses()`
         (a flat-sheet estimate). Where `pose()` is the pose of a fitted cylinder, that solution is the one nearer to it,
         and `cov` is centred on that plane solution, not on `pose()`; it is not calibrated for the error of the bent sheet's
-        pose."""
+        pose.
+        For a detection whose dense reading was taken although its fit is below 0.85 (it agrees with the saddle pose, #256),
+        `ambiguous` is also True when the first solution of the saddle reading is nearer in rotation to `poses()[1]` than
+        to the one returned: the two readings do not agree on which way the tag is tilted. `cov` is not changed."""
         from ._cov import pose_cov
         return pose_cov(self, K, dist, size, self.poses(K, dist, size))
+
+    def _resc_first(self, K, dist, size):
+        """The rvec of the first solution of the saddle reading, for a detection whose dense reading was taken by `near` (#256); None otherwise."""
+        s = getattr(self, "_resc", None)
+        if not isinstance(s, tuple):
+            return None
+        mod, pts, H, measured = s
+        t = Detection()
+        t.id, t.corners, t.hamming, t.H, t.blur, t.score, t.iso, t.fit, t._weak, t._plane = \
+            self.id, self.corners, self.hamming, H, None, self.score, self.iso, None, False, None
+        t.obj_modules, t.saddles = mod, pts
+        t._meas = (mod, pts) if measured else None
+        sols = t._poses_ev(K, dist, size)[0]
+        return sols[0][0] if sols else None
 
     def _pose_sols(self, K, dist, size):
         """`((rvec, tvec), poses(), bent)` with `pose()`'s own value for the first, one `poses()` call when it serves both
@@ -2330,6 +2348,11 @@ def _measure(img, H, obj):
 
 GATE_MPX = 6.0          # the blur gate / pattern check works on a copy with about this many px per module
 DENSE_MIN_FIT = 0.85     # the dense result is used only if the fitted model correlates at least this well
+NEAR_FIT = 0.5           # ... or at least this well, when it stays within `NEAR_DIST` modules (RMS over the tag) of the saddle pose; only for the no-straight-blur reading of a detection that passed the frame check (#256)
+NEAR_DIST = 1.0
+NEAR_BLUR = 0.25         # and only when the blur is at least this many modules (sigma), ...
+NEAR_GROW = 0.15         # ... the dense pose spreads the tag out by at least this many modules (RMS) over the saddle pose, as blur does, ...
+NEAR_WARP = 0.08         # ... and what is left of their difference after a shift, a stretch and a skew (affine) is at most this (#256)
 MOTION_BELOW = 0.995      # ... and the isotropic model correlates worse than this
 BLUR_WIDE = 0.5         # blur std (modules) from which the fitted model must correlate at least BLUR_MIN_FIT to count
 BLUR_MIN_FIT = (0.86, 0.90)   # ... for an exact decode / a decode with corrected bits
@@ -2852,9 +2875,39 @@ class _Reading(NamedTuple):
     score: float
     sd: float
     want_dark: bool = False
+    rescued: bool = False        # `ok` only because of `near` (#256)
 
 
-def _rounds(gray, d, H, mpx, g, sigma, L, theta, fit, score, dark_ok=True):
+_NEAR_GRID = np.array([[x, y] for x in np.linspace(1.0, M - 1.0, 5) for y in np.linspace(1.0, M - 1.0, 5)], np.float64).reshape(-1, 1, 2)
+
+
+def _near(H, H1, mpx):
+    """True when the poses `H` and `H1` put a grid of points over the tag no further apart than `NEAR_DIST` modules (RMS)."""
+    a = cv2.perspectiveTransform(_NEAR_GRID, H).reshape(-1, 2)
+    b = cv2.perspectiveTransform(_NEAR_GRID, H1).reshape(-1, 2)
+    return float(np.sqrt(((a - b) ** 2).sum(1).mean())) <= NEAR_DIST * mpx
+
+
+def _blur_shift(H, H1, mpx, sigma):
+    """True when the dense pose `H1` differs from the saddle pose `H` the way blur does: the blur is at least `NEAR_BLUR`
+    modules, `H1` spreads the grid out by at least `NEAR_GROW` modules (RMS, after taking out the shift) and the rest of
+    the difference after an affine fit is at most `NEAR_WARP` modules (RMS). A shadow edge across the tag makes the fit
+    bend in perspective and swap the two solutions instead, and does not pass."""
+    if sigma < NEAR_BLUR * mpx:
+        return False
+    a = cv2.perspectiveTransform(_NEAR_GRID, H).reshape(-1, 2)
+    b = cv2.perspectiveTransform(_NEAR_GRID, H1).reshape(-1, 2)
+    df = (b - a) / mpx
+    dq = (a - a.mean(0)) / mpx
+    n2 = float((dq ** 2).sum())
+    e = df - df.mean(0)
+    grow = float((e * dq).sum()) / n2 * np.sqrt(n2 / len(dq))
+    X = np.c_[dq, np.ones(len(dq))]
+    rest = df - X @ np.linalg.lstsq(X, df, rcond=None)[0]
+    return grow >= NEAR_GROW and float(np.sqrt((rest ** 2).sum(1).mean())) <= NEAR_WARP
+
+
+def _rounds(gray, d, H, mpx, g, sigma, L, theta, fit, score, dark_ok=True, near=False):
     """The alignment rounds of `_dense` for one blur reading (`sigma`, `L` in image px, `theta`), starting at `H` with the
     gate model `g` and the gate's `fit`. Does not touch `d` except for reading `id` and `hamming`; returns a `_Reading`
     whose `ok` is False when the model does not explain the image well enough (the caller keeps the saddle solution)."""
@@ -2902,7 +2955,10 @@ def _rounds(gray, d, H, mpx, g, sigma, L, theta, fit, score, dark_ok=True):
         H1 = H2
         used = dark
     ok = not (H1 is H or fit < DENSE_MIN_FIT)       # else e.g. a shadow edge or an occluder: the model does not explain the image
-    return _Reading(ok, H1, fit, sigma, used, pre, score, sd, want_dark)
+    resc = False
+    if near and not ok and H1 is not H and fit >= NEAR_FIT and _near(H, H1, mpx) and _blur_shift(H, H1, mpx, sigma):
+        ok = resc = True     # a poor fit (dark surround) that still agrees with the saddle pose: the saddles are the biased ones (#256)
+    return _Reading(ok, H1, fit, sigma, used, pre, score, sd, want_dark, resc)
 
 
 def _finish(d, rd, L, theta, mpx):
@@ -2953,7 +3009,10 @@ def _dense(gray, d, H, mpx):
         r = g.motion_search(sigma, sc, 0.5 * sg if sg < 1 else 0.5)
     score = d.score
     if r is None:
-        return _finish(d, _rounds(gray, d, H, mpx, g, sigma / sg, 0.0, 0.0, sc, score), 0.0, 0.0, mpx)
+        rd = _rounds(gray, d, H, mpx, g, sigma / sg, 0.0, 0.0, sc, score, near=not d._weak)
+        Hn = _finish(d, rd, 0.0, 0.0, mpx)
+        d._resc = True if rd.rescued else None      # `_refine` puts the saddle reading here (#256)
+        return Hn
     sig_line, L_line, th_line = r[0] / sg, g.L / sg, g.theta     # image px
     d._gate_line = L_line > 0.5
     line = _rounds(gray, d, H, mpx, g, sig_line, L_line, th_line, sc, score)       # the straight reading (its last alignment may be `align_dark`'s, #253)
@@ -2976,7 +3035,10 @@ def _dense(gray, d, H, mpx):
         # searched only because the surround is dark (#253), and the straight reading is not better: the reading as it was before.
         # `iso` has the fit and score of that reading (they are set before the last alignment); it is computed only when it is returned
         d._gate_line = False
-        return _finish(d, _rounds(gray, d, H, mpx, g, sigma / sg, 0.0, 0.0, sc, score), 0.0, 0.0, mpx)
+        rd = _rounds(gray, d, H, mpx, g, sigma / sg, 0.0, 0.0, sc, score, near=not d._weak)
+        Hn = _finish(d, rd, 0.0, 0.0, mpx)
+        d._resc = True if rd.rescued else None      # `_refine` puts the saddle reading here (#256)
+        return Hn
     return _finish(d, line, L_line, th_line, mpx)
 
 
@@ -3060,10 +3122,17 @@ def _refine(gray, d):
     Tags with very small modules skip the saddle passes (their saddles are not resolvable)."""
     obj = d.obj_modules.reshape(-1, 1, 2)
     H = d.H
+    d._resc = None
     _, mpx, _ = _geom(H)
     if DENSE_FROM > 0 and mpx < SKIP_SADDLE_MPX:
         Hd = _dense(gray, d, H, mpx)
         if Hd is not None:
+            if d._resc is True:          # taken by `near` only: keep the saddle reading, `pose_cov` checks the order of its two solutions (#256)
+                Hs, ps, ks = _saddle_fit(gray, obj, H)
+                if ps is None or ks.sum() < 6:
+                    d._resc = (d.obj_modules, cv2.perspectiveTransform(obj, H).reshape(-1, 2).astype(np.float64), H, False)
+                else:
+                    d._resc = (d.obj_modules[ks], ps[ks].reshape(-1, 2).astype(np.float64), Hs, True)
             d.saddles = cv2.perspectiveTransform(obj, Hd).reshape(-1, 2)
             d.H = Hd
             _remeasure(gray, d, obj, None)
@@ -3085,6 +3154,8 @@ def _refine(gray, d):
                 measured = False
         Hd = _dense(gray, d, H, mpx)
         if Hd is not None:
+            if d._resc is True:          # taken by `near` only: keep the saddle reading, `pose_cov` checks the order of its two solutions (#256)
+                d._resc = (d.obj_modules[keep], pts[keep].reshape(-1, 2).astype(np.float64), H, measured)
             # However far it moved: under a strong blur the saddles are what is off, by up to several modules (#178).
             # `fit` is measured before the last align, which moves the result by 0.15 module at most (measured)
             d.saddles = cv2.perspectiveTransform(obj, Hd).reshape(-1, 2)     # all saddles, consistent with the dense fit
@@ -3411,7 +3482,7 @@ class Tracker:
         self._pose = {}
         if not hasattr(self, "_shape"):       # a Tracker pickled before #245
             self._shape = {}
-        self._cov_src = {}                    # id(detection) -> (detection the poses were solved from, solutions, chosen index)
+        self._cov_src = {}                    # id(detection) -> (detection the poses were solved from, solutions, chosen index, the vote window is split); an old pickle has 3
         count = {}
         for d in out:
             count[d.id] = count.get(d.id, 0) + 1
@@ -3430,13 +3501,14 @@ class Tracker:
                 if count[d.id] > 1:
                     self._shape.pop(d.id, None)
                 self._pose[id(d)] = bent[0] if bent else (sols[0][0], sols[0][1])
-                self._cov_src[id(d)] = (e, sols, 0)
+                self._cov_src[id(d)] = (e, sols, 0, False)
                 continue
             prev, hist = self._mem.get(d.id, (None, []))
             k, prev, hist = _vote_step(prev, hist, [s[0] for s in sols], [s[2] for s in sols], ev)
+            split = min(hist) < 0 < max(hist)       # the frames of the window do not all favour the same branch (`pose_cov` reports it)
             self._mem[d.id] = (prev, hist)
             self._pose[id(d)] = bent[0] if bent else (sols[k][0], sols[k][1])    # a fitted surface goes before the vote
-            self._cov_src[id(d)] = (e, sols, 0 if bent else k)    # a fitted surface: the plane solution `poses()` puts first
+            self._cov_src[id(d)] = (e, sols, 0 if bent else k, split)    # a fitted surface: the plane solution `poses()` puts first
         for i in set(self._mem) - {d.id for d in out}:
             del self._mem[i]
         for i in set(self._shape) - {d.id for d in out}:
@@ -3474,13 +3546,17 @@ class Tracker:
     def pose_cov(self, d):
         """`(cov, ambiguous)` of the pose `pose(d)` returns (after the vote and the `rolling_shutter` correction), as
         `Detection.pose_cov` (a 6x6 covariance of a small rotation from the left and a shift, in camera axes). `ambiguous`
-        looks at this frame only: it can be True when the vote has settled the tilt. In a frame that returned the pose of a
+        is `Detection.pose_cov`'s test on this frame's two solutions, and also True while the frames of the vote window
+        (the last 5) do not all favour the same branch: one frame that tips the vote the other way, or a long run
+        of frames that fits the other branch better, is a sign that the tilt is not settled even when this frame alone
+        looks clear. It can be True when the vote has settled the tilt. In a frame that returned the pose of a
         fitted surface (#231) it is around the plane solution nearer to that pose (`Detection.poses()[0]`). Computed when
         called. Raises ValueError as `pose()` does."""
         self.pose(d)
         from ._cov import pose_cov
-        e, sols, k = self._cov_src[id(d)]
-        return pose_cov(e, self.K, self.dist, self.size, sols, k)
+        e, sols, k, *rest = self._cov_src[id(d)]       # a Tracker pickled before the vote window was checked has no 4th item
+        C, amb = pose_cov(e, self.K, self.dist, self.size, sols, k)
+        return C, bool(amb or (rest and rest[0]))
 
 
 # Make st.lens.Fisheye / st.lens.Brown work after `import saddletag as st`. Importing the submodule sets the

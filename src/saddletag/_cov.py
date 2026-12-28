@@ -118,6 +118,14 @@ def pose_cov(d, K, dist, size, sols, k=0):
         if T < AMB_T:
             e = _err6(r2, t2, _rot(r), t)
             amb = bool(e @ np.linalg.solve(C, e) > CHI2_95 or np.degrees(np.linalg.norm(e[:3])) > AMB_ROT_DEG)
+        if not amb and getattr(d, "_resc", None) is not None:
+            # a dense reading taken because it agrees with the saddle pose (#256): if the saddle reading's first solution is
+            # the other one here, the two readings disagree on the tilt
+            r0 = d._resc_first(K, dist, size)
+            if r0 is not None:
+                R0 = _rot(r0)
+                ang = lambda r: float(np.linalg.norm(cv2.Rodrigues(R0 @ _rot(r).T)[0]))
+                amb = ang(sols[1 - k][0]) < ang(r)
     return C, amb
 
 

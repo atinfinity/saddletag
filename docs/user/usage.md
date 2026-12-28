@@ -80,7 +80,7 @@ st.detect(gray, work_size=None, refine=True, small_tags=None, occluded=None, len
 | `score` | 模様全体と画像の相関（`refine=False` のときなどは `None`） |
 | `blur` | 推定したぼけ `(sigma, length, theta)`（画素単位。`length` と `theta` は直線ブレの長さと向き）。`refine=False` などでは `None` のことがある。合わせ込みの結果を使わなかったときも値は残る |
 | `iso` | 等方的なぼけのモデルでの相関（ぼけを推定したときだけ。ほかは `None`） |
-| `fit` | 合わせ込みの相関。合わせ込みの結果を使わなかったとき（合わせ込みまで進まない鮮明な画像や、相関が 0.85 未満の画像）は `None` |
+| `fit` | 合わせ込みの相関。合わせ込みの結果を使わなかったとき（合わせ込みまで進まない鮮明な画像や、相関が 0.85 未満で、周りが暗いブレの救済（#256）にも当たらない画像）は `None`。救済で採った検出では 0.5〜0.85 の値 |
 
 ![Detection の主なフィールド: corners、saddles、H で写したモジュールの格子](../img/detection_fields.png)
 
