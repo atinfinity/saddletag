@@ -22,6 +22,8 @@ WHITE = _cond(3, 50, 3.0, 255)        # 640x480, white surround, blur 3.0 px: re
 LINE = _cond(3, 50, 0.8, 110, 8)      # a real straight blur: 8 px
 PLAIN = _cond(1, 50, 1.5, 110)        # a blurred tag whose gate does not take a straight blur
 SHARP = _cond(1, 50, 0.6, 110)
+SHORT = _cond(3, 50, 0.8, 255, 4)     # a short straight blur (4 px) on a wide white surround: its isotropic estimate is about 1.18 px (#262)
+SHORT_FINE = _cond(3, 50, 0.5, 255, 4)  # the same with a finer base blur: the estimate is lower still
 
 
 def _read(c, i):
@@ -213,6 +215,16 @@ def test_motion_from_limits():
     assert st.MOTION_FROM == 1.2 and st.MOTION_FROM_DARK == 0.8
 
 
+@pytest.mark.parametrize("cnd,i", [(SHORT, 1), (SHORT, 2), (SHORT, 4), (SHORT, 6), (SHORT_FINE, 1), (SHORT_FINE, 3), (SHORT_FINE, 4)])
+def test_a_short_straight_blur_on_a_white_surround_is_read_as_a_line(cnd, i):
+    """#262: a line of 4 px reads as a plain blur of 1.1 to 1.25 px (less with a finer base blur), mostly just under the old limit
+    of 1.2 for a surround that is not dark, so it was never looked at. Main read these as a plain blur, 0.4 to 0.7 deg and
+    0.05 to 0.13 px off; the line reading is 0.05 to 0.13 deg and 0.02 to 0.05 px off."""
+    d, z, rot, cerr = _read(cnd, i)
+    assert d.blur[1] > 0.5, d.blur
+    assert rot < 0.3 and cerr < 0.06, (rot, cerr)
+
+
 def test_a_useless_line_reading_from_the_lower_limit_is_read_again_as_isotropic():
     """#253: seed 777, scene 2401 (55 px, tilt 40, blur 1.5, dark surround) enters the line search only through
     `MOTION_FROM_DARK`; the line reading is no use, so it is read as isotropic as on main, not left as a saddle point."""
@@ -306,3 +318,49 @@ def test_a_dark_only_search_whose_plain_reading_fails_is_not_replaced_by_the_tri
     ds = [d for d in st.detect(img) if d.id == tid]
     assert state["forced"] == 1, state
     assert all(d.fit is None for d in ds), [(d.fit, d.blur) for d in ds]      # the saddle solution, no dense reading
+
+
+PLAIN_WHITE = _cond(3, 40, 1.0, 255)      # an ordinary blur on a white surround: its estimate (0.8 to 1.2 px) now starts the straight-blur search (#262)
+BACK_WHITE = _cond(3, 30, 0.6, 255)       # white surround: the search finds a line, but not a better one than the plain reading: back to the plain reading
+BACK_GRAY = _cond(1, 30, 1.5, 110)
+
+
+def _read_spy(c, i):
+    """`_read`, and what `motion_search` returned on the way (None = no line found; empty = never called)."""
+    calls = []
+    real = st._Model.motion_search
+
+    def spy(self, *a, **k):
+        r = real(self, *a, **k)
+        calls.append(r)
+        return r
+
+    st._Model.motion_search = spy
+    try:
+        return _read(c, i), calls
+    finally:
+        st._Model.motion_search = real
+
+
+@pytest.mark.parametrize("i", range(12))
+def test_an_ordinary_blur_on_a_white_surround_is_not_read_as_a_line(i):
+    (d, z, rot, cerr), _ = _read_spy(PLAIN_WHITE, i)
+    assert d.blur[1] == 0.0 and not d._gate_line, (d.blur, d._gate_line)
+    assert rot < 1.0 and abs(z) < 1.0 and cerr < 0.3, (rot, z, cerr)
+
+
+def test_the_search_starts_below_the_old_limit_on_a_white_surround():
+    """At least some of these ordinary blurs now enter the search (the estimate is under MOTION_FROM): the new part of #262."""
+    n = sum(len(_read_spy(PLAIN_WHITE, i)[1]) for i in range(12))
+    assert n > 0
+
+
+@pytest.mark.parametrize("c,i", [(BACK_WHITE, 35), (BACK_GRAY, 213)])
+def test_a_line_that_is_not_better_than_the_plain_reading_is_given_back(c, i):
+    """The search entered only below MOTION_FROM and found a line, but the line is not better (fit and score): the reading is the
+    plain one as it was before, with no line gate (#253's rule, now also on a white surround). Natural scenes of seed 777, found in
+    the tuning runs of #262: one search found a line and the reading is still plain."""
+    (d, z, rot, cerr), calls = _read_spy(c, i)
+    assert any(r is not None for r in calls), calls
+    assert d.blur[1] == 0.0 and not d._gate_line, (d.blur, d._gate_line)
+    assert cerr < 0.5, cerr

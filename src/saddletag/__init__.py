@@ -2369,7 +2369,8 @@ MOTION_BELOW = 0.995      # ... and the isotropic model correlates worse than th
 BLUR_WIDE = 0.5         # blur std (modules) from which the fitted model must correlate at least BLUR_MIN_FIT to count
 BLUR_MIN_FIT = (0.86, 0.90)   # ... for an exact decode / a decode with corrected bits
 MOTION_FROM = 1.2       # look for directional (motion) blur when the isotropic blur estimate exceeds this (px)
-MOTION_FROM_DARK = 0.8  # ... or this when some side of the quiet zone is dark (`_Model.dark_on`): the surround makes the blur read low
+MOTION_FROM_DARK = 0.8  # ... or this px (#253: only when some side of the quiet zone is dark, as the surround makes the blur read low; #262: on any surround,
+                        # since a short straight line, about 4 px, reads at 1.1 to 1.25 px; the name stays, it is the lower limit of the search)
 
 
 def _template(tag_id, ppm):
@@ -2997,9 +2998,10 @@ def _dense(gray, d, H, mpx):
     Since #253 a straight reading is aligned with `align_dark` too, so its corners are no longer those of `align`, also on a
     white surround: the smear of the line can make a side of the quiet zone read dark, and the gate (`dark_on`) is judged on the
     model with its line. Tuning images (white, two seeds): 15 of the 287 straight readings had corners move (at most 0.56 px).
-    The straight blur is looked for from `MOTION_FROM`, or from the lower `MOTION_FROM_DARK` when the surround is dark: there
-    the blur reads low (the dark edge reads as blur), and a straight blur of a few px passes for a plain one (#253).
-    A tag that entered the search only through `MOTION_FROM_DARK` keeps the straight reading only when it fits better than the
+    The straight blur is looked for from `MOTION_FROM_DARK` (0.8 px), below `MOTION_FROM` (1.2 px) too. On a dark surround the
+    blur reads low (the dark edge reads as blur), and a straight blur of a few px passes for a plain one (#253). A line of
+    about 4 px reads at 1.1 to 1.25 px also on a white surround, so it was not looked at when the lower limit needed a dark one (#262).
+    A tag that entered the search only below `MOTION_FROM` keeps the straight reading only when it fits better than the
     plain reading (fit and score); otherwise the plain reading is returned, as before (#253).
     `d.iso` is the gate's value from the first pose; `d._gate_line` records that the first gate took a straight blur."""
     sg = min(1.0, GATE_MPX / mpx)
@@ -3017,7 +3019,7 @@ def _dense(gray, d, H, mpx):
     sigma, sc = g.blur_sigma(thr, max(2 * thr, 0.6 * mpx * sg), 5, known=(s_thr, 0))
     d.iso = sc
     r = None
-    if sc < MOTION_BELOW and (sigma / sg >= MOTION_FROM or (sigma / sg >= MOTION_FROM_DARK and g.dark_on(sigma))):
+    if sc < MOTION_BELOW and sigma / sg >= MOTION_FROM_DARK:
         r = g.motion_search(sigma, sc, 0.5 * sg if sg < 1 else 0.5)
     score = d.score
     if r is None:
@@ -3036,7 +3038,7 @@ def _dense(gray, d, H, mpx):
             thr2 = max(DENSE_FROM * mpx, 0.6) * sg2
             s2, sc2 = g2.blur_sigma(thr2, max(2 * thr2, 0.6 * mpx * sg2), 5)
             if g2.motion_search(s2, sc2, 0.5 * sg2 if sg2 < 1 else 0.5) is None:
-                new_in = sigma / sg < MOTION_FROM                # searched only because the surround is dark (#253)
+                new_in = sigma / sg < MOTION_FROM                # searched only because sigma is below MOTION_FROM (#253, #262)
                 if iso.want_dark:                                # the surround is dark: the last alignment is `align_dark`'s
                     full = _rounds(gray, d, H, mpx, g, sigma / sg, 0.0, 0.0, sc, score)
                     iso = full if (full.ok or new_in) else iso
@@ -3044,7 +3046,7 @@ def _dense(gray, d, H, mpx):
                     d._gate_line = False
                 return _finish(d, iso, 0.0, 0.0, mpx)
     if sigma / sg < MOTION_FROM and not (line.ok and line.fit > iso.fit and line.score >= iso.score):
-        # searched only because the surround is dark (#253), and the straight reading is not better: the reading as it was before.
+        # searched only because sigma is below MOTION_FROM (#253, #262), and the straight reading is not better: the reading as it was before.
         # `iso` has the fit and score of that reading (they are set before the last alignment); it is computed only when it is returned
         d._gate_line = False
         rd = _rounds(gray, d, H, mpx, g, sigma / sg, 0.0, 0.0, sc, score, near=not d._weak)

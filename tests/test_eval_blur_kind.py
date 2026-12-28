@@ -800,3 +800,16 @@ def test_263_dark_edge_isotropic_to_saddle_fails_d1_b5_and_the_line_report_stays
     _de_files(tmp_path, new_fix=keep)
     code, o = E.main(args), capsys.readouterr()
     assert not _failed(o, "D1 B5 | main が等方・直線と読み新がサドル点") and any(line.startswith("D1 B5 | main が等方・直線と読み新がサドル点") for line in o.out.splitlines()), o.out
+
+
+def test_the_tree_is_still_told_apart_while_gen_counts_the_calls(monkeypatch):
+    """`gen` replaces `st._dense` (`Calls`) before it stamps its data: the stamp must look at the function as imported."""
+    def old_dense(g, sigma):
+        return g.dark_on(sigma)
+
+    monkeypatch.setattr(E, "ISSUE", 262)
+    monkeypatch.setattr(E, "_DENSE", old_dense)
+    monkeypatch.setattr(E.st, "_dense", E.st._dense)                                    # put back after the test
+    monkeypatch.setattr(E.st._Model, "motion_search", E.st._Model.motion_search)
+    E.Calls()
+    assert not E.stamp()["fixed"]

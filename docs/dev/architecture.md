@@ -144,7 +144,7 @@ flowchart TD
 | `SKIP_SADDLE_MPX`, `SMALL_MPX` | 3.0, 4.0 | `__init__.py` | サドル点を読まない大きさ、サドル点を疑う大きさ |
 | `DENSE_FROM` | 0.13 | `__init__.py` | 合わせ込みを使うぼけ（モジュールに対する比、0 で使わない） |
 | `GATE_MPX`, `DEC_SIGMA`, `ROUNDS`, `IC_EPS`, `ALIGNER`, `QUIET_USED` | 6.0, 2.0, 2, 4e-3, `'ic'`, 1.0 | `__init__.py` | 合わせ込みの解像度、反復、手法 |
-| `DENSE_MIN_FIT`, `MOTION_BELOW`, `MOTION_FROM`, `MOTION_FROM_DARK` | 0.85, 0.995, 1.2, 0.8 | `__init__.py` | 合わせ込みを採る相関、直線ブレを探す条件（`MOTION_FROM_DARK` は周りが暗いときの下限） |
+| `DENSE_MIN_FIT`, `MOTION_BELOW`, `MOTION_FROM`, `MOTION_FROM_DARK` | 0.85, 0.995, 1.2, 0.8 | `__init__.py` | 合わせ込みを採る相関、直線ブレを探す条件（`MOTION_FROM_DARK` は、周りによらない探し始めの下限。名前は #253 のまま） |
 | `NEAR_FIT`, `NEAR_DIST`, `NEAR_BLUR`, `NEAR_GROW`, `NEAR_WARP` | 0.5, 1.0, 0.25, 0.15, 0.08 | `__init__.py` | 相関が 0.85 未満でも合わせ込みを採る条件（#256）: 最低の相関、サドル点の姿勢からの距離の上限（モジュール、RMS）、ぼけの下限、広がりの下限、アフィンを引いた残りの上限 |
 | `BLUR_WIDE`, `BLUR_MIN_FIT` | 0.5, (0.86, 0.90) | `__init__.py` | 広いぼけで score を押し上げる条件 |
 | `LINEARIZE` | `None` | `__init__.py` | 画素値 → 線形の光の表（`set_gamma` が設定） |
