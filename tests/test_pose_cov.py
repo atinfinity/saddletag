@@ -1,6 +1,8 @@
 """#229: Detection.pose_cov, Tracker.pose_cov and LayoutPose.cov (synthetic; about ten seconds)."""
+import copy
 import importlib.util
 import pathlib
+import pickle
 import sys
 
 import cv2
@@ -701,14 +703,148 @@ def _tracked(vote, frames=2, tilt=30):
     return trk, d
 
 
+def _feed(trk, d, value, apart):
+    """One more frame of the ID of `d`: the vote window gets `value` (the vote of the frame) and `_cov.apart` answers `apart` for this
+    frame's two solutions. The memory is `trk._mem[d.id]`: (previous solutions, window values, whether each was apart)."""
+    real_step, real_apart = st._vote_step, _cov.apart
+
+    def step(prev, hist, rvecs, rms, ev=False):
+        k, prev, _ = real_step(prev, hist, rvecs, rms, ev)
+        return k, prev, (list(hist) + [value])[-5:]
+    st._vote_step, _cov.apart = step, lambda sols: apart
+    try:
+        trk.tracks = [d]
+        trk._update_poses([d])
+    finally:
+        st._vote_step, _cov.apart = real_step, real_apart
+    return trk._cov_src[id(d)][3]
+
+
+def _window(trk, d):
+    return list(trk._mem[d.id][1]), list(trk._mem[d.id][2])
+
+
+def _fresh():
+    trk, d = _tracked([-1.0], frames=1)                           # a clear 130 px tag tilted by 30 degrees: two solutions apart in rotation
+    trk._mem.clear()
+    return trk, d
+
+
 def test_tracker_flag_when_the_vote_window_is_split():
-    """One frame (or a few) fits the other solution better, so the window holds values of both signs (scene 777:1569 of the
-    #256 check: the vote swung to the wrong branch and nothing flagged it). A tag that is clear in this frame is flagged."""
-    trk, d = _tracked([-1.0, -0.5, 2.5])
+    """The frames of the window that saw the two solutions apart do not all favour the same branch: flagged (scene 777:1569 of the
+    #256 check: the vote swung to the wrong branch and nothing flagged it). A tag that is clear in this frame is flagged all the same."""
+    trk, d = _fresh()
+    assert [_feed(trk, d, v, True) for v in (-1.0, -0.5, 2.5)] == [False, False, True]
     e, sols, k, split = trk._cov_src[id(d)]
-    assert split is True
     assert _cov.pose_cov(e, K, None, SIZE, sols, k)[1] is False    # this frame alone is clear
     assert trk.pose_cov(d)[1] is True
+
+
+def test_tracker_window_split_ignores_the_sign_of_frames_whose_two_solutions_were_not_apart():
+    """A nearly frontal frame has two almost equal solutions and a vote value of about 1e-4 of either sign: noise, not a vote for a
+    branch (seed 777, scene 31 and 94 with a little motion: a frontal first frame, then a tilt of 20 degrees and more, were flagged)."""
+    trk, d = _fresh()
+    assert [_feed(trk, d, v, a) for v, a in ((1e-4, False), (-8.0, True), (-8.5, True))] == [False, False, False]
+    trk, d = _fresh()
+    assert [_feed(trk, d, v, a) for v, a in ((-8.0, True), (1e-4, False), (-8.5, True))] == [False, False, False]
+    trk, d = _fresh()
+    assert [_feed(trk, d, v, a) for v, a in ((-8.0, True), (-8.5, True), (2.5, False))] == [False, False, False]   # this frame is not apart: it has no say, and no flag for its own sign
+    trk, d = _fresh()
+    assert [_feed(trk, d, v, a) for v, a in ((-8.0, True), (2.5, True), (-0.1, False))] == [False, True, False]     # the flag is for the frame being clear and apart now: this one is not apart
+
+
+def test_tracker_window_split_keeps_value_and_apartness_together():
+    """Each value of the window has its record of apartness, in the same tuple: added, cut when the window is full, and dropped together."""
+    trk, d = _fresh()
+    flags = [_feed(trk, d, v, a) for v, a in ((2.5, True), (-1.0, True), (-1.0, False), (-1.0, True), (-1.0, True))]
+    assert flags == [False, True, False, True, True]
+    assert _window(trk, d) == ([2.5, -1.0, -1.0, -1.0, -1.0], [True, True, False, True, True])
+    assert _feed(trk, d, -1.0, True) is False                      # the 2.5 left the window with its record: the rest agrees
+    assert _window(trk, d) == ([-1.0] * 5, [True, False, True, True, True])
+    assert len(trk._mem[d.id]) == 3
+    trk.tracks = []
+    trk._update_poses([])                                          # the tag is gone for a frame: both are dropped
+    assert trk._mem == {}
+    assert _feed(trk, d, 2.5, True) is False
+    assert _window(trk, d) == ([2.5], [True])                      # and begun again, one value with one record
+    e = copy.copy(d)
+    trk.tracks = [d, e]
+    trk._update_poses([d, e])                                      # the same ID twice in one frame: no memory
+    assert d.id not in trk._mem
+    assert _feed(trk, d, -1.0, True) is False
+    assert _window(trk, d) == ([-1.0], [True])
+
+
+def test_tracker_window_split_survives_copy_and_pickle_and_reads_an_old_pickle():
+    """A Tracker has no `reset`. A copy or a pickle keeps the values with their records and goes on the same way. A Tracker pickled
+    before this record (a 2-item memory) has the values without it: they are not counted as apart, so an old window gives no flag
+    of its own (what is lost is a flag for at most 4 frames; counting them would put back the flag for the noise sign of a frontal frame)."""
+    trk, d = _fresh()
+    for v in (2.5, -1.0):
+        _feed(trk, d, v, True)
+    for other in (copy.deepcopy(trk), pickle.loads(pickle.dumps(trk))):
+        assert _window(other, d) == _window(trk, d) == ([2.5, -1.0], [True, True])
+        assert other._mem[d.id][2] is not trk._mem[d.id][2]
+        assert _feed(other, d, -1.0, True) is True
+        assert _window(other, d)[1] == [True, True, True]
+    assert _window(trk, d) == ([2.5, -1.0], [True, True])          # the other one did not move this one
+    old = pickle.loads(pickle.dumps(trk))
+    prev, hist, _ = old._mem[d.id]
+    old._mem[d.id] = (prev, hist)                                  # the memory of a Tracker pickled before the record
+    assert _feed(old, d, -1.0, True) is False                      # the old values 2.5 and -1.0 are not counted
+    assert _window(old, d) == ([2.5, -1.0, -1.0], [False, False, True])
+    assert _feed(old, d, 2.5, True) is True                        # frames seen from now on count
+    old._mem[d.id] = (prev, hist)
+    assert old.pose_cov(d)[1] in (True, False)
+
+
+def _moving_single(seed, i, f):
+    """Frame `f` of scene (seed, i) of `eval_pose_cov`'s trkgm: the `single` scene of the tool, the same tag redrawn with new noise, moved by 2 px,
+    0.5 degrees of roll, 0.4 % of scale and 0.4 degrees of tilt per frame (the sign of each from the scene's own random numbers)."""
+    cv2.setRNGSeed((seed * 100003 + i) % 2147483647)
+    rng = np.random.default_rng([seed, i])
+    px = float(rng.choice(ev.PX))
+    tilt = float(rng.choice(ev.TILT))
+    blur, noise, bg = float(rng.choice(ev.BLUR)), float(rng.choice(ev.NOISE)), float(rng.choice(ev.BG))
+    tid, R0, t0 = ev._draw(rng, px, tilt, blur, noise, bg)
+    if f:
+        rng = np.random.default_rng([seed, i, 258, f])
+        r = np.random.default_rng([seed, i, 259])
+        ang, ph, sg = r.uniform(0, 2 * np.pi), r.uniform(0, 2 * np.pi), r.choice([-1.0, 1.0], 3)
+        R0 = R0 @ rodr(np.array([np.cos(ph), np.sin(ph), 0.0]) * np.radians(0.4 * sg[0] * f)) @ rodr([0, 0, np.radians(0.5 * sg[1] * f)])
+        c = K @ t0
+        uv = c[:2] / c[2] + f * 2.0 * np.array([np.cos(ang), np.sin(ang)])
+        t0 = np.linalg.inv(K) @ np.r_[uv, 1.0] * (t0[2] * (1 + 0.004 * sg[2] * f))
+    return ev.L.render([(tid, I3, Z3, SIZE)], R0, t0, blur, noise, rng, bg), tid, R0, t0
+
+
+@pytest.mark.parametrize("seed,i,frames", [(777, 31, (4,)), (777, 94, (2, 3, 4))])
+def test_a_clear_tag_that_starts_frontal_and_moves_is_not_flagged_by_the_window(seed, i, frames):
+    """Scenes of the #256 check with a little hand motion: the first frames are nearly frontal (two equal solutions), then the tilt
+    appears and the second solution is 100 times worse in rms (the tag is read right, to 0.3 degrees). The window was flagged here."""
+    trk = st.Tracker(K=K, size=SIZE)
+    for f in range(5):
+        img, tid, R0, t0 = _moving_single(seed, i, f)
+        d, = [d for d in trk.update(img) if d.id == tid]
+        if f in frames:
+            e, sols, k, split = trk._cov_src[id(d)]
+            assert _cov.apart(sols) and split is False
+            assert max(s[2] for s in sols) > 4 * min(s[2] for s in sols)
+            assert _rot_err(trk.pose(d)[0], R0) < 1.0
+            assert trk.pose_cov(d)[1] is False
+
+
+def test_the_window_flag_of_scene_777_1569_stays():
+    """The tag of 777:1569 (30 px, dark surround) is read on the wrong branch by the vote from the third frame on; nothing but the window flags it."""
+    cv2.setRNGSeed((777 * 100003 + 1569) % 2147483647)
+    img, tid, R0, t0, _ = ev.single_scene(777, 1569, "tgt")
+    trk = st.Tracker(K=K, size=SIZE)
+    for f in range(5):
+        d, = [d for d in trk.update(img) if d.id == tid]
+        e, sols, k, split = trk._cov_src[id(d)]
+        assert trk.pose_cov(d)[1] is True
+        assert split is (f >= 2)
+        assert all(trk._mem[d.id][2])
 
 
 def test_tracker_flag_is_not_added_when_the_vote_window_agrees():

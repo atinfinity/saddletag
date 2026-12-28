@@ -3393,7 +3393,7 @@ class Tracker:
         self.backlight = backlight
         self.strong_blur = strong_blur
         self.K, self.dist, self.size = K, dist, size
-        self._mem, self._pose = {}, {}        # id -> (prev solutions, vote history); id(detection) -> (rvec, tvec)
+        self._mem, self._pose = {}, {}        # id -> (prev solutions, vote history, for each value whether the two solutions were apart); id(detection) -> (rvec, tvec)
         self._cov_src = {}                    # id(detection) -> what `pose_cov` needs (see `_update_poses`)
         self._shape = {}                      # id -> the last `_BEND_SHAPE_N` values of the bend-shape test (#245)
         self.work_size, self.margin, self.redetect_every = work_size, margin, redetect_every
@@ -3513,10 +3513,14 @@ class Tracker:
                 self._pose[id(d)] = bent[0] if bent else (sols[0][0], sols[0][1])
                 self._cov_src[id(d)] = (e, sols, 0, False)
                 continue
-            prev, hist = self._mem.get(d.id, (None, []))
+            prev, hist, *rest = self._mem.get(d.id, (None, []))
+            apt = list(rest[0]) if rest and len(rest[0]) == len(hist) else [False] * len(hist)    # an old pickle has no record of which frames were apart: they do not vote on the split
             k, prev, hist = _vote_step(prev, hist, [s[0] for s in sols], [s[2] for s in sols], ev)
-            split = min(hist) < 0 < max(hist) and _cov_apart(sols)    # the frames of the window do not all favour the same branch (`pose_cov` reports it); two solutions that are not apart in rotation have no tilt to vote on
-            self._mem[d.id] = (prev, hist)
+            here = _cov_apart(sols)
+            apt = ([False] * len(hist) + apt + [here])[-len(hist):]       # one entry per value of `hist`, in the same call: they are kept, cut and dropped together
+            far = [h for h, a in zip(hist, apt) if a]       # a frame whose two solutions are not apart in rotation has no tilt to vote on: its sign is noise
+            split = bool(here and far and min(far) < 0 < max(far))    # the frames of the window that saw the two solutions apart do not all favour the same branch (`pose_cov` reports it)
+            self._mem[d.id] = (prev, hist, apt)
             self._pose[id(d)] = bent[0] if bent else (sols[k][0], sols[k][1])    # a fitted surface goes before the vote
             self._cov_src[id(d)] = (e, sols, 0 if bent else k, split)    # a fitted surface: the plane solution `poses()` puts first
         for i in set(self._mem) - {d.id for d in out}:
@@ -3559,7 +3563,7 @@ class Tracker:
         is `Detection.pose_cov`'s test on this frame's two solutions, and also True while the frames of the vote window
         (the last 5) do not all favour the same branch: one frame that tips the vote the other way, or a long run
         of frames that fits the other branch better, is a sign that the tilt is not settled even when this frame alone
-        looks clear. This is looked at only where this frame's two solutions are more than `AMB_ROT_DEG` apart in rotation (a nearly frontal tag has two almost equal ones, and which is first is noise). It can be True when the vote has settled the tilt. In a frame that returned the pose of a
+        looks clear. This is looked at only where this frame's two solutions are more than `AMB_ROT_DEG` apart in rotation, and only among the frames of the window whose two solutions were (a nearly frontal tag has two almost equal ones, and which is first is noise: so is the sign of that frame's vote). It can be True when the vote has settled the tilt. In a frame that returned the pose of a
         fitted surface (#231) it is around the plane solution nearer to that pose (`Detection.poses()[0]`). Computed when
         called. Raises ValueError as `pose()` does."""
         self.pose(d)
