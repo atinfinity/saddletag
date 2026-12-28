@@ -101,6 +101,38 @@ def test_a_gate_line_is_judged_once_more(monkeypatch):
     assert len(probe.dense[0]) == 2 and probe.dense[0][1] is False      # ... and the aligned pose does not
 
 
+def test_a_clear_line_is_not_judged_again(monkeypatch):
+    """A line that fits very well on a tag it does not wash out skips the isotropic reading; with the shortcut off, the
+    second judgement keeps the same reading, bit for bit."""
+    c = _cond(3, 80, 1.5, 255, 8)
+    probe = _Probe(monkeypatch)
+    d = _read(c, 0)[0]
+    assert probe.dense[0] == [True], probe.dense
+    assert d.blur[1] > 0.5, d.blur
+    monkeypatch.setattr(st, "LINE_CLEAR_FIT", 2.0)
+    probe.dense.clear()
+    e = _read(c, 0)[0]
+    assert probe.dense[0] == [True, True], probe.dense
+    assert np.array_equal(d.corners, e.corners) and (d.blur, d.fit, d.score) == (e.blur, e.fit, e.score)
+
+
+@pytest.mark.parametrize("c, i", [(WHITE, 3), (WHITE, 7), (LINE, 1), (LINE, 5)])
+def test_asking_only_whether_there_is_a_line_gives_the_same_answer(monkeypatch, c, i):
+    """`motion_search(exists=True)` stops early but says "line" or "no line" as the full search does."""
+    real, seen = st._Model.motion_search, []
+
+    def both(model, *a, exists=False):
+        if exists:
+            quick = real(model, *a, exists=True)
+            seen.append((quick is None, real(model, *a) is None))
+            return quick
+        return real(model, *a)
+    monkeypatch.setattr(st._Model, "motion_search", both)
+    monkeypatch.setattr(st, "LINE_CLEAR_FIT", 2.0)
+    st.detect(ev.scene(c, SEED, i)[3])
+    assert seen and all(q == f for q, f in seen), seen
+
+
 NARROW_DARK = [(_cond(1, 50, 0.8, 110, 6), 1), (_cond(1, 50, 0.8, 110, 6), 3), (_cond(1, 50, 0.8, 110, 6), 11),
                (_cond(1, 50, 0.8, 0, 6), 5), (_cond(1, 50, 0.8, 0, 6), 12), (_cond(1, 50, 0.8, 110, 4), 0)]
 
