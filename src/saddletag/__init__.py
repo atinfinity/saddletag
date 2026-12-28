@@ -2334,7 +2334,8 @@ MOTION_BELOW = 0.995      # ... and the isotropic model correlates worse than th
 BLUR_WIDE = 0.5         # blur std (modules) from which the fitted model must correlate at least BLUR_MIN_FIT to count
 BLUR_MIN_FIT = (0.86, 0.90)   # ... for an exact decode / a decode with corrected bits
 MOTION_FROM = 1.2       # look for directional (motion) blur when the isotropic blur estimate exceeds this (px)
-MOTION_FROM_DARK = 0.8  # ... or this when some side of the quiet zone is dark (`_Model.dark_on`): the surround makes the blur read low
+MOTION_FROM_DARK = 0.8  # ... or this px (#253: only when some side of the quiet zone is dark, as the surround makes the blur read low; #262: on any surround,
+                        # since a short straight line, about 4 px, reads at 1.1 to 1.25 px; the name stays, it is the lower limit of the search)
 
 
 def _template(tag_id, ppm):
@@ -2929,9 +2930,10 @@ def _dense(gray, d, H, mpx):
     Since #253 a straight reading is aligned with `align_dark` too, so its corners are no longer those of `align`, also on a
     white surround: the smear of the line can make a side of the quiet zone read dark, and the gate (`dark_on`) is judged on the
     model with its line. Tuning images (white, two seeds): 15 of the 287 straight readings had corners move (at most 0.56 px).
-    The straight blur is looked for from `MOTION_FROM`, or from the lower `MOTION_FROM_DARK` when the surround is dark: there
-    the blur reads low (the dark edge reads as blur), and a straight blur of a few px passes for a plain one (#253).
-    A tag that entered the search only through `MOTION_FROM_DARK` keeps the straight reading only when it fits better than the
+    The straight blur is looked for from `MOTION_FROM_DARK` (0.8 px), below `MOTION_FROM` (1.2 px) too. On a dark surround the
+    blur reads low (the dark edge reads as blur), and a straight blur of a few px passes for a plain one (#253). A line of
+    about 4 px reads at 1.1 to 1.25 px also on a white surround, so it was not looked at when the lower limit needed a dark one (#262).
+    A tag that entered the search only below `MOTION_FROM` keeps the straight reading only when it fits better than the
     plain reading (fit and score); otherwise the plain reading is returned, as before (#253).
     `d.iso` is the gate's value from the first pose; `d._gate_line` records that the first gate took a straight blur."""
     sg = min(1.0, GATE_MPX / mpx)
@@ -2949,7 +2951,7 @@ def _dense(gray, d, H, mpx):
     sigma, sc = g.blur_sigma(thr, max(2 * thr, 0.6 * mpx * sg), 5, known=(s_thr, 0))
     d.iso = sc
     r = None
-    if sc < MOTION_BELOW and (sigma / sg >= MOTION_FROM or (sigma / sg >= MOTION_FROM_DARK and g.dark_on(sigma))):
+    if sc < MOTION_BELOW and sigma / sg >= MOTION_FROM_DARK:
         r = g.motion_search(sigma, sc, 0.5 * sg if sg < 1 else 0.5)
     score = d.score
     if r is None:

@@ -22,6 +22,8 @@ WHITE = _cond(3, 50, 3.0, 255)        # 640x480, white surround, blur 3.0 px: re
 LINE = _cond(3, 50, 0.8, 110, 8)      # a real straight blur: 8 px
 PLAIN = _cond(1, 50, 1.5, 110)        # a blurred tag whose gate does not take a straight blur
 SHARP = _cond(1, 50, 0.6, 110)
+SHORT = _cond(3, 50, 0.8, 255, 4)     # a short straight blur (4 px) on a wide white surround: its isotropic estimate is about 1.18 px (#262)
+SHORT_FINE = _cond(3, 50, 0.5, 255, 4)  # the same with a finer base blur: the estimate is lower still
 
 
 def _read(c, i):
@@ -211,6 +213,16 @@ def test_strong_motion_asks_the_gate_not_only_the_blur(monkeypatch, gate_line, k
 
 def test_motion_from_limits():
     assert st.MOTION_FROM == 1.2 and st.MOTION_FROM_DARK == 0.8
+
+
+@pytest.mark.parametrize("cnd,i", [(SHORT, 1), (SHORT, 2), (SHORT, 4), (SHORT, 6), (SHORT_FINE, 1), (SHORT_FINE, 3), (SHORT_FINE, 4)])
+def test_a_short_straight_blur_on_a_white_surround_is_read_as_a_line(cnd, i):
+    """#262: a line of 4 px reads as a plain blur of 1.1 to 1.25 px (less with a finer base blur), mostly just under the old limit
+    of 1.2 for a surround that is not dark, so it was never looked at. Main read these as a plain blur, 0.4 to 0.7 deg and
+    0.05 to 0.13 px off; the line reading is 0.05 to 0.13 deg and 0.02 to 0.05 px off."""
+    d, z, rot, cerr = _read(cnd, i)
+    assert d.blur[1] > 0.5, d.blur
+    assert rot < 0.3 and cerr < 0.06, (rot, cerr)
 
 
 def test_a_useless_line_reading_from_the_lower_limit_is_read_again_as_isotropic():
