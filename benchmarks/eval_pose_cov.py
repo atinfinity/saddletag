@@ -1960,7 +1960,7 @@ def judge_trk(rows, label="Tracker", judged=True):
     TR2: 事象（印なし・測った点・位置の誤差が見積もりの 8 倍超）のフレームが新で main の 1/4 以下（main が 8 件未満は「判定なし」）、新だけの事象の場面が 3 以下。
     TR3: main で対象でない検出のフレームで、Tracker.pose・pose_cov が変わった割合が 0.5% 以下、その中に回転 5 度超か奥行き 1 ポイント超の悪化で印なしが 0 件。
     TR4: 向きが正しく印がないフレーム（detect が変わった検出のある場面の、すべての比べるフレーム）が新で main の 0.45 倍以上（main が 10 件未満は「判定なし」）。
-    TRn: 除いたフレーム（検出が消えた・同じ ID が 2 つ以上・結果なし・例外）の数を種類ごとに全部出す。新だけの消失・重複・結果なし（例外）は 1 件でも不合格（動きつきは報告だけ）。
+    TRn: 除いたフレーム（検出が消えた・同じ ID が 2 つ以上・結果なし・例外）の数を種類ごとに全部出す。新だけの消失・重複・結果なしは 1 件でも不合格、新の例外は動きつきでも 1 件で不合格（動きつきのそれ以外は報告だけ）。
     比べるフレームが、期待（どちらかに検出がある対）の 0.5 倍（TRK_CRIT の min_frac）を切ったら TR1〜TR4 と TRn のどれも「判定なし」（新だけの消失があれば不合格）。"""
     c = TRK_CRIT
     pr = _trk_pairs(rows)
@@ -2006,7 +2006,7 @@ def judge_trk(rows, label="Tracker", judged=True):
     its.append(_it("TR4", f"{label}{tag}: 変わった検出のある場面（{len(chg_sc)} 場面。比べるフレーム {len(C)}）の、向きが正しく印がないフレームが新で main の {c['tr4_ratio']} 倍以上。main が {c['tr4_main']} 件未満は「判定なし」",
                    str(gm), str(gn), gate(gn >= c["tr4_ratio"] * gm) if gm >= c["tr4_main"] else None, f">= main x {c['tr4_ratio']}", na=judged and (na or gm < c["tr4_main"])))
     new_only = kc["lost_new"] + kc["dup_new"] + kc["noresult_new"] + kc["exc"]
-    ok_n = None if not judged else False if new_only else None if (not pr or low) else True
+    ok_n = (False if kc["exc"] else None) if not judged else False if new_only else None if (not pr or low) else True      # 動きつき（judged=False）も、新の例外は 1 件で不合格
     its.append(_it("TRn", f"{label}{tag}: 除いたフレームの数と、新だけの消失・同じ ID が 2 つ以上・結果なし・例外が 0（比べるフレームが期待 {kc['expected']} の {c['min_frac']:.0%} 未満は「判定なし」）。"
                    + _kinds_text(kc, len(F)), f"消失 {kc['lost_main']}・重複 {kc['dup_main']}", f"新だけ {new_only}（消失 {kc['lost_new']}・重複 {kc['dup_new']}・結果なし {kc['noresult_new']}・例外 {kc['exc']}）",
                    ok_n, "新だけ 0", na=ok_n is None and judged))
@@ -2220,9 +2220,9 @@ ROWS_WHATS = ("single", "occ", "layout", "line", "layoutbg", "dark", "tgt", "sha
 
 
 def judge_rows(what, rows):
-    """RC（--target-fix）: 記録の行が、判定に使われる行と除かれる行のどれかに全部入っていることを確かめる（記録にあるのに判定に入らない行がない）。
-    検出の数（det。layout・layoutbg は ndet）で行を分ける: 新・main とも 1（比べる）、新だけ 0（新だけの消失）、main だけ 0、両方 0、それ以外（2 つ以上など）、数のない行。
-    合計が行の数と合わない（数のない行がある）と不合格。新だけの消失の数は表に出す（合否は D0 などが見る）。"""
+    """RC（--target-fix）: 記録の行に検出の数の欄（det。layout・layoutbg は ndet）が新・main ともそろっていることを確かめる。欄のない行が 1 つでもあれば不合格。
+    各段の判定の中の絞り込み（det == 1 など）とは突き合わせない。行の数の過不足は _check_inputs が見る。
+    検出の数の内訳（新・main とも 1、新だけ 0、main だけ 0、両方 0、それ以外）は報告として表に出す（合否は D0 などが見る）。"""
     key = "ndet" if what in ("layout", "layoutbg") else "det"
     c = dict(both=0, lost_new=0, lost_main=0, none=0, other=0, nokey=0)
     for r in rows:
@@ -2243,9 +2243,9 @@ def judge_rows(what, rows):
             c["other"] += 1
     tot = sum(c.values())
     note = "検出の数が同じ" if key == "ndet" else "比べる（新・main とも 1）"
-    return [_it("RC", f"{what}: 記録の行 {len(rows)} が全部、判定に使う行か除く行のどれかに入っている（{note} {c['both']}・新だけ 0 {c['lost_new']}・main だけ 0 {c['lost_main']}・"
-                f"両方 0 {c['none']}・それ以外 {c['other']}・検出の数がない {c['nokey']}）。合計が合わなければ不合格", str(len(rows)), str(tot),
-                tot == len(rows) and not c["nokey"], "合計 = 行の数、検出の数がない行 0")]
+    return [_it("RC", f"{what}: 記録の行 {len(rows)} に、検出の数の欄が新・main ともそろっている（そろっていない行 {c['nokey']}）。判定の中の絞り込みとは突き合わせない。"
+                f"内訳（報告）: {note} {c['both']}・新だけ 0 {c['lost_new']}・main だけ 0 {c['lost_main']}・両方 0 {c['none']}・それ以外 {c['other']}",
+                str(len(rows)), str(len(rows) - c["nokey"]), tot == len(rows) and not c["nokey"], "欄のない行 0")]
 
 
 def _judge_what_tf(what, rows):

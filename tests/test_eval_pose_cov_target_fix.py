@@ -408,7 +408,7 @@ def test_trn_counts_every_excluded_frame_by_kind_and_new_only_losses_fail():
     nothing = _trow([_fr(ok=False)] * 4, [_fr(ok=False)] * 4)
     assert _by(ev.judge_trk([nothing]))["TR1"]["na"]
     rep = _by(ev.judge_trk(_tr(10, lambda k: _fr(nid=0), lambda k: _fr()), judged=False))["TRn"]
-    assert rep["ok"] is None and not rep["na"]                                              # 動きつきは報告だけ
+    assert rep["ok"] is None and not rep["na"]                                              # 動きつきの消失は報告だけ
 
 
 def test_moving_scenes_are_only_reported():
@@ -945,8 +945,9 @@ def test_new_exceptions_fail_at_any_frame_even_when_main_lost_the_id_in_every_st
     t = _tr(10)
     t[0]["fr"][0] = dict(EXC)
     assert _by(ev.judge_trk(t))["TRn"]["ok"] is False and _by(ev.judge_trk(t))["TR3"]["ok"] is not False
-    rep = _by(ev.judge_trk(t, judged=False))["TRn"]                                     # 動きつきも例外は表に出す（合否は付けない）
-    assert rep["ok"] is None and "例外 1" in rep["new"]
+    rep = _by(ev.judge_trk(t, judged=False))["TRn"]                                     # 動きつきも例外は表に出す
+    assert rep["ok"] is False and "例外 1" in rep["new"]                                  # 動きつきも新の例外は不合格（ほかは報告）
+    assert _by(ev.judge_trk(_tr(10, lambda k: _fr(nid=0)), judged=False))["TRn"]["ok"] is None
     mk = lambda new, main, extra=None: dict(seed=1, i=0, what="trkn", fr=new, main=dict(fr=main), **({"extra": extra} if extra else {}))
     ok5 = [_fr()] * 5
     for k in (0, 1, 3):
@@ -986,7 +987,7 @@ def test_judge_rows_accounts_for_every_row_of_the_detection_kinds():
     r = lambda a, b: dict(det=a, main=dict(det=b))
     rows = [r(1, 1), r(0, 1), r(1, 0), r(0, 0), r(2, 1)]
     it = ev.judge_rows("single", rows)[0]
-    assert it["ok"] is True and it["new"] == "5" and "新だけ 0 1" in it["text"] and "それ以外 1" in it["text"]
+    assert it["ok"] is True and it["new"] == "5" and "新だけ 0 1" in it["text"] and "突き合わせない" in it["text"] and "それ以外 1" in it["text"]
     bad = ev.judge_rows("single", rows + [dict(main=dict(det=1))])[0]
     assert bad["ok"] is False
     lay = ev.judge_rows("layout", [dict(ndet=2, main=dict(ndet=2)), dict(ndet=1, main=dict(ndet=2))])[0]
