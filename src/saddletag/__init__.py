@@ -3239,16 +3239,42 @@ def _vote_step(prev, hist, rvecs, rms, ev=False):
 _PRED_MAX_DEV = 0.04   # a read from the predicted outline may be this far (corner RMS / tag size in the image) from it
 
 
+def _align_predicted(crop, quad, tag_id):
+    """The predicted corners `quad` after aligning the pattern of `tag_id` to `crop` from there, or None."""
+    H = cv2.getPerspectiveTransform(_SRC_SQ, quad.astype(np.float32))
+    for _ in range(2):
+        mpx = _geom(H)[1]
+        if not mpx > 0:
+            return None
+        g = _Model(crop, tag_id, H, mpx, min(1.0, GATE_MPX / mpx))
+        H = g.align(max(DENSE_FROM * mpx, 0.6) * g.scale) if g.ok else None
+        if H is None or not np.isfinite(H).all():
+            return None
+    q = _geom(H)[0]
+    return q if np.isfinite(q).all() and cv2.isContourConvex(q.astype(np.float32).reshape(-1, 1, 2)) else None
+
+
 def _read_predicted(crop, quad, side, tag_id, curved=False):
     """Read `tag_id` in `crop` with the predicted corners `quad` as the only candidate, without looking for an outline
     (strong blur or an object over the frame breaks the outline, not the position the tracker expects).
-    The crop is used at its own scale. A read that ends up far from the prediction is dropped."""
+    The crop is used at its own scale. A read that ends up far from the prediction is dropped.
+    Near the limit of what can be read, corners a fraction of a module off are enough to lose the tag, so when nothing
+    is read the corners are aligned to the image with the known pattern and read once more (#270). The distance is
+    still taken from the prediction."""
     crop = np.ascontiguousarray(crop)
-    ds = detect(crop, work_size=max(crop.shape), small_tags="off", tilted=False,
-                _quads=([_quad_outline(quad.astype(np.float64))], crop, 1.0, 1.0, np.zeros(crop.shape, np.uint8)),
-                curved=curved, _top=False)
-    ds = [d for d in ds if d.id == tag_id
-          and np.sqrt(((_plane_corners(d) - quad) ** 2).sum(1).mean()) <= _PRED_MAX_DEV * side]
+
+    def read(q):
+        ds = detect(crop, work_size=max(crop.shape), small_tags="off", tilted=False,
+                    _quads=([_quad_outline(q.astype(np.float64))], crop, 1.0, 1.0, np.zeros(crop.shape, np.uint8)),
+                    curved=curved, _top=False)
+        return [d for d in ds if d.id == tag_id
+                and np.sqrt(((_plane_corners(d) - quad) ** 2).sum(1).mean()) <= _PRED_MAX_DEV * side]
+
+    ds = read(quad)
+    if not ds:
+        q = _align_predicted(crop, quad, tag_id)
+        if q is not None:
+            ds = read(q)
     if curved:
         _curved_corners(crop, ds)      # only the reads that survive the prediction test
     return ds
