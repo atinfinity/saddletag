@@ -376,6 +376,14 @@ def test_tr3u_unflagged_worse_total_of_trk_and_trks_at_most_6():
     one_side = ev.judge_tr3u({"trk": rows("trk", 1)})[0]
     assert one_side["ok"] is None and one_side["na"]                                                     # trks の行がない: 判定なし
     assert ev.judge_tr3u({})[0]["na"]
+    def gone(m):      # 先頭の m 場面は、比べる 2 フレームがどちらも新だけ消失（比べるフレームから外れる）
+        return [dict(r, what="trks") for r in (_trow([_fr(), _fr(), _fr(nid=0), _fr(nid=0)] if k < m else [_fr()] * 4, [_fr()] * 4, i=k) for k in range(20))]
+    ok_rows = rows("trk", 1)
+    for m, na in ((0, False), (10, False), (12, True), (20, True)):       # 比べるフレーム 40 → 20 は期待の 0.5 倍ちょうど、16 と 0 は切る
+        it = ev.judge_tr3u({"trk": ok_rows, "trks": gone(m)})[0]
+        assert bool(it["na"]) is na and (it["ok"] is None) is na, (m, it)
+    assert "trks" in ev.judge_tr3u({"trk": ok_rows, "trks": gone(20)})[0]["text"]
+    assert ev.judge_tr3u({"trk": gone(20), "trks": ok_rows})[0]["na"]
     assert "trk 4（" in judge(4, 3)["text"] and "trks 3（" in judge(4, 3)["text"]                        # 内訳に場面の名前
 
 
@@ -1125,30 +1133,48 @@ def test_run_trk_measures_alone_only_for_new_only_lost_frames():
     assert "alone" not in ns[0][3] and "alone" not in ns[0][0]                    # 両方消失のフレームと、履歴の前のフレームは測らない
 
 
-# ---- E7: _resc を戻す行の追加だけの差分
-RESC_GOOD = """diff --git a/src/saddletag/lens.py b/src/saddletag/lens.py
---- a/src/saddletag/lens.py
-+++ b/src/saddletag/lens.py
-@@ -233,0 +234,5 @@ def _back(lens, v, d, sad, cor):
-+    rs = getattr(d, "_resc", None)
-+    if isinstance(rs, tuple):       # the saddle reading
-+        q = to_image(lens, v, rs[1])
-+        Hq = cv2.findHomography(rs[0].astype(np.float64), q, 0)[0] if np.isfinite(q).all() and len(q) >= 4 else None
-+        d._resc = (rs[0], q, Hq, rs[3]) if Hq is not None else None
-"""
+# ---- E7: 許した 2 かたまりの本文と完全に一致する差分だけ
+def _resc_diff(n, extra_after=(), mutate=None, func=None, before=None):
+    w = ev.RESC_ALLOWED[n]
+    added = list(w["added"]) + list(extra_after)
+    if mutate:
+        added = mutate(added)
+    return (f"diff --git a/{n} b/{n}\n--- a/{n}\n+++ b/{n}\n"
+            f"@@ -107,2 +107,{2 + len(added)} @@ {func or w['func']}gray, detect):\n"
+            f" {before or w['before']}\n" + "".join(f"+{x}\n" for x in added) + f" {w['after']}\n")
 
 
-def test_e7_resc_only_diff_accepts_the_known_blocks_and_rejects_anything_else():
-    ok, why = ev.resc_only_diff(RESC_GOOD)
+LENS, STRETCH = "src/saddletag/lens.py", "src/saddletag/_stretch.py"
+
+
+def test_e7_resc_only_diff_accepts_exactly_the_two_known_blocks():
+    for n in (LENS, STRETCH):
+        ok, why = ev.resc_only_diff(_resc_diff(n), n)
+        assert ok, why
+    ok, why = ev.resc_only_diff(_resc_diff(LENS))                         # ファイル名は差分の見出しから読む
     assert ok, why
-    assert not ev.resc_only_diff(RESC_GOOD.replace("@@ -233,0", "@@ -233,1").replace("+    rs =", "-    old\n+    rs ="))[0]            # 消した行がある
-    assert not ev.resc_only_diff(RESC_GOOD.replace("d._resc = ", "d.pts = "))[0]                                                    # 別の属性への代入
-    assert not ev.resc_only_diff(RESC_GOOD.replace("    if isinstance", "    return None\n+    if isinstance"))[0]                  # return
-    first = RESC_GOOD.replace('getattr(d, "_resc", None)', "something(d)")
-    assert not ev.resc_only_diff(first)[0]                                                                                         # 最初のコードが _resc を読まない
-    big = RESC_GOOD + "".join(f"+    x{k} = 1\n" for k in range(4))
-    assert not ev.resc_only_diff(big)[0]                                                                                           # 9 行（8 行超）
-    eight = RESC_GOOD + "".join(f"+    x{k} = 1\n" for k in range(3))
-    assert ev.resc_only_diff(eight)[0]                                                                                             # 8 行ちょうど
-    assert not ev.resc_only_diff("")[0]                                                                                            # 差分なし
-    assert not ev.resc_only_diff("new file mode 100644\n" + RESC_GOOD)[0]
+    assert len(ev.RESC_ALLOWED[LENS]["added"]) == 5 and len(ev.RESC_ALLOWED[STRETCH]["added"]) == 4
+
+
+def test_e7_resc_only_diff_rejects_anything_else_even_next_to_the_known_lines():
+    for n in (LENS, STRETCH):
+        ind = ev.RESC_ALLOWED[n]["added"][0][:len(ev.RESC_ALLOWED[n]["added"][0]) - len(ev.RESC_ALLOWED[n]["added"][0].lstrip())]
+        for bad in ("d.corners[0] = 0", "d.H *= 2", 'setattr(d, "corners", None)', "out.clear()", "continue", "x = out.pop()", "d._resc = None"):
+            assert not ev.resc_only_diff(_resc_diff(n, [ind + bad]), n)[0], (n, bad)       # 許した行の後ろに 1 行足した
+            assert not ev.resc_only_diff(_resc_diff(n, mutate=lambda a, b=bad, i=ind: [i + b] + a), n)[0], (n, bad)   # 許した行の前に 1 行足した
+        assert not ev.resc_only_diff(_resc_diff(n, mutate=lambda a: a[:-1]), n)[0]          # 1 行足りない
+        assert not ev.resc_only_diff(_resc_diff(n, mutate=lambda a: [a[0].replace("_resc", "_other")] + a[1:]), n)[0]   # 1 語違う
+        assert not ev.resc_only_diff(_resc_diff(n, mutate=lambda a: [" " + a[0]] + a[1:]), n)[0]                         # インデントが違う
+
+
+def test_e7_resc_only_diff_rejects_removed_lines_other_hunks_and_wrong_place():
+    d = _resc_diff(LENS)
+    assert not ev.resc_only_diff(d.replace("@@ -107,2 +107,7", "@@ -107,3 +107,7").replace("+    rs =", "-    old\n+    rs =", 1), LENS)[0]   # 消した行がある
+    assert not ev.resc_only_diff(d + "@@ -300,0 +306,1 @@ def other():\n+    x = 1\n", LENS)[0]                                        # かたまりが 2 つ
+    assert not ev.resc_only_diff(_resc_diff(LENS, func="def other("), LENS)[0]                                                # 関数が違う
+    assert not ev.resc_only_diff(_resc_diff(LENS, before="        y = 1"), LENS)[0]                                           # 前の行が違う
+    assert not ev.resc_only_diff(_resc_diff(LENS).replace(" " + ev.RESC_ALLOWED[LENS]["after"], " return False"), LENS)[0]       # 後ろの行が違う
+    assert not ev.resc_only_diff(_resc_diff(STRETCH), LENS)[0]                                                                 # 別のファイルの本文
+    assert not ev.resc_only_diff(_resc_diff(LENS).replace(LENS, "src/saddletag/other.py"), "src/saddletag/other.py")[0]          # 許したファイルでない
+    assert not ev.resc_only_diff("", LENS)[0]                                                                                  # 差分なし
+    assert not ev.resc_only_diff("new file mode 100644\n" + d, LENS)[0]
