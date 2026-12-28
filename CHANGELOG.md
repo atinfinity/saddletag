@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.4](https://github.com/atinfinity/saddletag/compare/v0.8.3...v0.8.4) (2026-12-28)
+
+
+### Bug Fixes
+
+* Tracker が予測した四隅で読めないとき、画像に合わせ直してもう一度読む ([#271](https://github.com/atinfinity/saddletag/issues/271)) ([26e60a0](https://github.com/atinfinity/saddletag/commit/26e60a02c8c419deac0e72da2c451ea471b7d037))
+* 暗い周りの小さくぼけたタグで、姿勢の誤差の見積もりが小さすぎるのを直す ([#267](https://github.com/atinfinity/saddletag/issues/267)) ([96a2daf](https://github.com/atinfinity/saddletag/commit/96a2daf5e366277b2ef817537def48f5a5f0aa16))
+* 短い直線のブレをただのぼけと読み違えて、向きがずれるのを直す ([#269](https://github.com/atinfinity/saddletag/issues/269)) ([8ab5f35](https://github.com/atinfinity/saddletag/commit/8ab5f35b3b0d910da9da6fb854dfc8a051cbfd42))
+
+
+### Performance Improvements
+
+* 直線ブレの画像の検出を約 35% 速くする ([#274](https://github.com/atinfinity/saddletag/issues/274)) ([a42d11d](https://github.com/atinfinity/saddletag/commit/a42d11da3645597b806e3962f910fd9c9bf87676))
+
 ## [0.8.3](https://github.com/atinfinity/saddletag/compare/v0.8.2...v0.8.3) (2026-12-27)
 
 
