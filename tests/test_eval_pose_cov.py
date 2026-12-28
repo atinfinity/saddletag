@@ -841,6 +841,10 @@ def test_explain_gl_needs_every_other_detection_to_be_explained():
     assert ev._explain(lay_ok) == "gl"
     lay_dup = _dkrow([[7, 0, "l", "h"]], [[7, 0, "l", "h"], [7, 0, "s", "z"]], vis=[7, 8], tid=None)
     assert ev._explain(lay_dup) is None
+    twin = _dkrow([[7, 0, "i", "h"], [7, 0, "l", "g"]], [[7, 0, "i", "h"], [7, 0, "l", "g"], [7, 1, "s", "z"]])
+    assert ev._explain(twin) is None                                                 # 同じ (ID, hamming) が重なる場面は、増えた 1 つだけでも gl にしない
+    lay_twin = _dkrow([[8, 0, "l", "b"], [8, 0, "l", "b"]], [[8, 0, "l", "b"], [7, 0, "l", "c"], [8, 0, "l", "c"]], vis=[7, 8, 9], tid=None)
+    assert ev._explain(lay_twin) is None                                             # Layout: main に同じ項目が 2 つあり片方が動いた場面（変更前と同じ）
     layout = _dkrow([[8, 0, "i", "h"]], [[8, 0, "i", "h2"], [7, 0, "l", "g"]], vis=[7, 8], tid=None)
     assert ev._explain(layout) is None                                               # Layout も同じ
 
@@ -899,6 +903,15 @@ def test_kh_does_not_count_a_second_detection_of_an_id_main_reads_as_gained():
     rows[1]["main"]["dk"] = []
     it = _by_id(ev.judge_what("tgt", rows, kc=True))["KH"]
     assert it["ok"] is True and it["new"] == "h0 失う 1 得る 1、h1 失う 0 得る 1"
+
+
+def test_kh_counts_the_larger_hamming_when_an_id_is_gained_twice():
+    rows = _kh_rows()
+    rows[0].update(dsig="x", dk=[[7, 1, "l", "g"]])                                  # 0 → 1 で失う 1 件（h = 0）
+    rows[1].update(dsig="x", dk=[[7, 0, "l", "g"], [7, 1, "l", "g2"]])               # 増えた同じ ID の 2 つ: 大きいほう（1）で 1 と数える
+    rows[1]["main"]["dk"] = []
+    it = _by_id(ev.judge_what("tgt", rows, kc=True))["KH"]
+    assert it["ok"] is False and it["new"] == "h0 失う 1 得る 0、h1 失う 0 得る 1"
 
 
 def test_kh_counts_h1_too_and_only_the_shown_tags_as_gained():

@@ -1061,7 +1061,7 @@ def _explain(r):
             one = len(set(ka)) == len(ka) and len(set(kb)) == len(kb) and len(sym) == 1
             return "gl" if one and r.get("tid") is not None and next(iter(sym))[0] == r["tid"] else None
         # 変更 A（2026-12-28 にユーザーが承認）: Layout で main の検出が全部そのまま残り、見せたタグが 1 つ増えただけの場面（変更前と同じ条件）
-        if len(b) == len(a) + 1 and all(x in b for x in a) and only_b and only_b[0][0] in vis and only_b[0][0] not in {x[0] for x in a}:
+        if all(k == "same" for k in ks) and len(b) == len(a) + 1 and all(x in b for x in a) and only_b and only_b[0][0] in vis and only_b[0][0] not in {x[0] for x in a}:
             return "gl"
         return None
     return "kind" if "kind" in ks else "ll" if "ll" in ks else None

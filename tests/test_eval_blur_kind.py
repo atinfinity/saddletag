@@ -727,6 +727,23 @@ def test_263_k6_a_second_detection_of_an_id_main_reads_does_not_pay_for_a_loss(t
     assert code == 1 and "K6" in _failed_ids(o) and "h0 失う 1 得る 0" in o.out, o.out
 
 
+def test_263_k6_counts_the_larger_hamming_when_an_id_is_gained_twice(tmp_path, capsys):
+    def lose(s, c, seed, i, row):
+        if _first(s, c, seed, i, "G"):
+            return _with(_row(s, c, seed, i, "line"), ham=1)
+        if s == "G" and c.name == E.conds_of(s)[0].name and seed == SEEDS[0] and i == 1:
+            row["dets"] = [row["dets"][0], _gained(3, 1)]                             # 同じ ID の 2 つ（hamming 0 と 1）。main はこの場面で何も読まない
+        return row
+
+    def main_misses(s, c, seed, i, row):
+        if s == "G" and c.name == E.conds_of(s)[0].name and seed == SEEDS[0] and i == 1:
+            row["dets"], row["tag"] = [], None
+        return row
+    _both253(tmp_path, new_fix=lose, main_fix=main_misses)
+    code, o = _sum253(tmp_path, capsys)
+    assert code == 1 and "K6" in _failed_ids(o) and "h0 失う 1 得る 0、h1 失う 0 得る 1" in o.out, o.out
+
+
 def test_263_k6_counts_the_dark_edge_pairs_too(tmp_path, capsys):
     """暗い縁の場面で 0 → 1 になると K6 が落ちる（ham_balance から暗い縁を外すと、この対照は通ってしまう）。"""
     args = ["sum", "--issue", "253", "--out", str(tmp_path), "--seeds", *map(str, SEEDS), "--skip-fp", "--skip-time"]
