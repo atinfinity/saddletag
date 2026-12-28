@@ -145,6 +145,9 @@ def check_seeds(seeds, final):
 
 
 # ------------------------------------------------------------------ what is under test
+_DENSE = st._dense      # as imported
+
+
 def stamp():
     """The location of `saddletag`, a hash of its sources and whether it has the fix (#248: the `_gate_line` slot; #253:
     `MOTION_FROM_DARK`; main must not, new must), so that a swapped label is caught by `sum`."""
@@ -153,7 +156,7 @@ def stamp():
         h.update(f.name.encode() + f.read_bytes())
     if ISSUE == 262:        # #262: both trees have `MOTION_FROM_DARK`; the old tree starts the search below `MOTION_FROM` only on a dark surround
         import inspect
-        fixed = "g.dark_on(sigma)" not in inspect.getsource(st._dense)
+        fixed = "g.dark_on(sigma)" not in inspect.getsource(_DENSE)     # not `st._dense`: `Calls` replaces it while `gen` runs
     else:
         fixed = hasattr(st, "MOTION_FROM_DARK") if ISSUE == 253 else "_gate_line" in st.Detection.__slots__
     return dict(src=st.__file__, hash=h.hexdigest(), fixed=fixed)
