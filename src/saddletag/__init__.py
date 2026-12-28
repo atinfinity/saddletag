@@ -318,7 +318,8 @@ class Detection:
         pose.
         For a detection whose dense reading was taken although its fit is below 0.85 (it agrees with the saddle pose, #256),
         `ambiguous` is also True when the two solutions are more than `AMB_ROT_DEG` apart in rotation and the first solution of the saddle reading is nearer in rotation to `poses()[1]` than
-        to the one returned: the two readings do not agree on which way the tag is tilted. `cov` is not changed."""
+        to the one returned: the two readings do not agree on which way the tag is tilted. When the two solutions are not
+        apart (or there is one only), `ambiguous` is instead the flag of the saddle reading itself, if its two solutions are apart. `cov` is not changed."""
         from ._cov import pose_cov
         return pose_cov(self, K, dist, size, self.poses(K, dist, size))
 
