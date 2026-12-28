@@ -31,6 +31,7 @@ for name, w, h, kw in (("1280x720 sharp", 1280, 720, {}), ("1920x1080 sharp", 19
     r = {}
     for m, mod, fn in (("SaddleTag", st.module_matrix(5), lambda f: st.detect(f)),
                        ("SaddleTag tilted=True", st.module_matrix(5), lambda f: st.detect(f, tilted=True)),
+                       ("SaddleTag far_tags=True", st.module_matrix(5), lambda f: st.detect(f, far_tags=True)),
                        ("ArUco", B.mods(B.AR_DICT, 5), lambda f: B.ARUCO.detectMarkers(f)),
                        ("AprilTag", B.mods(B.AP_DICT, 5), lambda f: B.APRIL.detect(f))):
         rng = np.random.default_rng(8); cv2.setRNGSeed(8)
