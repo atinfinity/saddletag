@@ -2372,6 +2372,11 @@ MOTION_FROM = 1.2       # look for directional (motion) blur when the isotropic 
 MOTION_FROM_DARK = 0.8  # ... or this px (#253: only when some side of the quiet zone is dark, as the surround makes the blur read low; #262: on any surround,
                         # since a short straight line, about 4 px, reads at 1.1 to 1.25 px; the name stays, it is the lower limit of the search)
 
+MOTION_GAIN = 0.002     # a line is taken only if it raises the score by more than this
+LINE_CLEAR_FIT = 0.99     # a straight reading this good, ...
+LINE_CLEAR_GAIN = 0.005   # ... whose line raised the gate's score by more than this ...
+LINE_CLEAR_BLUR = 0.45    # ... on a tag whose isotropic estimate is below this many modules (sigma), is not judged again
+
 
 def _template(tag_id, ppm):
     """Tag image at 16, 8 or 4 px per module (area-averaged), with a quiet zone of _TQ modules."""
@@ -2592,16 +2597,21 @@ class _Model:
         xs = x[i] + 0.5 * (x[i] - x[i - 1]) * (y[i - 1] - y[i + 1]) / den
         return float(np.exp(np.clip(xs, x[i - 1], x[i + 1]))), max(y)
 
-    def motion_search(self, sigma_iso, score_iso, sigma_min):
+    def motion_search(self, sigma_iso, score_iso, sigma_min, exists=False):
         """Directional blur: line(L, theta) on top of a small Gaussian. Coarse grid over direction and
         length, then one parabolic step each for direction, length and the base sigma.
-        Keeps the result (sets self.L / self.theta, returns sigma) only if it explains the image better."""
+        Keeps the result (sets self.L / self.theta, returns sigma) only if it explains the image better.
+        `exists=True`: the caller only asks whether there is a line (a result or None). The search then stops at the first
+        coarse line that is clearly better (twice the margin asked for below), without setting self.L / self.theta: do not use
+        the model's line after such a call."""
         s0 = float(np.clip(0.6 * sigma_iso, sigma_min, sigma_iso))
         L0 = np.sqrt(max(24.0 * (sigma_iso ** 2 - s0 ** 2), 1.0))
         best = (-1.0, 0.0, 0.0)
         for th in np.arange(4) * np.pi / 4:
             for L in (L0, 1.5 * L0):
                 sc = self.score(s0, L, th)
+                if exists and sc > score_iso + 2 * MOTION_GAIN:
+                    return s0, sc
                 if sc > best[0]:
                     best = (sc, L, th)
         sc, L, th = best
@@ -2621,7 +2631,7 @@ class _Model:
         lg, y = vertex(lambda a: self.score(float(np.exp(a)), L, th), np.log(s0), np.log(1.4), sc)
         s0 = max(float(np.exp(lg)), 0.3)
         sc = self.score(s0, L, th) if y is None else y
-        if sc > score_iso + 0.002:
+        if sc > score_iso + MOTION_GAIN:
             self.L, self.theta = L, th
             return s0, sc
         return None
@@ -2640,7 +2650,7 @@ class _Model:
                 return None
             W = W.astype(np.float64)
         else:
-            W = _ic_align(tm, self.real, self.mask)
+            W = _ic_align(tm, self.real, self.mask, grid=self._grid())
             if W is None:
                 return None
         return np.linalg.inv(self.G) @ W @ self.G @ self.H
@@ -2887,7 +2897,7 @@ class _Reading(NamedTuple):
     pre: object
     score: float
     sd: float
-    want_dark: bool = False
+    want_dark: object = None     # a trial reading: call it to learn whether the real one would end with `align_dark`'s (None: no)
     rescued: bool = False        # `ok` only because of `near` (#256)
 
 
@@ -2928,7 +2938,7 @@ def _rounds(gray, d, H, mpx, g, sigma, L, theta, fit, score, dark_ok=True, near=
     sd = min(1.0, DEC_SIGMA / sigma)                             # a blurred image can be decimated
     H1 = H
     used, pre = False, None
-    want_dark = False
+    want_dark = None
     sigma0 = sigma
     coarse_first = False                                         # round 0 was done on the coarse gate model
     for it in range(ROUNDS):
@@ -2955,8 +2965,8 @@ def _rounds(gray, d, H, mpx, g, sigma, L, theta, fit, score, dark_ok=True, near=
         # last round: the dark surround must not pull the corners (a clipped image and the other aligner keep the
         # plain alignment). A straight blur is aligned like an isotropic one: its model, with the line, is what is solved
         dark = it == ROUNDS - 1 and not m.clipped and ALIGNER == "ic"
-        if dark and not dark_ok:                                 # a trial reading (#248): plain alignment, note what the real one would do
-            want_dark = m.dark_on(s)
+        if dark and not dark_ok:                                 # a trial reading (#248): plain alignment; what the real one would do is worked out only when asked
+            want_dark = functools.partial(m.dark_on, s)
             dark = False
         H2 = m.align_dark(s) if dark else m.align(s)
         dark = dark and m.dark_on(s)                             # outside the gate `align_dark` is `align`: nothing to re-judge
@@ -2994,7 +3004,8 @@ def _dense(gray, d, H, mpx):
     pose looks straight (#248). So the straight reading is refined (its last round is `align_dark`'s since #253), the tag is also aligned as
     isotropic (a plain alignment, no `align_dark`), and the kind of blur is judged again from that pose. If no
     straight blur is taken there, the isotropic reading is returned (aligned again with `align_dark` when the surround
-    is dark); otherwise the straight reading, as before. Without a straight gate the result is as before.
+    is dark); otherwise the straight reading, as before. A straight reading that is clearly right (`LINE_CLEAR_*`) skips the
+    second judgement. Without a straight gate the result is as before.
     Since #253 a straight reading is aligned with `align_dark` too, so its corners are no longer those of `align`, also on a
     white surround: the smear of the line can make a side of the quiet zone read dark, and the gate (`dark_on`) is judged on the
     model with its line. Tuning images (white, two seeds): 15 of the 287 straight readings had corners move (at most 0.56 px).
@@ -3030,6 +3041,9 @@ def _dense(gray, d, H, mpx):
     sig_line, L_line, th_line = r[0] / sg, g.L / sg, g.theta     # image px
     d._gate_line = L_line > 0.5
     line = _rounds(gray, d, H, mpx, g, sig_line, L_line, th_line, sc, score)       # the straight reading (its last alignment may be `align_dark`'s, #253)
+    if (line.ok and line.fit > LINE_CLEAR_FIT and r[1] - sc > LINE_CLEAR_GAIN
+            and MOTION_FROM <= sigma / sg < LINE_CLEAR_BLUR * mpx):     # clearly a line: no need to judge it again
+        return _finish(d, line, L_line, th_line, mpx)
     iso = _rounds(gray, d, H, mpx, g, sigma / sg, 0.0, 0.0, sc, score, dark_ok=False)
     if iso.ok:
         g2 = _Model(gray, d.id, iso.H, mpx, sg)                  # the same judgement from the aligned pose
@@ -3037,9 +3051,9 @@ def _dense(gray, d, H, mpx):
             sg2 = g2.scale                                       # the model's scale follows the pose
             thr2 = max(DENSE_FROM * mpx, 0.6) * sg2
             s2, sc2 = g2.blur_sigma(thr2, max(2 * thr2, 0.6 * mpx * sg2), 5)
-            if g2.motion_search(s2, sc2, 0.5 * sg2 if sg2 < 1 else 0.5) is None:
+            if g2.motion_search(s2, sc2, 0.5 * sg2 if sg2 < 1 else 0.5, exists=True) is None:
                 new_in = sigma / sg < MOTION_FROM                # searched only because sigma is below MOTION_FROM (#253, #262)
-                if iso.want_dark:                                # the surround is dark: the last alignment is `align_dark`'s
+                if iso.want_dark is not None and iso.want_dark():     # the surround is dark: the last alignment is `align_dark`'s
                     full = _rounds(gray, d, H, mpx, g, sigma / sg, 0.0, 0.0, sc, score)
                     iso = full if (full.ok or new_in) else iso
                 if new_in:                                       # back to the reading as it was: no straight-blur gate either
