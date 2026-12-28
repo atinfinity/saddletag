@@ -6,6 +6,7 @@
   2. pose_cov の判定（eval_pose_cov.py cmp --kind-changes --bend）。tgt・shade の判定（TG・SH）、指紋が違う場面の内訳（KX）を含む
   3. blur-kind（eval_blur_kind.py final --issue 253）: 生成と判定、最後に時間。時間の前に ps で他の python が動いていないことを待ち、SPEED_LOCK を置いて単独で測る
 --rehearsal: 調整用の乱数（TUNING）だけを許す。外すと、使っていない乱数だけを許し、--allow-seed・--final を付ける。
+#263: 判定の中身（KX・KH・B2・B3・K5・K6・D1 B4・B5）を直した。#253 の最終確認は 4 項目が不合格で、例外としてマージした（記録はそのまま）。命令は変えない。
 終了コード 0 は、判定の全部が合格。段ごとの出力は <out>/ に残す。"""
 import argparse
 import os
