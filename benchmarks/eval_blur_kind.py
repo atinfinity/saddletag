@@ -49,7 +49,7 @@ import eval_dark_edge as ev  # noqa: E402
 import saddletag as st  # noqa: E402
 
 cv2.setNumThreads(1)
-TUNING_SEEDS = (777, 778, 246801, 9910007, 9910019, 9930001, 9930002, 9930003, 9930004, 9930005)   # the time passes use [3]: append only
+TUNING_SEEDS = (777, 778, 246801, 9910007, 9910019, 9930001, 9930002, 9930003, 9930004, 9930005, 9920003, 9920021)   # the time passes use [3]: append only
 ISSUE = 248           # which fix is judged (--issue): 248 = the first one, 253 = the straight blur read as a plain one
 USED = (8840013, 8840037, 8840059, 8850017, 8850041, 8850071)     # final-check seeds already spent (and more are in benchmarks/results)
 PER = 60
@@ -151,7 +151,11 @@ def stamp():
     h = hashlib.sha256()
     for f in sorted(Path(st.__file__).parent.rglob("*.py")):
         h.update(f.name.encode() + f.read_bytes())
-    fixed = hasattr(st, "MOTION_FROM_DARK") if ISSUE == 253 else "_gate_line" in st.Detection.__slots__
+    if ISSUE == 262:        # #262: both trees have `MOTION_FROM_DARK`; the old tree starts the search below `MOTION_FROM` only on a dark surround
+        import inspect
+        fixed = "g.dark_on(sigma)" not in inspect.getsource(st._dense)
+    else:
+        fixed = hasattr(st, "MOTION_FROM_DARK") if ISSUE == 253 else "_gate_line" in st.Detection.__slots__
     return dict(src=st.__file__, hash=h.hexdigest(), fixed=fixed)
 
 
@@ -1030,9 +1034,9 @@ def sum_cmd(args):
     check_seeds(args.seeds, args.final)
     Rm, Rn = load_pair(args.out, args.seeds)
     fpd = None if args.skip_fp else load_fp(args.out, args.seeds)
-    tm = None if args.skip_time else load_time(args.out, TIME_NAMES_253 if ISSUE == 253 else None)
+    tm = None if args.skip_time else load_time(args.out, TIME_NAMES_253 if ISSUE in (253, 262) else None)
     de = None if args.skip_de else load_de_pair(args.out, args.seeds)
-    o = (judge253 if ISSUE == 253 else judge)(Rm, Rn, args.seeds, tm, fpd, de)
+    o = (judge253 if ISSUE in (253, 262) else judge)(Rm, Rn, args.seeds, tm, fpd, de)
     print(f"seeds {list(args.seeds)}")
     print("項目 | 内容 | 今 | 新 | 基準 | 合否 | 余白 (基準 - 値)")
     for cid, what, old, new, rule, ok, mg in o.rows:
@@ -1107,7 +1111,7 @@ def run_tasks(tasks, jobs, lock):
 
 def final_cmd(args):
     """tree check, gen / fp / de for both trees in parallel (about a minute each), the time passes alone, then sum."""
-    want = 5 if ISSUE == 253 else 3
+    want = 5 if ISSUE in (253, 262) else 3
     if len(args.seeds) != want:
         raise DataError(f"--seeds needs {want} seeds")
     if args.rehearsal:
@@ -1160,7 +1164,7 @@ def main(argv=None):
         p.add_argument("--out", required=True)
         p.add_argument("--seeds", type=int, nargs="+", default=[])
         p.add_argument("--final", action="store_true")
-        p.add_argument("--issue", type=int, choices=(248, 253), default=248, help="何の直しを判定するか。253 は直線のブレを等方と読む取り違え (criteria.md の A・B・K・G・N・S・F・D・T)")
+        p.add_argument("--issue", type=int, choices=(248, 253, 262), default=248, help="何の直しを判定するか。253 は直線のブレを等方と読む取り違え (criteria.md の A・B・K・G・N・S・F・D・T)")
         if name not in ("sum", "final"):
             p.add_argument("--label", required=True, choices=("main", "new"))
         if name == "gen":

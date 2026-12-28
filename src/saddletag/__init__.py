@@ -2967,7 +2967,7 @@ def _dense(gray, d, H, mpx):
             thr2 = max(DENSE_FROM * mpx, 0.6) * sg2
             s2, sc2 = g2.blur_sigma(thr2, max(2 * thr2, 0.6 * mpx * sg2), 5)
             if g2.motion_search(s2, sc2, 0.5 * sg2 if sg2 < 1 else 0.5) is None:
-                new_in = sigma / sg < MOTION_FROM                # searched only because the surround is dark (#253)
+                new_in = sigma / sg < MOTION_FROM                # searched only because sigma is below MOTION_FROM (#253, #262)
                 if iso.want_dark:                                # the surround is dark: the last alignment is `align_dark`'s
                     full = _rounds(gray, d, H, mpx, g, sigma / sg, 0.0, 0.0, sc, score)
                     iso = full if (full.ok or new_in) else iso
@@ -2975,7 +2975,7 @@ def _dense(gray, d, H, mpx):
                     d._gate_line = False
                 return _finish(d, iso, 0.0, 0.0, mpx)
     if sigma / sg < MOTION_FROM and not (line.ok and line.fit > iso.fit and line.score >= iso.score):
-        # searched only because the surround is dark (#253), and the straight reading is not better: the reading as it was before.
+        # searched only because sigma is below MOTION_FROM (#253, #262), and the straight reading is not better: the reading as it was before.
         # `iso` has the fit and score of that reading (they are set before the last alignment); it is computed only when it is returned
         d._gate_line = False
         return _finish(d, _rounds(gray, d, H, mpx, g, sigma / sg, 0.0, 0.0, sc, score), 0.0, 0.0, mpx)

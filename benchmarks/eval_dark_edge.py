@@ -101,6 +101,12 @@ TIME_CONDS = (("t50", 1, 50, 1.5, "110", "B8_50"), ("t80", 1, 80, 1.5, "110", "B
 TIME_PER = 10
 
 
+def _fixed_262():
+    """#262: both trees have `align_dark`; only the tree before the fix starts the straight-blur search below `MOTION_FROM` on a dark surround only."""
+    import inspect
+    return "g.dark_on(sigma)" not in inspect.getsource(st._dense)
+
+
 def stamp():
     """What is under test, saved with every gen / time file: the location, a hash of every source file of the package, and
     whether this tree has `align_dark` (main must not, new must), so that a swapped label is caught by `sum`."""
@@ -108,7 +114,7 @@ def stamp():
     h = hashlib.sha256()
     for f in sorted(Path(st.__file__).parent.rglob("*.py")):
         h.update(f.name.encode() + f.read_bytes())
-    return dict(src=st.__file__, hash=h.hexdigest(), dark=hasattr(st._Model, "align_dark"))
+    return dict(src=st.__file__, hash=h.hexdigest(), dark=hasattr(st._Model, "align_dark") and _fixed_262())
 
 
 def check_stamps(labels, stamps):
