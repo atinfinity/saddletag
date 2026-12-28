@@ -2523,7 +2523,7 @@ def judge_diff(rev, tf=False):
             (doc if same else other).append(n)
         else:
             other.append(n)
-    extra = f"、{'・'.join(Path(n).name for n in RESC_OK)} は 許した 2 かたまり（`_resc` を元の画素に戻す行。本文が完全に一致するもの）だけなら可（差分を出力するので人も見る）" if tf else ""
+    extra = f"、{'・'.join(Path(n).name for n in RESC_OK)} は許した 2 かたまり（`_resc` を元の画素に戻す行。本文が完全に一致するもの）だけなら可（差分を出力するので人も見る）" if tf else ""
     it = _it("E7", f"src の差分（{rev} から HEAD）が {' だけ、'.join(Path(n).name for n in diff_ok)} だけ（{'・'.join(Path(n).name for n in doc_ok)} は docstring だけなら可{extra}）",
              "-", f"{len(names)} ファイル: {' '.join(names) or 'なし'}" + (f"（docstring だけ: {' '.join(doc)}）" if doc else "") + (f"（`_resc` を戻す行だけ: {' '.join(Path(n).name for n in resc)}）" if resc else ""),
              not other and bool(names))
