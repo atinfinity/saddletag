@@ -932,6 +932,65 @@ def test_no_flag_from_the_saddle_reading_when_the_two_solutions_of_the_rescued_r
     assert d.pose_cov(K, None, SIZE)[1] is False
 
 
+def _rescued_by_hand(tilt, tilt_saddle):
+    """A hand-built rescued detection of the tilt `tilt` (degrees) whose saddle reading is a clean one of the tilt `tilt_saddle`.
+    Without noise, a tilt of 0 has two solutions that are not apart in rotation, and a tilt of 5 has two that are."""
+    d = fake([np.radians(tilt), 0.0, 0.0], [0.0, 0.0, 0.6])
+    s = fake([np.radians(tilt_saddle), 0.0, 0.0], [0.0, 0.0, 0.6])
+    d.iso, d.fit = None, 0.7
+    d._resc = (s.obj_modules.copy(), s.saddles.copy(), s.H.copy(), True)
+    return d
+
+
+def _saddle_flagged(monkeypatch):
+    """The saddle reading is judged flagged (a temporary detection has no `_resc`); the detection itself is judged as it is."""
+    real = _cov.pose_cov
+
+    def pose_cov(d, K, dist, size, sols, k=0):
+        C, amb = real(d, K, dist, size, sols, k)
+        return C, (True if getattr(d, "_resc", None) is None else amb)
+    monkeypatch.setattr(_cov, "pose_cov", pose_cov)
+
+
+def test_hand_built_rescue_takes_the_flag_of_the_saddle_reading(monkeypatch):
+    d = _rescued_by_hand(0, 5)
+    assert not _cov.apart(d.poses(K, None, SIZE)) and _cov.apart(d._resc_det().poses(K, None, SIZE))
+    assert d.pose_cov(K, None, SIZE)[1] is False                    # the saddle reading is not flagged: nothing to take
+    _saddle_flagged(monkeypatch)
+    assert d.pose_cov(K, None, SIZE)[1] is True
+
+
+def test_hand_built_rescue_does_not_take_the_flag_when_its_own_two_solutions_are_apart(monkeypatch):
+    d = _rescued_by_hand(5, 5)
+    assert _cov.apart(d.poses(K, None, SIZE)) and _cov.apart(d._resc_det().poses(K, None, SIZE))
+    _saddle_flagged(monkeypatch)
+    assert d.pose_cov(K, None, SIZE)[1] is False
+
+
+def test_hand_built_rescue_does_not_take_the_flag_when_the_saddle_reading_has_no_two_apart_solutions(monkeypatch):
+    d = _rescued_by_hand(0, 0)
+    assert not _cov.apart(d.poses(K, None, SIZE)) and not _cov.apart(d._resc_det().poses(K, None, SIZE))
+    _saddle_flagged(monkeypatch)
+    assert d.pose_cov(K, None, SIZE)[1] is False
+
+
+def test_hand_built_detection_without_a_rescue_has_no_saddle_reading():
+    d = fake([0.0, 0.0, 0.0], [0.0, 0.0, 0.6])
+    d._resc = None
+    assert d._resc_det() is None and d._resc_first(K, None, SIZE) is None
+    assert d.pose_cov(K, None, SIZE)[1] is False
+
+
+def test_saddle_reading_is_built_once_when_the_two_solutions_of_the_rescue_are_apart(monkeypatch):
+    """The comparison of the order builds it once; the take-over is not tried at all (it would build it again for nothing)."""
+    d = _rescued_by_hand(5, 5)
+    calls = []
+    real = st.Detection._resc_det
+    monkeypatch.setattr(st.Detection, "_resc_det", lambda self: calls.append(1) or real(self))
+    d.pose_cov(K, None, SIZE)
+    assert len(calls) == 1
+
+
 def test_saddle_reading_has_the_same_pixels_and_camera_as_the_detection():
     """The saddle reading is in the pixels of `saddles`, so the same `K` and `dist` serve both, and it is not read again."""
     d = _rescued_shade(246801, 2503)
