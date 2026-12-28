@@ -136,8 +136,8 @@ def test_outside_the_gate_the_value_is_the_plane_solution():
 
 
 def test_nothing_new_is_public():
-    assert st.Detection.__slots__[:-5] == ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak")
-    assert st.Detection.__slots__[-5:] == ("_meas", "_remeas", "_plane", "_pre", "_gate_line")      # they came with #217, #214, #246 and #248
+    assert st.Detection.__slots__[:-6] == ("id", "corners", "saddles", "obj_modules", "H", "hamming", "blur", "score", "iso", "fit", "_weak")
+    assert st.Detection.__slots__[-6:] == ("_meas", "_remeas", "_plane", "_pre", "_gate_line", "_resc")      # they came with #217, #214, #246, #248 and #256
     d, Km, _ = _make(777, 48, 0, "cyl-0.4@0", 0)
     assert not [n for n in dir(d) if "meas" in n and not n.startswith("_")]
     assert "meas" not in repr(d)

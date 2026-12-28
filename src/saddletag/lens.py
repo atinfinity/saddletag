@@ -231,6 +231,11 @@ def _back(lens, v, d, sad, cor):
         d._meas = (meas[0], m) if m_ok else None
     if rem is not None:
         d._remeas = (rem[0], r) if r_ok else None
+    rs = getattr(d, "_resc", None)
+    if isinstance(rs, tuple):       # the saddle reading of a rescued dense reading (#256): its points and its `H` go to the original pixels too
+        q = to_image(lens, v, rs[1])
+        Hq = cv2.findHomography(rs[0].astype(np.float64), q, 0)[0] if np.isfinite(q).all() and len(q) >= 4 else None
+        d._resc = (rs[0], q, Hq, rs[3]) if Hq is not None else None
     return True
 
 

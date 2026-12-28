@@ -253,6 +253,9 @@ def test_or1s_judges_only_changed_shade_detections_and_only_with_the_full_scene_
     assert it["ok"] is True and it["new"] == str(ev.OR1S_MAX)
     it = _by(ev.judge_orient({"shade": _or_rows("shade", n, new_wrong=ev.OR1S_MAX + 1)}))["OR1s"]
     assert it["ok"] is False
+    assert ev.OR1S_MAX == 18
+    assert _by(ev.judge_orient({"shade": _or_rows("shade", n, new_wrong=18)}))["OR1s"]["ok"] is True          # 18 件（ちょうど）
+    assert _by(ev.judge_orient({"shade": _or_rows("shade", n, new_wrong=19)}))["OR1s"]["ok"] is False         # 19 件
     short = _by(ev.judge_orient({"shade": _or_rows("shade", n - 1, new_wrong=0)}))["OR1s"]
     assert short["ok"] is None and short["na"]
     unchanged = _by(ev.judge_orient({"shade": _or_rows("shade", n, new_wrong=ev.OR1S_MAX + 5, changed=False)}))["OR1s"]
@@ -285,8 +288,10 @@ def test_orientation_flagged_ones_are_not_counted_and_empty_is_not_judged():
 
 
 # ---- Tracker の段
-def _fr(rot=0.5, alt=20.0, amb=False, z=0.5, meas=True, ok=True, dsig="a", th="h", tg=True, tz=0.1, nid=1):
+def _fr(rot=0.5, alt=20.0, amb=False, z=0.5, meas=True, ok=True, dsig="a", th="h", tg=True, tz=0.1, nid=1, alone=None):
     f = dict(dsig=dsig, nall=1, nwrong=0, dp=["p"], dks=[True], nid=nid)
+    if alone is not None:
+        f["alone"] = alone            # 単体の detect（Tracker を通さない）がその ID を検出した数。消えたフレームだけにある
     if ok:
         f.update(ok=True, rot=rot, alt=alt, amb=amb, z=[0.5, 0.5, 0.5, z, z, z], meas=meas, tz=tz, tg=tg, th=th)
     return f
@@ -325,27 +330,99 @@ def test_tr1n_new_swaps_where_main_was_right_and_unflagged():
 
 def test_tr2_events_drop_and_few_new_only_events():
     ev9 = lambda k: _fr(z=9.0)
-    mk = lambda n_main, n_new, n_only=0: _tr(40, lambda k: ev9(k) if k < n_new or k >= 40 - n_only else _fr(), lambda k: ev9(k) if k < n_main else _fr())
+    mk = lambda n_main, n_new, n_only=0: _tr(80, lambda k: ev9(k) if k < n_new or k >= 80 - n_only else _fr(), lambda k: ev9(k) if k < n_main else _fr())
     assert _by(ev.judge_trk(mk(16, 2)))["TR2"]["ok"] is True                                              # 0.125 倍
     assert _by(ev.judge_trk(mk(16, 8)))["TR2"]["ok"] is False                                             # 0.5 倍
-    assert _by(ev.judge_trk(mk(20, 0, 3)))["TR2"]["ok"] is True                                           # 新だけ 3 場面
-    assert _by(ev.judge_trk(mk(20, 0, 4)))["TR2"]["ok"] is False                                          # 新だけ 4 場面
+    assert _by(ev.judge_trk(mk(60, 0, 12)))["TR2"]["ok"] is True                                          # trk は新だけ 12 場面まで
+    assert _by(ev.judge_trk(mk(60, 0, 13)))["TR2"]["ok"] is False                                         # 13 場面
+    assert _by(ev.judge_trk(mk(20, 0, 3), stage="trks"))["TR2"]["ok"] is not False                        # trks は 3 場面のまま
+    assert _by(ev.judge_trk(mk(20, 0, 4), stage="trks"))["TR2"]["ok"] is False
     few = _by(ev.judge_trk(mk(3, 0)))["TR2"]
     assert few["ok"] is None and few["na"]
 
 
-def test_tr3_outside_changes_are_nearly_zero_and_never_worse_without_a_flag():
+def test_tr3_changed_share_is_only_reported_trk_worse_must_not_exceed_better_trks_worse_at_most_8():
     n = 600                                                                                              # 比べるフレーム 1200
-    main_f = lambda k: _fr(tg=False)
+    main_f = lambda k: _fr(tg=False, rot=9.0)
     assert _by(ev.judge_trk(_tr(n, None, main_f)))["TR3"]["ok"] is True
-    one = lambda k: _fr(th="x") if k == 0 else _fr()
-    assert _by(ev.judge_trk(_tr(n, one, main_f)))["TR3"]["ok"] is True                                   # 1 / 1200 = 0.08%
-    many = lambda k: _fr(th="x") if k < 12 else _fr()
-    assert _by(ev.judge_trk(_tr(n, many, main_f)))["TR3"]["ok"] is False                                # 12 / 1200 = 1%
-    worse = lambda k: _fr(th="x", rot=9.0) if k == 0 else _fr()
-    assert _by(ev.judge_trk(_tr(n, worse, main_f)))["TR3"]["ok"] is False                                # 回転が悪くなって印なし
-    worse_f = lambda k: _fr(th="x", rot=9.0, amb=True) if k == 0 else _fr()
-    assert _by(ev.judge_trk(_tr(n, worse_f, main_f)))["TR3"]["ok"] is True                               # 印があれば数えない
+    many = lambda k: _fr(th="x", rot=9.0) if k < 12 else _fr()
+    it = _by(ev.judge_trk(_tr(n, many, main_f)))["TR3"]
+    assert it["ok"] is True and "変わった 12 / 600" in it["new"]                                         # 12 / 600 = 2% でも、悪化がなければ合格（割合は報告だけ）
+    mk = lambda nworse, nbetter: _tr(n, lambda k: _fr(th="x", rot=15.5 if k < nworse else 2.0 if k < nworse + nbetter else 9.0), lambda k: _fr(tg=False, rot=9.0))
+    assert _by(ev.judge_trk(mk(3, 3)))["TR3"]["ok"] is True                                              # trk: 悪化 3 <= 改善 3（ちょうど）
+    assert _by(ev.judge_trk(mk(4, 3)))["TR3"]["ok"] is False                                             # 悪化 4 > 改善 3
+    assert _by(ev.judge_trk(mk(0, 0)))["TR3"]["ok"] is True                                              # 変わったものがなければ 0 <= 0
+    assert _by(ev.judge_trk(mk(9, 20)))["TR3"]["ok"] is True                                             # 改善が多ければ悪化 9 でも可（trk）
+    edge = lambda d: _tr(n, lambda k: _fr(th="x", rot=9.0 + d), main_f)
+    assert _by(ev.judge_trk(edge(5.0)))["TR3"]["new"].startswith("変わった 600 / 600、悪化 0")             # ちょうど 5 度は悪化でない
+    assert _by(ev.judge_trk(edge(5.5)))["TR3"]["new"].startswith("変わった 600 / 600、悪化 600")           # 5 度超は悪化
+    assert _by(ev.judge_trk(mk(8, 0), stage="trks"))["TR3"]["ok"] is True                                # trks: 悪化 8 以下（改善 0 でも可）
+    assert _by(ev.judge_trk(mk(9, 20), stage="trks"))["TR3"]["ok"] is False                              # 悪化 9 は改善があっても不合格
+    tz = _by(ev.judge_trk(_tr(n, lambda k: _fr(th="x", tz=1.5) if k == 0 else _fr(), lambda k: _fr(tg=False, tz=0.1)), stage="trks"))["TR3"]
+    assert "悪化 1・" in tz["new"]                                                                       # 奥行きが 1 ポイント超悪いのも悪化
+    noflag = _by(ev.judge_trk(mk(2, 0)))["TR3"]
+    assert "悪化で印なし 2" in noflag["new"]
+
+
+def test_tr3u_unflagged_worse_total_of_trk_and_trks_at_most_6():
+    n = 20
+    main_f = lambda k: _fr(tg=False, rot=9.0)
+    rows = lambda w, m, amb=False: [dict(r, what=w) for r in _tr(n, lambda k: _fr(th="x", rot=15.5, amb=amb) if k < m else _fr(), main_f)]
+    judge = lambda a, b, amb=False: ev.judge_tr3u({"trk": rows("trk", a, amb), "trks": rows("trks", b, amb)})[0]
+    assert judge(3, 3)["ok"] is True and judge(3, 3)["new"] == "6"                                       # ちょうど 6
+    assert judge(4, 3)["ok"] is False and judge(0, 7)["ok"] is False and judge(7, 0)["ok"] is False      # 7
+    assert judge(20, 20, amb=True)["ok"] is True                                                         # 印ありは数えない
+    assert judge(1, 0)["ok"] is True
+    one_side = ev.judge_tr3u({"trk": rows("trk", 1)})[0]
+    assert one_side["ok"] is None and one_side["na"]                                                     # trks の行がない: 判定なし
+    assert ev.judge_tr3u({})[0]["na"]
+    def gone(m):      # 先頭の m 場面は、比べる 2 フレームがどちらも新だけ消失（比べるフレームから外れる）
+        return [dict(r, what="trks") for r in (_trow([_fr(), _fr(), _fr(nid=0), _fr(nid=0)] if k < m else [_fr()] * 4, [_fr()] * 4, i=k) for k in range(20))]
+    ok_rows = rows("trk", 1)
+    for m, na in ((0, False), (10, False), (12, True), (20, True)):       # 比べるフレーム 40 → 20 は期待の 0.5 倍ちょうど、16 と 0 は切る
+        it = ev.judge_tr3u({"trk": ok_rows, "trks": gone(m)})[0]
+        assert bool(it["na"]) is na and (it["ok"] is None) is na, (m, it)
+    assert "trks" in ev.judge_tr3u({"trk": ok_rows, "trks": gone(20)})[0]["text"]
+    assert ev.judge_tr3u({"trk": gone(20), "trks": ok_rows})[0]["na"]
+    assert "trk 4（" in judge(4, 3)["text"] and "trks 3（" in judge(4, 3)["text"]                        # 内訳に場面の名前
+
+
+def test_trks_tr1_tr2_are_measured_on_scenes_with_a_changed_detection_only():
+    def rows(n_changed, n_same, main_swaps, new_swaps, stage_what="trks"):
+        """検出が変わった場面（3 枚目の dsig が違う）n_changed と、変わらない場面 n_same（取り違えが main と新で同じだけある）。"""
+        out = []
+        for k in range(n_changed):
+            r = _trow([_fr(), _fr(), _fr(dsig="b", **SWAP) if k < new_swaps else _fr(dsig="b"), _fr()], [_fr(), _fr(), _fr(**SWAP) if k < main_swaps else _fr(), _fr()], i=k)
+            r["what"] = stage_what
+            out.append(r)
+        for k in range(n_same):
+            r = _trow([_fr(), _fr(), _fr(**SWAP), _fr()], [_fr(), _fr(), _fr(**SWAP), _fr()], i=1000 + k)
+            r["what"] = stage_what
+            out.append(r)
+        return out
+    it = _by(ev.judge_trk(rows(12, 100, 12, 6), stage="trks"))["TR1"]
+    assert it["ok"] is True and it["main"] == "12" and it["new"] == "6"                                  # 変わった場面だけ: 12 → 6（0.5 倍、ちょうど）
+    assert _by(ev.judge_trk(rows(12, 100, 12, 7), stage="trks"))["TR1"]["ok"] is False                   # 7 / 12 > 0.5
+    assert _by(ev.judge_trk(rows(12, 100, 12, 7)))["TR1"]["ok"] is False                                # trk は全フレームで数える: 112 → 107（変わらない場面も入る）
+    few = _by(ev.judge_trk(rows(9, 100, 9, 9), stage="trks"))["TR1"]
+    assert few["ok"] is True and not few["na"]                                                           # main が 10 件未満: 新が main 以下
+    assert _by(ev.judge_trk(rows(9, 100, 8, 9), stage="trks"))["TR1"]["ok"] is False                     # 新が main を超える
+    assert _by(ev.judge_trk(rows(0, 100, 0, 0), stage="trks"))["TR1"]["na"]                            # 変わった場面が 0: 判定なし
+    early = [dict(_trow([_fr(dsig="b"), _fr(), _fr(**SWAP), _fr()], [_fr(), _fr(), _fr(**SWAP), _fr()], i=k), what="trks") for k in range(12)]
+    it = _by(ev.judge_trk(early, stage="trks"))["TR1"]
+    assert it["main"] == "12" and "検出が変わった 12 場面" in it["text"]                                 # 変わったのが履歴の前（1 枚目）のフレームだけでも、その場面は変わった場面
+    ev9 = lambda: _fr(z=9.0)
+    def tr2(main_ev, new_ev):
+        out = []
+        for k in range(30):
+            out.append(dict(_trow([_fr(), _fr(), _fr(dsig="b", z=9.0) if k < new_ev else _fr(dsig="b"), _fr()], [_fr(), _fr(), ev9() if k < main_ev else _fr(), _fr()], i=k), what="trks"))
+        for k in range(100):
+            out.append(dict(_trow([_fr(), _fr(), ev9(), _fr()], [_fr(), _fr(), ev9(), _fr()], i=1000 + k), what="trks"))
+        return out
+    assert _by(ev.judge_trk(tr2(8, 2), stage="trks"))["TR2"]["ok"] is True                              # 8 → 2（0.25 倍、ちょうど）
+    assert _by(ev.judge_trk(tr2(8, 3), stage="trks"))["TR2"]["ok"] is False                             # 3 / 8 > 0.25
+    assert _by(ev.judge_trk(tr2(7, 7), stage="trks"))["TR2"]["ok"] is True                              # main が 8 件未満: 新が main 以下（7 <= 7）
+    assert _by(ev.judge_trk(tr2(7, 8), stage="trks"))["TR2"]["ok"] is False
 
 
 def test_tr4_scenes_with_a_changed_detection_keep_enough_right_unflagged_frames():
@@ -377,6 +454,8 @@ def test_tr1n_and_tr2_count_scenes_across_seeds_separately():
     it = _by(ev.judge_trk(two_seeds(lambda: _fr(**SWAP), _fr)))
     assert it["TR1n"]["new"] == "4" and it["TR1n"]["ok"] is False                                        # 4 場面 > 3
     it = _by(ev.judge_trk(two_seeds(lambda: _fr(z=9.0), lambda: _fr(amb=True))))
+    assert "新だけの事象の場面が 12 以下（4）" in it["TR2"]["text"]                                     # trk は 12 まで。4 場面は通る
+    it = _by(ev.judge_trk(two_seeds(lambda: _fr(z=9.0), lambda: _fr(amb=True)), stage="trks"))
     assert "新だけの事象の場面が 3 以下（4）" in it["TR2"]["text"] and it["TR2"]["ok"] is False
     it = _by(ev.judge_trk(two_seeds(lambda: _fr(**SWAP), lambda: _fr(amb=True))))
     assert "報告: 4" in it["TR1n"]["text"]
@@ -388,9 +467,9 @@ def test_trn_counts_every_excluded_frame_by_kind_and_new_only_losses_fail():
         return _by(ev.judge_trk(_tr(n, new_fn, main_fn), **kw))["TRn"]
     ok = trn(lambda k: _fr(), lambda k: _fr())
     assert ok["ok"] is True
-    lost = trn(lambda k: _fr(nid=0), lambda k: _fr())                       # 新だけ消失: 1 件でも不合格
+    lost = trn(lambda k: _fr(nid=0, alone=0), lambda k: _fr(alone=1))       # 新だけ消失（単体の detect 由来）: 1 件でも不合格
     assert lost["ok"] is False and "新だけ消失 10" in lost["text"] and "新だけ 10" in lost["new"]
-    one = ev.judge_trk(_tr(10, lambda k: _fr(nid=0) if k == 0 else _fr(), lambda k: _fr()))
+    one = ev.judge_trk(_tr(10, lambda k: _fr(nid=0, alone=0) if k == 0 else _fr(), lambda k: _fr(alone=1)))
     assert _by(one)["TRn"]["ok"] is False and "新だけ消失 1" in _by(one)["TRn"]["text"]
     dup = trn(lambda k: _fr(nid=2), lambda k: _fr())
     assert dup["ok"] is False and "新だけ 10" in dup["new"] and "新だけ 10・main だけ 0" in dup["text"]
@@ -423,7 +502,7 @@ def test_run_trk_same_module_has_no_difference():
     row = ev.run_trk(777, 3, "trk", main=st)
     assert len(row["fr"]) == ev.TRK_FRAMES and row["fr"] == row["main"]["fr"]
     it = _by(ev.judge_trk([row]))
-    assert it["TR3"]["new"].startswith("0 /") and it["TR1"]["main"] == it["TR1"]["new"] and it["TR2"]["main"] == it["TR2"]["new"]
+    assert it["TR3"]["new"].startswith("変わった 0 /") and it["TR1"]["main"] == it["TR1"]["new"] and it["TR2"]["main"] == it["TR2"]["new"]
 
 
 def test_moved_scene_follows_motion_per_frame_and_keeps_frame_zero_and_static_scenes():
@@ -867,8 +946,8 @@ def test_tr5_fails_for_the_measured_extra_flags_of_the_detector_under_review():
 
 def test_trkg_counts_every_excluded_frame_and_a_tiny_sample_is_not_a_pass():
     """レビューの穴: 新で検出が消えたフレームが数に出ず、「0 / 1 合格」になった。今は種類ごとに数え、新だけの消失は 1 件でも不合格、比べるフレームが半分を切れば判定なし。"""
-    gone = lambda k: _fr(nid=0)
-    it = _by(ev.judge_trkg(_g(20, gone)))
+    gone = lambda k: _fr(nid=0, alone=0)
+    it = _by(ev.judge_trkg(_g(20, gone, lambda k: _fr(tg=False, th="h", alone=1))))
     assert it["TR5n"]["ok"] is False and "新だけ消失 20" in it["TR5n"]["text"] and it["TR5n"]["new"].startswith("新だけ 20")
     assert it["TR5"]["ok"] is True or it["TR5"]["ok"] is None
     few = _by(ev.judge_trkg(_g(20, gone, gone)))                                                    # 両方で消えた 20 / 全 100: 比べるのは 80 → 判定する
@@ -894,7 +973,7 @@ def test_stage_judge_passes_only_exceptions_loss_and_unflagged_worse_and_run_sta
     mk = lambda new, main: dict(seed=1, i=0, what="trke", fr=[_fr()] * 2 + new, main=dict(fr=[_fr()] * 2 + main))
     base = ev.judge_stage([mk([_fr()] * 3, [_fr()] * 3)])
     assert [it["id"] for it in base] == ["TS0", "TS1", "TS2", "TSn"] and all(it["ok"] is True for it in base[:3]) and base[3]["ok"] is None
-    lost = _by(ev.judge_stage([mk([_fr(nid=0)] * 3, [_fr()] * 3)]))
+    lost = _by(ev.judge_stage([mk([_fr(nid=0, alone=0)] * 3, [_fr(alone=1)] * 3)]))
     assert lost["TS1"]["ok"] is False and lost["TS2"]["ok"] is None and lost["TS2"]["na"]
     exc = dict(dsig="exc", nid=0, nall=0, nwrong=0, dp=[], dks=[], exc="X: y")
     assert _by(ev.judge_stage([mk([exc] * 3, [_fr()] * 3)]))["TS0"]["ok"] is False
@@ -972,7 +1051,7 @@ def test_stage_duplicates_all_lost_and_zero_compared_frames_are_not_a_pass():
     ok5 = [_fr()] * 5
     dup = _by(ev.judge_stage([mk([_fr()] * 2 + [_fr(nid=2)] * 3, ok5)]))
     assert dup["TS1"]["ok"] is False and "重複 3" in dup["TS1"]["new"]                        # 新だけの重複
-    lost = _by(ev.judge_stage([mk([_fr()] * 2 + [_fr(nid=0)] * 3, ok5)]))
+    lost = _by(ev.judge_stage([mk([_fr()] * 2 + [_fr(nid=0, alone=0)] * 3, [_fr()] * 2 + [_fr(alone=1)] * 3)]))
     assert lost["TS1"]["ok"] is False
     for new, main in (([_fr(nid=0)] * 5, [_fr(nid=0)] * 5), ([_fr()] * 2 + [_fr(nid=2)] * 3, [_fr()] * 2 + [_fr(nid=2)] * 3)):
         it = _by(ev.judge_stage([mk(new, main)]))                                            # 両方が全部失った・両方が全部重複: 比べるフレーム 0
@@ -993,3 +1072,109 @@ def test_judge_rows_accounts_for_every_row_of_the_detection_kinds():
     lay = ev.judge_rows("layout", [dict(ndet=2, main=dict(ndet=2)), dict(ndet=1, main=dict(ndet=2))])[0]
     assert lay["ok"] is True and "検出の数が同じ 1" in lay["text"]
     assert [x["id"] for x in ev._judge_what_tf("single", [_r(i) for i in range(10)])][-1] == "RC"
+
+
+# ---- 新だけの消失の出どころ（単体の detect 由来か、Tracker の切り出し由来か）
+def _lostrows(n_new_lost, alone_new, alone_main, n_main_lost=0, n=10):
+    """_tr の 3 枚目: 新だけ消失 n_new_lost 場面（新の単体 detect の数 alone_new・main の単体 detect の数 alone_main。None は記録なし）、main だけ消失 n_main_lost 場面。"""
+    def new(k):
+        return _fr(nid=0, alone=alone_new) if k < n_new_lost else _fr()
+    def main(k):
+        if k < n_new_lost:
+            return _fr(alone=alone_main)
+        return _fr(nid=0) if k < n_new_lost + n_main_lost else _fr()
+    return _tr(n, new, main)
+
+
+def test_lost_origin_alone_fails_crop_is_bounded_by_main_only_lost_and_missing_record_is_not_a_pass():
+    trn = lambda rows, **kw: _by(ev.judge_trk(rows, **kw))["TRn"]
+    assert trn(_lostrows(3, 1, 1, n_main_lost=3))["ok"] is True                    # 切り出し由来 3 <= main だけの消失 3（ちょうど）
+    assert trn(_lostrows(4, 1, 1, n_main_lost=3))["ok"] is False                   # 4 > 3
+    assert trn(_lostrows(1, 1, 1, n_main_lost=0))["ok"] is False                   # main だけの消失が 0 なら切り出し由来 1 でも不合格
+    assert trn(_lostrows(0, 1, 1, n_main_lost=0))["ok"] is True                    # 消失なし
+    assert trn(_lostrows(1, 0, 1, n_main_lost=9))["ok"] is False                   # 単体の detect 由来は main の消失がいくら多くても 1 件で不合格
+    assert trn(_lostrows(1, 2, 1, n_main_lost=9))["ok"] is True                    # 新の単体 detect のほうが多い（新は検出している）→ 切り出し由来
+    miss = trn(_lostrows(1, None, None, n_main_lost=9))
+    assert miss["ok"] is None and miss["na"] and "測っていない 1" in miss["text"]  # 記録がない: 判定なし（合格にしない）
+    half = _lostrows(2, 1, 1, n_main_lost=9)
+    half[0]["fr"][2].pop("alone")
+    assert trn(half)["ok"] is None                                                 # 1 件でも記録がなければ判定なし
+    both_bad = _lostrows(2, 0, 1, n_main_lost=9)
+    both_bad[0]["fr"][2].pop("alone")
+    assert trn(both_bad)["ok"] is False                                            # 不合格が先（判定なしより優先）
+    assert trn(_lostrows(1, None, None, n_main_lost=9), judged=False)["ok"] is None and not trn(_lostrows(1, None, None, n_main_lost=9), judged=False)["na"]   # 動きつきは報告だけ
+    assert ev._lost_origin(dict(alone=0), dict(alone=1)) == "alone" and ev._lost_origin(dict(alone=1), dict(alone=1)) == "crop" and ev._lost_origin({}, dict(alone=1)) == "unk"
+
+
+def test_lost_origin_in_trkg_and_stage_items():
+    g = lambda na, nm, nl: _g(20, lambda k: _fr(nid=0, alone=na) if k < nl else _fr(tg=False, th="h"), lambda k: _fr(tg=False, th="h", alone=nm) if k < nl else _fr(tg=False, th="h"))
+    assert _by(ev.judge_trkg(g(0, 1, 3)))["TR5n"]["ok"] is False                   # 単体由来
+    assert _by(ev.judge_trkg(g(1, 1, 3)))["TR5n"]["ok"] is False                   # 切り出し由来 3 > main だけの消失 0
+    assert _by(ev.judge_trkg(g(None, None, 3)))["TR5n"]["ok"] is None             # 単体の detect を測っていない: 不合格にも合格にもせず判定なし
+    mk = lambda new, main: dict(seed=1, i=0, what="trkn", fr=new, main=dict(fr=main))
+    ok5 = [_fr()] * 5
+    new = [_fr()] * 2 + [_fr(nid=0, alone=1)] * 3
+    assert _by(ev.judge_stage([mk(new, [_fr()] * 2 + [_fr(alone=1)] * 3)]))["TS1"]["ok"] is False        # 切り出し由来 3 > main だけの消失 0
+    one = [mk(new, [_fr()] * 2 + [_fr(alone=1)] * 3)] + [mk(ok5, [_fr()] * 2 + [_fr(nid=0)] * 3) for _ in range(1)] + [mk(ok5, ok5)] * 6
+    assert _by(ev.judge_stage(one))["TS1"]["ok"] is True                           # main だけの消失 3 と同数
+    unk = _by(ev.judge_stage([mk([_fr()] * 2 + [_fr(nid=0)] * 3, [_fr()] * 2 + [_fr(nid=0)] * 0 + [_fr()] * 3)]))["TS1"]
+    assert unk["ok"] is None and unk["na"]
+
+
+def test_run_trk_measures_alone_only_for_new_only_lost_frames():
+    frames = [(np.zeros((8, 8), np.uint8), [(np.eye(3), np.zeros(3))])] * 4
+    ns = [[dict(nid=0) for _ in range(4)]]
+    ms = [[dict(nid=1), dict(nid=1), dict(nid=1), dict(nid=0)]]
+    class M:
+        def detect(self, img):
+            return []
+    ev._mark_alone(M(), M(), frames, [3], ns, ms)
+    assert "alone" in ns[0][2] and ns[0][2]["alone"] == 0 and ms[0][2]["alone"] == 0
+    assert "alone" not in ns[0][3] and "alone" not in ns[0][0]                    # 両方消失のフレームと、履歴の前のフレームは測らない
+
+
+# ---- E7: 許した 2 かたまりの本文と完全に一致する差分だけ
+def _resc_diff(n, extra_after=(), mutate=None, func=None, before=None):
+    w = ev.RESC_ALLOWED[n]
+    added = list(w["added"]) + list(extra_after)
+    if mutate:
+        added = mutate(added)
+    return (f"diff --git a/{n} b/{n}\n--- a/{n}\n+++ b/{n}\n"
+            f"@@ -107,2 +107,{2 + len(added)} @@ {func or w['func']}gray, detect):\n"
+            f" {before or w['before']}\n" + "".join(f"+{x}\n" for x in added) + f" {w['after']}\n")
+
+
+LENS, STRETCH = "src/saddletag/lens.py", "src/saddletag/_stretch.py"
+
+
+def test_e7_resc_only_diff_accepts_exactly_the_two_known_blocks():
+    for n in (LENS, STRETCH):
+        ok, why = ev.resc_only_diff(_resc_diff(n), n)
+        assert ok, why
+    ok, why = ev.resc_only_diff(_resc_diff(LENS))                         # ファイル名は差分の見出しから読む
+    assert ok, why
+    assert len(ev.RESC_ALLOWED[LENS]["added"]) == 5 and len(ev.RESC_ALLOWED[STRETCH]["added"]) == 4
+
+
+def test_e7_resc_only_diff_rejects_anything_else_even_next_to_the_known_lines():
+    for n in (LENS, STRETCH):
+        ind = ev.RESC_ALLOWED[n]["added"][0][:len(ev.RESC_ALLOWED[n]["added"][0]) - len(ev.RESC_ALLOWED[n]["added"][0].lstrip())]
+        for bad in ("d.corners[0] = 0", "d.H *= 2", 'setattr(d, "corners", None)', "out.clear()", "continue", "x = out.pop()", "d._resc = None"):
+            assert not ev.resc_only_diff(_resc_diff(n, [ind + bad]), n)[0], (n, bad)       # 許した行の後ろに 1 行足した
+            assert not ev.resc_only_diff(_resc_diff(n, mutate=lambda a, b=bad, i=ind: [i + b] + a), n)[0], (n, bad)   # 許した行の前に 1 行足した
+        assert not ev.resc_only_diff(_resc_diff(n, mutate=lambda a: a[:-1]), n)[0]          # 1 行足りない
+        assert not ev.resc_only_diff(_resc_diff(n, mutate=lambda a: [a[0].replace("_resc", "_other")] + a[1:]), n)[0]   # 1 語違う
+        assert not ev.resc_only_diff(_resc_diff(n, mutate=lambda a: [" " + a[0]] + a[1:]), n)[0]                         # インデントが違う
+
+
+def test_e7_resc_only_diff_rejects_removed_lines_other_hunks_and_wrong_place():
+    d = _resc_diff(LENS)
+    assert not ev.resc_only_diff(d.replace("@@ -107,2 +107,7", "@@ -107,3 +107,7").replace("+    rs =", "-    old\n+    rs =", 1), LENS)[0]   # 消した行がある
+    assert not ev.resc_only_diff(d + "@@ -300,0 +306,1 @@ def other():\n+    x = 1\n", LENS)[0]                                        # かたまりが 2 つ
+    assert not ev.resc_only_diff(_resc_diff(LENS, func="def other("), LENS)[0]                                                # 関数が違う
+    assert not ev.resc_only_diff(_resc_diff(LENS, before="        y = 1"), LENS)[0]                                           # 前の行が違う
+    assert not ev.resc_only_diff(_resc_diff(LENS).replace(" " + ev.RESC_ALLOWED[LENS]["after"], " return False"), LENS)[0]       # 後ろの行が違う
+    assert not ev.resc_only_diff(_resc_diff(STRETCH), LENS)[0]                                                                 # 別のファイルの本文
+    assert not ev.resc_only_diff(_resc_diff(LENS).replace(LENS, "src/saddletag/other.py"), "src/saddletag/other.py")[0]          # 許したファイルでない
+    assert not ev.resc_only_diff("", LENS)[0]                                                                                  # 差分なし
+    assert not ev.resc_only_diff("new file mode 100644\n" + d, LENS)[0]
