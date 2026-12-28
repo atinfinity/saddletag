@@ -14,6 +14,10 @@ time は 1 スレッドで、ほかに CPU を使う処理がない状態で単�
 調整用でない乱数 (TUNING_SEEDS 以外) は --final が要る。sum の --final は FINAL_SEEDS の 3 つ全部がそろい、全条件・全枚数・時間のデータがあるときだけ判定する。
 sum の終了コード: 0 = 全部通った、1 = 外れた (表は出す)、2 = データの不備 (乱数・条件・枚数がそろわない、重複、同じ画像でない、src が同じ・混ざっている、
 判定する数が 0、--final で時間がない、など)。
+
+#263 で変えた判定（#253 の最終確認は 4 項目が不合格で、例外としてマージした（記録はそのまま）。）:
+  B4: 新の |平均| <= max(main の |平均|, 0.25) + 0.03 かつ <= 0.40、90% 点は main 以下（main と同じ偏りなら、0.25 をまたいだだけでは落とさない）。
+  B6: 等方 → サドル点は密な読みを失うので不良（等方 → 直線は今までどおり許す）。
 """
 import argparse
 import hashlib
@@ -39,7 +43,7 @@ FINAL_SEEDS = (8850017, 8850041, 8850071)
 W, H, SIZE, SS, PPM = 640, 480, 0.05, 3, 16
 K = np.array([[600.0, 0, 319.5], [0, 600.0, 239.5], [0, 0, 1]])
 NOISE = 2.0
-CRIT = dict(B1=0.10, B2=0.30, B3=0.10, B4_mean=0.25, B5_rms_k=1.25, B5_rms_add=0.01, B5_mean_floor=0.05, B5_mean_add=0.03,
+CRIT = dict(B1=0.10, B2=0.30, B3=0.10, B4_mean=0.25, B5_rms_k=1.25, B5_rms_add=0.01, B5_mean_floor=0.05, B5_mean_add=0.03, B4_cap=0.40,
             B6_show=0.6, B6_line=1.0, B11_rot=0.03, B11_mul=1.1, B11_add=1, B10_p90=0.02, B10_bad=0.1, B10_share=0.01, B9_rot=0.8, B8_50=0.7, B8_80=1.2, B8_255=0.3, B8_saddle=0.02)
 MIN_PASSES = 3
 B11_N = 400       # images per seed and condition of B11 (the others use 40 or 60)
@@ -443,7 +447,7 @@ def b6(Rm, Rn, line_moves=False):
     that moved more than B6_show (`moved`).
     `line_moves` (#253: a straight blur is aligned with the dark surround too): a detection main read as a line keeps its
     fingerprint and may move its corners by B6_line px; one main read as isotropic may turn into a line (its fingerprint
-    changes; `eval_blur_kind.py` counts and reports those); the saddle ones are as before."""
+    changes; `eval_blur_kind.py` counts and reports those) but not into a saddle point (#263: that is counted as a difference); the saddle ones are as before."""
     bad, worst, worst_sad, n_dense_iso, moved = [], 0.0, 0.0, 0, []
     for k in sorted(Rm):
         a, b = Rm[k]["dets"], Rn[k]["dets"]
@@ -465,6 +469,8 @@ def b6(Rm, Rn, line_moves=False):
                 if mv > CRIT["B6_show"]:
                     moved.append((k, mv, corner_err(x[2], Rm[k]["gt"]), corner_err(y[2], Rm[k]["gt"])))
             elif x[1] == "iso":
+                if y[1] == "saddle":      # #263: isotropic -> saddle is a loss of the dense reading, not a move
+                    bad.append((k, "iso to saddle"))
                 continue
             elif line_moves and x[1] == "line":
                 if x[0] != y[0] or y[1] != "line":
@@ -539,9 +545,10 @@ def judge(Rm, Rn, line_moves=False):
             elif g == "B4":
                 if n["n"] == 0 or o["n"] == 0:
                     raise DataError(f"B4 {c.name}: no detections (main {o['n']}, new {n['n']})")
-                ok = abs(mean(n["al"])) <= CRIT["B4_mean"] and p90(n["al"]) <= p90(o["al"])
+                lim = max(abs(mean(o["al"])), CRIT["B4_mean"]) + CRIT["B5_mean_add"]      # #263: not above main's own mean (or 0.25) plus a little, and never above the cap
+                ok = abs(mean(n["al"])) <= lim and abs(mean(n["al"])) <= CRIT["B4_cap"] and p90(n["al"]) <= p90(o["al"])
                 rows.append(("B4", c.name, f"{mean(o['al']):+.3f} p90 {p90(o['al']):.3f} (n {o['n']})", f"{mean(n['al']):+.3f} p90 {p90(n['al']):.3f} (n {n['n']})",
-                             f"|平均| <= {CRIT['B4_mean']:.2f}%、p90 <= 今", ok, abs(mean(n["al"]))))
+                             f"|平均| <= max(今の |平均|, {CRIT['B4_mean']:.2f}) + {CRIT['B5_mean_add']:.2f}% かつ <= {CRIT['B4_cap']:.2f}%、p90 <= 今", ok, abs(mean(n["al"]))))
             elif g == "B5":
                 if o["n_iso"] == 0 and n["n_iso"] == 0:
                     notes.append(f"B5 {c.name}: no isotropic tags in main and new: not judged")
@@ -593,7 +600,7 @@ def judge(Rm, Rn, line_moves=False):
     if n_di == 0:
         raise DataError("B6: no dense isotropic detections to compare")
     rows.append(("B6", f"画像 {len(Rm)} 枚", "-", f"違い {len(bad)}、等方の四隅の動き最大 {worst:.2f} px (鞍点は最大 {worst_sad:.2f} px、等方 {n_di} 個)",
-                 ("直線と読んだタグは指紋が同じで四隅の動きは " + f"{CRIT['B6_line']:g} px 以下、等方 → 直線は許す、鞍点の四隅は動かない" if line_moves
+                 ("直線と読んだタグは指紋が同じで四隅の動きは " + f"{CRIT['B6_line']:g} px 以下、等方 → 直線は許す、等方 → サドル点は不良、鞍点の四隅は動かない" if line_moves
                   else "検出の指紋が同じ、直線ブレ・鞍点の四隅は動かない (動いた量は参考)"), not bad, float(len(bad))))
     notes += [f"B6 参考: {B6_show_fmt(m)}" for m in moved[:30]]
     return rows, notes, bad

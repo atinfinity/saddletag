@@ -637,3 +637,166 @@ def test_wait_alone_waits_for_other_python_processes(monkeypatch):
     monkeypatch.setattr(E.time, "sleep", lambda s: None)
     E.wait_alone(quiet=3)
     assert next(calls, None) == []                                                   # 2 回待って、静かな 3 回で出た（残りは 4 つ）
+
+
+# ---------------------------------------------------------------- #263: isotropic or line -> saddle (K5, D1 B5), hamming (K6)
+def _failed_ids(o):
+    return sorted({line.split(" | ")[0] for line in o.out.splitlines() if " | " in line and line.rstrip().split(" | ")[-2:-1] == ["外れ"]})
+
+
+def _with(row, kind=None, ham=None, extra=()):
+    """The one detection of `row` with another kind and/or hamming; `extra` dets are added (new tree: a det main did not read)."""
+    fp, k, cs = row["dets"][0]
+    fp = (fp[0], fp[1] if ham is None else ham) + tuple(fp[2:])
+    row["dets"] = [(fp, k if kind is None else kind, cs)] + list(extra)
+    return row
+
+
+def _gained(tid, ham):
+    fp = (tid, ham, 0.99, 0.99, (1.0, 0.0, 0.0), 0.99)
+    return (fp, "iso", CORNERS + 5.0)
+
+
+def _first(s, c, seed, i, name):
+    return s == name and i == 0 and seed == SEEDS[0] and c.name == E.conds_of(s)[0].name
+
+
+def test_263_the_good_data_has_k5_k6_and_passes(tmp_path, capsys):
+    _both253(tmp_path)
+    code, o = _sum253(tmp_path, capsys)
+    assert code == 0 and "\nK5 | " in o.out and "\nK6 | " in o.out and _failed_ids(o) == [], o.out
+
+
+def test_263_k5_an_isotropic_read_that_becomes_a_saddle_point_fails(tmp_path, capsys):
+    def to_saddle(s, c, seed, i, row):
+        return _row(s, c, seed, i, "saddle") if _first(s, c, seed, i, "N") else row
+    _both253(tmp_path, new_fix=to_saddle)
+    code, o = _sum253(tmp_path, capsys)
+    assert code == 1 and _failed_ids(o) == ["K5"], o.out
+
+
+def test_263_k5_a_line_read_that_becomes_a_saddle_point_fails(tmp_path, capsys):
+    def to_saddle(s, c, seed, i, row):
+        return _row(s, c, seed, i, "saddle") if s == "R" and not _target(c) and i == 0 and seed == SEEDS[0] else row
+    _both253(tmp_path, new_fix=to_saddle)
+    code, o = _sum253(tmp_path, capsys)
+    assert "K5" in _failed_ids(o) and code == 1, o.out
+
+
+def test_263_k5_needs_isotropic_or_line_reads_to_compare(tmp_path, capsys):
+    def none(s, c, seed, i, row):
+        row["dets"], row["tag"] = [], None
+        return row
+    _both253(tmp_path, new_fix=none, main_fix=none)
+    code, o = _sum253(tmp_path, capsys)
+    assert "K5" in _failed_ids(o) and "K6" in _failed_ids(o), o.out
+
+
+def test_263_k6_a_tag_that_needs_a_correction_it_did_not_need_fails(tmp_path, capsys):
+    """hamming 0 -> 1 (the kind changes too, so K2 and K3 do not see it) loses the tag for a user who allows no correction."""
+    def ham1(s, c, seed, i, row):
+        return _with(_row(s, c, seed, i, "line"), ham=1) if _first(s, c, seed, i, "G") else row
+    _both253(tmp_path, new_fix=ham1)
+    code, o = _sum253(tmp_path, capsys)
+    assert code == 1 and _failed_ids(o) == ["K6"], o.out
+    assert "h0 失う 1 得る 0" in o.out
+
+
+def test_263_k6_passes_when_the_same_user_gets_a_tag_main_did_not_read(tmp_path, capsys):
+    """得るのは、main がその場面で読んでいない見せたタグだけ（別の場面で main が ID 3 を読めなかった）。"""
+    def lose(s, c, seed, i, row):
+        return _with(_row(s, c, seed, i, "line"), ham=1) if _first(s, c, seed, i, "G") else row
+
+    def main_misses(s, c, seed, i, row):
+        if s == "G" and c.name == E.conds_of(s)[0].name and seed == SEEDS[0] and i == 1:
+            row["dets"], row["tag"] = [], None
+        return row
+    _both253(tmp_path, new_fix=lose, main_fix=main_misses)
+    code, o = _sum253(tmp_path, capsys)
+    assert code == 0 and "h0 失う 1 得る 1、h1 失う 0 得る 1" in o.out, o.out
+
+
+def test_263_k6_a_second_detection_of_an_id_main_reads_does_not_pay_for_a_loss(tmp_path, capsys):
+    """レビュー: main も ID 3 を読んでいる場面に ID 3 をもう 1 つ足しても、失う 1 件は打ち消せない（2 重検出は得るに数えない）。"""
+    def lose_and_double(s, c, seed, i, row):
+        if _first(s, c, seed, i, "G"):
+            return _with(_row(s, c, seed, i, "line"), ham=1, extra=[_gained(3, 0)])
+        return row
+    _both253(tmp_path, new_fix=lose_and_double)
+    code, o = _sum253(tmp_path, capsys)
+    assert code == 1 and "K6" in _failed_ids(o) and "h0 失う 1 得る 0" in o.out, o.out
+
+
+def test_263_k6_counts_the_larger_hamming_when_an_id_is_gained_twice(tmp_path, capsys):
+    def lose(s, c, seed, i, row):
+        if _first(s, c, seed, i, "G"):
+            return _with(_row(s, c, seed, i, "line"), ham=1)
+        if s == "G" and c.name == E.conds_of(s)[0].name and seed == SEEDS[0] and i == 1:
+            row["dets"] = [row["dets"][0], _gained(3, 1)]                             # 同じ ID の 2 つ（hamming 0 と 1）。main はこの場面で何も読まない
+        return row
+
+    def main_misses(s, c, seed, i, row):
+        if s == "G" and c.name == E.conds_of(s)[0].name and seed == SEEDS[0] and i == 1:
+            row["dets"], row["tag"] = [], None
+        return row
+    _both253(tmp_path, new_fix=lose, main_fix=main_misses)
+    code, o = _sum253(tmp_path, capsys)
+    assert code == 1 and "K6" in _failed_ids(o) and "h0 失う 1 得る 0、h1 失う 0 得る 1" in o.out, o.out
+
+
+def test_263_k6_counts_the_dark_edge_pairs_too(tmp_path, capsys):
+    """暗い縁の場面で 0 → 1 になると K6 が落ちる（ham_balance から暗い縁を外すと、この対照は通ってしまう）。"""
+    args = ["sum", "--issue", "253", "--out", str(tmp_path), "--seeds", *map(str, SEEDS), "--skip-fp", "--skip-time"]
+    _both253(tmp_path)
+
+    def ham1(c, seed, i, row):
+        if "B9" in c.groups:
+            row = _de_row(c, seed, i, "line", z=0.1, rot=0.2)
+        if c.name == E.ev.CONDS[0].name and seed == SEEDS[0] and i == 0:
+            fp, k, *rest = row["dets"][0]
+            row["dets"] = [((fp[0], 1) + tuple(fp[2:]), k, *rest)]
+        return row
+    _de_files(tmp_path, new_fix=ham1)
+    code, o = E.main(args), capsys.readouterr()
+    k6 = [ln for ln in o.out.splitlines() if ln.startswith("K6 | ") and "(参考)" not in ln]
+    assert code == 1 and len(k6) == 1 and "暗い縁を含む" in k6[0] and "h0 失う 1 得る 0" in k6[0] and "外れ" in k6[0], o.out
+    assert any("(参考) 失う: de " in ln for ln in o.out.splitlines())
+
+
+def test_263_k6_counts_only_the_shown_tag_as_gained_and_h1_too(tmp_path, capsys):
+    def ham1(s, c, seed, i, row):
+        if _first(s, c, seed, i, "G"):
+            return _with(_row(s, c, seed, i, "line"), ham=1, extra=[_gained(4, 0)])       # another id: not counted
+        return row
+    _both253(tmp_path, new_fix=ham1)
+    code, o = _sum253(tmp_path, capsys)
+    assert code == 1 and "K6" in _failed_ids(o), o.out
+
+    def ham2(s, c, seed, i, row):
+        return _with(_row(s, c, seed, i, "line"), ham=2) if _first(s, c, seed, i, "G") else row
+    _both253(tmp_path, main_fix=lambda s, c, seed, i, row: _with(row, ham=1) if _first(s, c, seed, i, "G") else row, new_fix=ham2)
+    code, o = _sum253(tmp_path, capsys)
+    assert code == 1 and "K6" in _failed_ids(o) and "h1 失う 1 得る 0" in o.out, o.out
+
+
+def test_263_dark_edge_isotropic_to_saddle_fails_d1_b5_and_the_line_report_stays(tmp_path, capsys):
+    args = ["sum", "--issue", "253", "--out", str(tmp_path), "--seeds", *map(str, SEEDS), "--skip-fp", "--skip-time"]
+    _both253(tmp_path)
+
+    def b9_line(c, seed, i, row):
+        return _de_row(c, seed, i, "line", z=0.1, rot=0.2) if "B9" in c.groups else row
+
+    def to_saddle(c, seed, i, row):
+        row = b9_line(c, seed, i, row)
+        return _de_row(c, seed, i, "saddle") if c.name == B5 and i < 2 else row
+    _de_files(tmp_path, new_fix=to_saddle)
+    code, o = E.main(args), capsys.readouterr()
+    lines = o.out.splitlines()
+    assert code == 1 and _failed(o, "D1 B5 | main が等方・直線と読み新がサドル点"), o.out
+    assert any(line.startswith("D1 B5 | 等方 → 直線に変わった検出") for line in lines)        # the report row is still there
+
+    def keep(c, seed, i, row):
+        return b9_line(c, seed, i, row)
+    _de_files(tmp_path, new_fix=keep)
+    code, o = E.main(args), capsys.readouterr()
+    assert not _failed(o, "D1 B5 | main が等方・直線と読み新がサドル点") and any(line.startswith("D1 B5 | main が等方・直線と読み新がサドル点") for line in o.out.splitlines()), o.out

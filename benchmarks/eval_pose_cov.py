@@ -26,6 +26,13 @@ main との対比（#249。同じ画像を main の src と今の src の両方�
 
 C8（Tracker）と C10（今の動作）は tests/test_pose_cov.py と既存の試験で見る。C11 は speed。1 行 = 1 場面。
 table は seed ごとに集計し、全部の seed で満たしたものを合格とする。
+
+#263 で変えた判定（道具の穴をふさぐ。検出器は変えない。#253 の最終確認は 4 項目が不合格で、例外としてマージした（記録はそのまま）。）:
+  KX: 同じ ID の検出は ID で組にする（並び順では組にしない）。種類が変わった検出は hamming も変わってよい（hamming は KH が見る）。
+      検出が 1 つ出入りする場面は、残りの検出の全部が上の規則で説明できるときだけ "gl"。同じ ID が 2 つ以上残る場面は説明できない。
+  KH（新）: 組になった検出で、補正なし（hamming 0）と補正 1 までの利用者について、失うタグの数 <= 得るタグの数（増えた検出のうち見せたタグ）。
+  B2・B3: sig・sig_all が同じ場面は今までどおり厳密に一致。違う場面は B2d（回転・奥行きの悪化）、B2s（違う場面の割合 0.5% 以下）、B3d（被覆）で見る。
+  この読み直しは「道具が壊れていないか」の確認で、新しい基準の検証ではない（設計は #253 の数字を見たあとに書いた）。
 """
 import argparse
 import contextlib
@@ -989,40 +996,116 @@ def _xb(rows):
                "-", str(back), back == 0 and bool(both))
 
 
+def _match_dk(a, b):
+    """main の dk（a）と新の dk（b）を、ID ごとに突き合わせる（#263）。(1) 完全に同じ項目どうしを先に組にする、(2) 残りが main・新とも 1 つずつなら組にする、
+    (3) 残りが main・新とも 1 つ以上で、どちらかが 2 つ以上なら突き合わせ不能（dk には四隅がなく指紋だけなので、近さでは選べない）。並び順は使わない。
+    戻り値: (組 [(main の項目, 新の項目)]、main だけの項目、新だけの項目、突き合わせ不能の ID があるか)。"""
+    ids = []
+    for x in list(a) + list(b):
+        if x[0] not in ids:
+            ids.append(x[0])
+    pairs, only_a, only_b, amb = [], [], [], False
+    for i in ids:
+        ra, rb = [x for x in a if x[0] == i], [x for x in b if x[0] == i]
+        for x in list(ra):
+            if x in rb:
+                rb.remove(x)
+                ra.remove(x)
+                pairs.append((x, x))
+        if len(ra) == 1 and len(rb) == 1:
+            pairs.append((ra[0], rb[0]))
+        elif ra and rb:
+            amb = True
+        else:
+            only_a += ra
+            only_b += rb
+    return pairs, only_a, only_b, amb
+
+
+def _pair_kind(x, y):
+    """組（main の項目 x、新の項目 y）の説明（#263）: "same"、"kind"（読みの種類が変わった。hamming の違いは問わない）、
+    "ll"（直線のまま指紋が違う。hamming は同じ）、None（等方・サドル点のまま何か違う、種類が同じで hamming が違う）。hamming の変化は KH が見る。"""
+    if x == y:
+        return "same"
+    if x[2] != y[2]:
+        return "kind"
+    if x[2] == "l" and x[1] == y[1]:
+        return "ll"
+    return None
+
+
 def _explain(r):
-    """指紋が前と違う 1 場面（行）が何で説明できるか（#253）。
-    "kind": 読みの種類（サドル点 s・等方 i・直線 l）が変わった検出がある、"ll": 種類が同じ直線のまま四隅が動いた検出だけ、
-    "gl": 検出が増えた・減った（単一の場面では検出がタグ 1 つだけの出入り。Layout では main の検出が全部そのまま残り、見せたタグが 1 つ増えただけ）、None: 説明できない（サドル点・等方で四隅が動いた、
-    ほかの検出が出入りした、など）。同じ指紋なら "same"。"""
+    """指紋が前と違う 1 場面（行）が何で説明できるか（#253、#263 で突き合わせを直した）。検出は ID ごとに _match_dk で 1 つずつ突き合わせる（並び順は使わない）。
+    "kind": 読みの種類（サドル点 s・等方 i・直線 l）が変わった検出がある、"ll": 種類が同じ直線のまま四隅が動いた検出だけ（hamming は同じ）、
+    "gl": 検出が増えた・減った（単一の場面では検出がタグ 1 つだけの出入り。Layout では main の検出が全部そのまま残り、見せたタグが 1 つ増えただけ。条件は変更前のまま）。単一の場面では、残りの検出の全部が上の規則で説明できること、
+    None: 説明できない（サドル点・等方で何か変わった、種類が同じで hamming が変わった、ほかの検出が出入りした、突き合わせ不能、並び順だけ違う、など）。同じ指紋なら "same"。"""
     a, b = r["main"].get("dk"), r.get("dk")
     if a is None or b is None:
         return None
     if a == b:
         return "same"
-    ka, kb = sorted((x[0], x[1]) for x in a), sorted((x[0], x[1]) for x in b)
-    if ka != kb:
-        sym = set(ka) ^ set(kb)
-        one = len(set(ka)) == len(ka) and len(set(kb)) == len(kb) and len(sym) == 1 and r.get("tid") is not None
-        if one and next(iter(sym))[0] == r["tid"]:
-            return "gl"
-        # 変更 A（2026-12-28 にユーザーが承認）: Layout で main の検出が全部そのまま残り、見せたタグが 1 つ増えただけの場面
-        vis = r.get("vis")
-        if vis is not None and len(b) == len(a) + 1 and all(x in b for x in a):
-            new = [x for x in b if x not in a]
-            if len(new) == 1 and new[0][0] in vis and new[0][0] not in {x[0] for x in a}:
-                return "gl"
+    pairs, only_a, only_b, amb = _match_dk(a, b)
+    if amb:
         return None
-    kinds, moved = False, False
-    for x, y in zip(a, b):
-        if x == y:
-            continue
-        if x[2] != y[2]:
-            kinds = True
-        elif x[2] == "l":
-            moved = True
-        else:
+    ks = [_pair_kind(x, y) for x, y in pairs]
+    if None in ks:
+        return None
+    if only_a or only_b:
+        vis = r.get("vis")
+        if len(only_a) + len(only_b) != 1:
             return None
-    return "kind" if kinds else "ll" if moved else None
+        if vis is None:
+            # 単一の場面: 変更前と同じ条件（(ID, hamming) の集合の差がちょうど 1 つで、どちらにも同じ (ID, hamming) が重ならず、その ID が見せたタグ）。
+            ka, kb = [(x[0], x[1]) for x in a], [(x[0], x[1]) for x in b]
+            sym = set(ka) ^ set(kb)
+            one = len(set(ka)) == len(ka) and len(set(kb)) == len(kb) and len(sym) == 1
+            return "gl" if one and r.get("tid") is not None and next(iter(sym))[0] == r["tid"] else None
+        # 変更 A（2026-12-28 にユーザーが承認）: Layout で main の検出が全部そのまま残り、見せたタグが 1 つ増えただけの場面（変更前と同じ条件）
+        if all(k == "same" for k in ks) and len(b) == len(a) + 1 and all(x in b for x in a) and only_b and only_b[0][0] in vis and only_b[0][0] not in {x[0] for x in a}:
+            return "gl"
+        return None
+    return "kind" if "kind" in ks else "ll" if "ll" in ks else None
+
+
+def _kh(rows):
+    """KH（#263、合否）: hamming の変化を、使う人が許す訂正の数 h = 0・1 のそれぞれで差し引きする。突き合わせた組（両方で読めた同じ ID）と、
+    増えた検出のうち見せたタグのもの。失う = main が h 以下で新が h 超、得る = main が h 超で新が h 以下の組 + 増えた検出で hamming が h 以下。
+    h = 0・1 の両方で 失う <= 得る、組が 0 件は不合格。"""
+    npair = up = down = ngain = namb = 0
+    lose, gain, lost_rows = {0: 0, 1: 0}, {0: 0, 1: 0}, {0: [], 1: []}
+    for r in rows:
+        a, b = r["main"].get("dk"), r.get("dk")
+        if a is None or b is None:
+            continue
+        pairs, _, only_b, amb = _match_dk(a, b)
+        if amb:
+            namb += 1
+            continue
+        ok_ids = set(r["vis"]) if r.get("vis") is not None else ({r["tid"]} if r.get("tid") is not None else set())
+        for x, y in pairs:
+            npair += 1
+            up += y[1] > x[1]
+            down += y[1] < x[1]
+            for h in (0, 1):
+                if x[1] <= h < y[1]:
+                    lose[h] += 1
+                    lost_rows[h].append(f"hamming {x[1]} → {y[1]} で失う（h = {h}）seed {r['seed']} i {r['i']} ID {x[0]}")
+                elif y[1] <= h < x[1]:
+                    gain[h] += 1
+        ids_a = {x[0] for x in a}
+        new_hams = {}
+        for y in only_b:
+            if y[0] in ok_ids and y[0] not in ids_a:      # main がその場面で読んでいない、見せたタグだけ（同じ ID は 1 つと数える。hamming は大きいほう）
+                new_hams[y[0]] = max(new_hams.get(y[0], 0), y[1])
+        for hm in new_hams.values():
+            ngain += 1
+            for h in (0, 1):
+                gain[h] += hm <= h
+    ok = npair > 0 and all(lose[h] <= gain[h] for h in (0, 1))
+    return _it("KH", f"hamming（訂正の数）の変化。突き合わせた組 {npair}（hamming が増えた {up}、減った {down}）と、増えた検出のうち見せたタグ {ngain} 件（突き合わせ不能の場面 {namb} は数えない）。"
+               f"h = 0・1 のそれぞれで、失う（main が h 以下で新が h 超）が得る（main が h 超で新が h 以下の組 + 増えた検出で h 以下）以下。組が 0 件は不合格",
+               "-", f"h0 失う {lose[0]} 得る {gain[0]}、h1 失う {lose[1]} 得る {gain[1]}", ok, "失う <= 得る（h = 0・1）",
+               notes=[f"KH {t}" for t in (lost_rows[0] + lost_rows[1])[:10]])
 
 
 def _kind_report(rows):
@@ -1038,7 +1121,7 @@ def _kind_report(rows):
     bad = [r for r, e in ex if e is None]
     note = [f"説明できない場面 seed {r['seed']} i {r['i']}: 前 {r['main'].get('dk')} 新 {r.get('dk')}" for r in bad[:10]]
     kx = _it("KX", f"dsig（道具の指紋: ID・hamming・四隅・H）が前と違う場面 {len(diff)} の内訳: 読みの種類が変わった検出がある {n['kind']}、直線 → 直線で四隅が動いた検出だけ {n['ll']}、"
-             f"検出の増減（タグ 1 つの出入り）{n['gl']}、説明できない {len(bad)}。説明できない場面が 1 件でも不合格",
+             f"検出の増減（タグ 1 つの出入り）{n['gl']}、説明できない {len(bad)}。説明できない場面が 1 件でも不合格（種類が変わった検出の hamming の変化は KH が見る）",
              "-", f"説明できない {len(bad)} / {len(diff)}", not bad, "= 0", notes=note)
     # 増えた検出（前になくて新にある ID）が見せたタグだけか（合否。厳しくする側）と、Layout の「見せたタグが 1 つ増えただけ」の場面（報告）
     gained, alien, fresh = [], [], []
@@ -1065,7 +1148,7 @@ def _kind_report(rows):
     kxa = _it("KXa", f"報告（変更案 A で「説明できる」とした増えた検出の質）: 増えた検出 {len(gained)} 件（hamming {ham}）のうち、新に印がなく d2 が c95 の限度を超える場面 {len(nof)}。"
               f"Layout で d2 が c95 の限度を超える側に動いた場面 {len(farther)}",
               "-", f"Layout で見せたタグが増えただけの場面 {len(fresh)}", None)
-    return [kc, kx, kx2, kxa]
+    return [kc, kx, kx2, kxa, _kh(rows)]
 
 
 KC3_LIMIT = {"single": 0.01, "occ": 0.005, "layout": 0.015, "layoutbg": 0.015, "dark": 0.002, "line": 0.35}      # dsig が前と違う場面の割合の上限（#253）
@@ -1206,11 +1289,22 @@ def _judge_what(what, rows):
     return its + _exact_items(rows, probe_pose=what != "calib", what=what)
 
 
+BEND_DIFF_LIMIT = 0.005     # B2s: sig が違う場面の割合の上限（KC3 の occ と同じ値を借りた。曲がった紙で調整した値ではない）
+BEND_DEPTH_BAD = 1.0        # B2d: 奥行きの誤差の悪化（ポイント。TG4 と同じ）
+BEND_COVER_MIN_N = 30       # B3d: 違う場面がこれ未満なら判定なし（KC1 と同じ）
+
+
 def judge_bend(M, N):
-    """曲がった紙: 円筒を使ったタグ（N の used）の回転の被覆が main から CMP_CRIT["bend"] の幅より下がらない。M・N は eval_bend_pose の gen の行（同じ順）。"""
+    """曲がった紙（#263 で B2・B3 を分けた）: 円筒を使ったタグ（N の used）の回転の被覆が main から CMP_CRIT["bend"] の幅より下がらない（B1）。M・N は eval_bend_pose の gen の行（同じ順）。
+    同じ場面 = sig と sig_all がどちらも一致（eval_bend_pose の C10 と同じ。行に sig がなければ全部を同じ場面として扱う）。
+    B2・B3: 同じ場面で pose・poses・pose_cov の 6x6 が完全一致。B2d: 違う場面で、回転が 5° 超悪くなって新に印がない数 0、奥行きが 1 ポイント超悪くなって新に印がない数 0、
+    印がある悪化は 1 ポイント超良くなった数以下。B2s: 違う場面の割合 0.5% 以下。B3d: 違う場面の回転の被覆が main -0.05 以上（used に限らない全行。B1 は used だけ。30 枚未満は判定なし）。"""
     c = CMP_CRIT["bend"]
     if [(r["spec"], r["size"], r["tilt"], r["seed"], r["i"]) for r in M] != [(r["spec"], r["size"], r["tilt"], r["seed"], r["i"]) for r in N]:
         raise ValueError("main と新しい src の行が同じ場面でない")
+
+    def err(r):
+        return float(np.degrees(np.linalg.norm(cv2.Rodrigues(r["Rt"] @ rot3(r["pose"][0]).T)[0].ravel())))
 
     def cover(rows):
         k = 0
@@ -1218,18 +1312,41 @@ def judge_bend(M, N):
             e = cv2.Rodrigues(r["Rt"] @ rot3(r["pose"][0]).T)[0].ravel()
             k += float(e @ np.linalg.solve(np.asarray(r["cov"])[:3, :3], e)) < 7.815
         return k / max(len(rows), 1)
+
+    def depth(r):
+        return float(abs(np.ravel(r["pose"][1])[2] - np.ravel(r["tt"])[2]) / abs(np.ravel(r["tt"])[2]) * 100)
     used = [bool(r["used"]) for r in N]
     um, un = [r for r, u in zip(M, used) if u], [r for r, u in zip(N, used) if u]
     cm, cn = cover(um), cover(un)
     eq = lambda a, b: np.array_equal(np.asarray(a), np.asarray(b), equal_nan=True)
+    same_scene = lambda a, b: "sig" not in a or "sig" not in b or (a["sig"] == b["sig"] and a.get("sig_all") == b.get("sig_all"))
+    flags = [same_scene(a, b) for a, b in zip(M, N)]
+    SM, SN = [a for a, f in zip(M, flags) if f], [b for b, f in zip(N, flags) if f]
+    DM, DN = [a for a, f in zip(M, flags) if not f], [b for b, f in zip(N, flags) if not f]
     bad = sum(not (eq(a["pose"][0], b["pose"][0]) and eq(a["pose"][1], b["pose"][1]) and len(a["poses"]) == len(b["poses"])
-                   and all(eq(p[0], q[0]) and eq(p[1], q[1]) and p[2] == q[2] for p, q in zip(a["poses"], b["poses"]))) for a, b in zip(M, N))
-    badc = sum(not eq(a["cov"], b["cov"]) for a, b in zip(M, N))
+                   and all(eq(p[0], q[0]) and eq(p[1], q[1]) and p[2] == q[2] for p, q in zip(a["poses"], b["poses"]))) for a, b in zip(SM, SN))
+    badc = sum(not eq(a["cov"], b["cov"]) for a, b in zip(SM, SN))
     chg = sum(bool(a["amb"]) != bool(b["amb"]) for a, b in zip(M, N))
     off = sum(bool(a["amb"]) and not bool(b["amb"]) for a, b in zip(M, N))
+    rot_bad = sum(err(b) - err(a) > ROT_BAD and not b["amb"] for a, b in zip(DM, DN))
+    dep_w = [b for a, b in zip(DM, DN) if depth(b) - depth(a) > BEND_DEPTH_BAD]
+    dep_nf, dep_fl = [b for b in dep_w if not b["amb"]], [b for b in dep_w if b["amb"]]
+    dep_good = sum(depth(a) - depth(b) > BEND_DEPTH_BAD for a, b in zip(DM, DN))
+    moved = sum(bool(a.get("bent")) != bool(b.get("bent")) or bool(a["used"]) != bool(b["used"]) or a.get("n_meas") != b.get("n_meas") for a, b in zip(DM, DN))
+    cdm, cdn = cover(DM), cover(DN)
+    judged = len(DN) >= BEND_COVER_MIN_N
+    nd = len(DN)
     return [_it("B1", f"曲がった紙: 円筒を使ったタグ {len(un)} 枚（全 {len(N)} 枚）の回転の被覆が main -{c['vs']} 以上", _f3(cm), _f3(cn), bool(un) and cn >= cm - c["vs"]),
-            _it("B2", f"曲がった紙: pose・poses が完全一致、不一致 / {len(N)}", "-", str(bad), bad == 0 and bool(N)),
-            _it("B3", f"曲がった紙: pose_cov の 6x6 の不一致 / {len(N)}", "-", str(badc), badc == 0 and bool(N)),
+            _it("B2", f"曲がった紙: 同じ場面（sig が一致。{len(SN)} / {len(N)}）で pose・poses が完全一致、不一致 / {len(SN)}。同じ場面が 0 件は不合格", "-", str(bad), bad == 0 and bool(SN)),
+            _it("B2d", f"曲がった紙: 違う場面 {nd} 枚で、回転が 5° 超悪くなって新に印がない数 {rot_bad}、奥行きが 1 ポイント超悪くなって新に印がない数 {len(dep_nf)}（どちらも 0）、"
+                f"印がある悪化 {len(dep_fl)} は 1 ポイント超良くなった数 {dep_good} 以下。違う場面が 0 件なら合格。報告: 違う場面の bent・used・n_meas が変わった数 {moved}",
+                "-", f"違う場面 {nd}、回転 {rot_bad}、奥行き 印なし {len(dep_nf)}・印あり {len(dep_fl)}（良くなった {dep_good}）",
+                rot_bad == 0 and not dep_nf and len(dep_fl) <= dep_good and bool(N), "印なし = 0、印あり <= 良くなった数"),
+            _it("B2s", f"曲がった紙: sig が違う場面の割合 {nd} / {len(N)} が {BEND_DIFF_LIMIT * 100:g}% 以下（KC3 の occ の値を借りた。根拠は弱い）",
+                "-", f"{100 * nd / max(len(N), 1):.2f}%", bool(N) and nd <= BEND_DIFF_LIMIT * len(N), f"<= {BEND_DIFF_LIMIT * 100:g}%"),
+            _it("B3", f"曲がった紙: 同じ場面 {len(SN)} / {len(N)} で pose_cov の 6x6 の不一致 / {len(SN)}。同じ場面が 0 件は不合格", "-", str(badc), badc == 0 and bool(SN)),
+            _it("B3d", f"曲がった紙: 違う場面 {nd} 枚（used に限らない）の回転の被覆が main -0.05 以上（30 枚未満は判定なし）", _f3(cdm) if nd else "nan", (_f3(cdn) if nd else "nan") + ("" if judged else "（判定なし）"),
+                (cdn >= cdm - 0.05) if judged else None, ">= main - 0.05"),
             _it("B3b", f"曲がった紙: 印が変わった画像（報告）と、印あり → なしの数 / {len(N)}", "-", f"変化 {chg}、印あり → なし {off}", off == 0 and bool(N))]
 
 

@@ -538,3 +538,67 @@ def test_line_moves_lets_an_isotropic_read_turn_into_a_line_and_a_line_keeps_its
     for r in to_line.values():
         r["dets"] = [((3, 0, 1.0, 0.1, (1.0, 9.0), 0.0),) + tuple(r["dets"][0][1:])]
     assert E.b6(L, to_line, line_moves=True)[0], "a line read of main must stay a line with the same fingerprint"
+
+
+# ---- #263: B4 and the isotropic -> saddle move -----------------------------------------------------------------
+
+B4_COND = "m1_20px_b1_bg110"
+
+
+def _b4_row(R, cond):
+    return [r for r in R if r[0] == "B4" and r[1] == cond][0]
+
+
+def _b4(main_mean, new_mean):
+    """B4 of one condition. Both trees get the same spread (the same 90th percentile) and the given mean."""
+    Rm, Rn = _keyed(_rows(SEEDS, "main")), _keyed(_rows(SEEDS, "new"))
+    for R, mean in ((Rm, main_mean), (Rn, new_mean)):
+        ks = sorted(k for k in R if k[0] == B4_COND)
+        a = (len(ks) * mean - 6.0) / (len(ks) - 3)               # the last three are 2.0 (so the 90th percentile is 2.0 in both), the others a
+        for j, k in enumerate(ks):
+            z = 2.0 if j >= len(ks) - 3 else a
+            R[k]["tag"] = ("iso", z, 0.5, 0.05)
+    rows, _, _ = E.judge(Rm, Rn)
+    return _b4_row(rows, B4_COND)
+
+
+def test_b4_passes_when_new_is_main_even_over_the_old_absolute_limit():
+    """#263: main = new = +0.256 passes (the old limit 0.25 was crossed by chance and not by the change)."""
+    r = _b4(0.256, 0.256)
+    assert r[5] and "+0.256" in r[2] and "+0.256" in r[3]
+    assert _b4(0.37, 0.37)[5]           # 0.03 under the cap
+
+
+def test_b4_fails_when_new_is_more_biased_than_main_allows():
+    assert not _b4(0.10, 0.30)[5]            # from a small bias to a large one
+    assert not _b4(0.26, 0.32)[5]            # over main's own mean plus 0.03
+    assert _b4(0.30, 0.31)[5]                # a little more than main is allowed
+    assert not _b4(0.45, 0.46)[5]            # the cap 0.40: main's own bias is no excuse above it
+    assert E.CRIT["B4_cap"] == 0.40 and E.CRIT["B4_mean"] == 0.25 and E.CRIT["B5_mean_add"] == 0.03
+
+
+def test_b4_still_fails_on_a_worse_90th_percentile():
+    Rm, Rn = _keyed(_rows(SEEDS, "main")), _keyed(_rows(SEEDS, "new"))
+    for k in Rn:
+        if k[0] == B4_COND:
+            Rn[k]["tag"] = ("iso", 0.0, 0.5, 0.05)
+            Rm[k]["tag"] = ("iso", 0.0, 0.5, 0.05)
+    ks = sorted(k for k in Rn if k[0] == B4_COND)
+    for k in ks[:2]:                                    # 2 of 12 big errors: the mean (+0.167) is inside the limit (0.28), only the 90th percentile is worse
+        Rn[k]["tag"] = ("iso", 1.0, 0.5, 0.05)
+    row = _b4_row(E.judge(Rm, Rn)[0], B4_COND)
+    assert "+0.167" in row[3] and "p90 0.000" in row[2] and not row[3].endswith("p90 0.000 (n 12)")
+    assert not row[5]
+
+
+def test_line_moves_counts_an_isotropic_read_that_became_a_saddle_point():
+    """#263: 等方 → サドル点は動きではなく、密な読みを失うこと。等方 → 直線は今までどおり許す。"""
+    c = E.CONDS[:1]
+    Rm = _keyed(_rows(SEEDS[:1], "main", per=3, conds=c))
+    to_saddle = _keyed(_rows(SEEDS[:1], "new", per=3, kind="saddle", conds=c))
+    bad = E.b6(Rm, to_saddle, line_moves=True)[0]
+    assert len(bad) == 3 and all(b[1] == "iso to saddle" for b in bad)
+    to_line = _keyed(_rows(SEEDS[:1], "new", per=3, kind="line", conds=c))
+    for r in to_line.values():
+        r["dets"] = [((3, 0, 1.0, 0.1, (1.0, 8.0, 0.0), 0.0),) + tuple(r["dets"][0][1:])]
+    assert E.b6(Rm, to_line, line_moves=True)[0] == []

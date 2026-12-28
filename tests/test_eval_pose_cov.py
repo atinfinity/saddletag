@@ -507,9 +507,11 @@ def test_empty_populations_fail_instead_of_passing_with_zero():
     assert not _by_id(ev.judge_what("single", tp_less))["E3"]["ok"]       # E3 が項目ごと消えない
 
 
-def _bend_row(i, cov_scale=1.0, amb=False, used=True):
+def _bend_row(i, cov_scale=1.0, amb=False, used=True, sig="s0", rot=0.0, z=1.0):
+    """曲がった紙の 1 場面。真の回転は単位行列、真の奥行きは 1。rot は推定の回転ベクトルの大きさ（rad）、z は推定の奥行き。"""
     R = np.eye(3)
-    return dict(spec="s", size=48, tilt=0, seed=1, i=i, Rt=R, pose=[np.zeros(3), np.zeros(3)], poses=[[np.zeros(3), np.zeros(3), 0.1]],
+    return dict(spec="s", size=48, tilt=0, seed=1, i=i, Rt=R, tt=np.array([0.0, 0.0, 1.0]), sig=sig, sig_all=[sig],
+                pose=[np.array([rot, 0.0, 0.0]), np.array([0.0, 0.0, z])], poses=[[np.zeros(3), np.zeros(3), 0.1]],
                 cov=(np.eye(6) * cov_scale).tolist(), amb=amb, used=used)
 
 
@@ -776,3 +778,263 @@ def test_kind_changes_form_a_needs_every_main_detection_kept_and_one_shown_tag_a
     by = _by_id(ev.judge_what("tgt", rows, kc=True))
     assert by["KX"]["new"] == "説明できない 4 / 6" and by["KX"]["ok"] is False
     assert by["KX2"]["ok"] is False and by["KX2"]["new"] == "1"
+
+
+# ---------------------------------------------------------------------------------------------------- #263
+def _dkrow(main, new, **kw):
+    """dk だけ違う行（tgt）。main・new は dk（[ID, hamming, 読みの種類, 指紋] の一覧）。"""
+    r = _small_rows(1)[0]
+    r["dsig"], r["main"]["dsig"] = "x", "y"
+    r["main"]["dk"], r["dk"] = main, new
+    r.update(kw)
+    return r
+
+
+def test_match_dk_pairs_exact_ones_first_and_refuses_to_guess():
+    """#263: ID ごとに、完全に同じ項目を先に組にし、残りが 1 つずつなら組にする。残りが 2 つ以上なら突き合わせ不能。並び順は使わない。"""
+    a, b = [5, 0, "l", "a"], [7, 0, "l", "b"]
+    pairs, oa, ob, amb = ev._match_dk([a, b], [b, a])
+    assert sorted(pairs, key=lambda p: p[0][0]) == [(a, a), (b, b)] and not oa and not ob and not amb      # 並びが入れ替わっても同じ組
+    b2 = [7, 0, "l", "b2"]
+    pairs, oa, ob, amb = ev._match_dk([a, b], [b2, a])
+    assert sorted(pairs, key=lambda p: p[0][0]) == [(a, a), (b, b2)] and not amb
+    pairs, oa, ob, amb = ev._match_dk([b, [7, 0, "l", "c"]], [b2, [7, 0, "l", "d"]])
+    assert amb                                                                                         # 同じ ID が 2 つずつ残る
+    pairs, oa, ob, amb = ev._match_dk([b, [7, 0, "l", "c"]], [b, [7, 0, "l", "d"]])
+    assert pairs == [(b, b), ([7, 0, "l", "c"], [7, 0, "l", "d"])] and not amb                          # 1 つ同じなら、残りは 1 つずつ
+    pairs, oa, ob, amb = ev._match_dk([a], [a, b])
+    assert pairs == [(a, a)] and oa == [] and ob == [b] and not amb
+
+
+def test_explain_reads_a_kind_change_that_also_changes_the_hamming():
+    """#263 の 1: 等方 0 → 直線 1（ID は同じ）は種類の変化。前は別の組になって説明できなかった。hamming の変化は KH が見る。"""
+    assert ev._explain(_dkrow([[7, 0, "i", "h"]], [[7, 1, "l", "g"]])) == "kind"
+    assert ev._explain(_dkrow([[7, 0, "i", "h"]], [[7, 0, "l", "g"]])) == "kind"
+
+
+def test_explain_still_refuses_what_is_not_a_kind_change():
+    """#263: 等方のまま・サドル点のまま何かが変わる、直線のまま hamming が変わる、は説明できない。"""
+    assert ev._explain(_dkrow([[7, 0, "i", "h"]], [[7, 1, "i", "h"]])) is None
+    assert ev._explain(_dkrow([[7, 0, "s", "h"]], [[7, 0, "s", "g"]])) is None
+    assert ev._explain(_dkrow([[7, 0, "l", "h"]], [[7, 1, "l", "h"]])) is None
+    assert ev._explain(_dkrow([[7, 0, "l", "h"]], [[7, 1, "l", "g"]])) is None         # 直線のまま指紋も hamming も違う
+    assert ev._explain(_dkrow([[7, 0, "l", "h"]], [[7, 0, "l", "g"]])) == "ll"
+
+
+def test_explain_gl_needs_every_other_detection_to_be_explained():
+    """#263 の 2: 検出が 1 つ出入りする場面で、残りの検出（見せたタグでない ID）の等方の指紋が変わっていれば説明できない。前は "gl" だった。"""
+    ok = _dkrow([[9, 0, "i", "k"]], [[9, 0, "i", "k"], [7, 0, "l", "g"]])
+    assert ev._explain(ok) == "gl"
+    moved = _dkrow([[9, 0, "i", "k"]], [[9, 0, "i", "k2"], [7, 0, "l", "g"]])
+    assert ev._explain(moved) is None
+    lost = _dkrow([[9, 0, "i", "k"], [7, 0, "l", "g"]], [[9, 0, "i", "k2"]])
+    assert ev._explain(lost) is None
+    line = _dkrow([[9, 0, "l", "k"]], [[9, 0, "l", "k2"], [7, 0, "l", "g"]])         # 残りが直線の動きなら説明できる
+    assert ev._explain(line) == "gl"
+    dup = _dkrow([[7, 0, "i", "h"]], [[7, 0, "i", "h"], [7, 0, "s", "z"]])           # 見せたタグの 2 つ目の検出: 変更前と同じく説明できない
+    assert ev._explain(dup) is None
+    dup1 = _dkrow([[7, 0, "i", "h"]], [[7, 0, "i", "h"], [7, 1, "s", "z"]])           # hamming が違えば、変更前の条件では "gl"（そのまま）
+    assert ev._explain(dup1) == "gl"
+    lay_moved = _dkrow([[8, 0, "l", "h"]], [[8, 0, "l", "h2"], [7, 0, "l", "g"]], vis=[7, 8], tid=None)
+    assert ev._explain(lay_moved) is None                                            # Layout: main の検出が全部そのまま残るときだけ
+    lay_ok = _dkrow([[8, 0, "l", "h"]], [[8, 0, "l", "h"], [7, 0, "l", "g"]], vis=[7, 8], tid=None)
+    assert ev._explain(lay_ok) == "gl"
+    lay_dup = _dkrow([[7, 0, "l", "h"]], [[7, 0, "l", "h"], [7, 0, "s", "z"]], vis=[7, 8], tid=None)
+    assert ev._explain(lay_dup) is None
+    twin = _dkrow([[7, 0, "i", "h"], [7, 0, "l", "g"]], [[7, 0, "i", "h"], [7, 0, "l", "g"], [7, 1, "s", "z"]])
+    assert ev._explain(twin) is None                                                 # 同じ (ID, hamming) が重なる場面は、増えた 1 つだけでも gl にしない
+    lay_twin = _dkrow([[8, 0, "l", "b"], [8, 0, "l", "b"]], [[8, 0, "l", "b"], [7, 0, "l", "c"], [8, 0, "l", "c"]], vis=[7, 8, 9], tid=None)
+    assert ev._explain(lay_twin) is None                                             # Layout: main に同じ項目が 2 つあり片方が動いた場面（変更前と同じ）
+    layout = _dkrow([[8, 0, "i", "h"]], [[8, 0, "i", "h2"], [7, 0, "l", "g"]], vis=[7, 8], tid=None)
+    assert ev._explain(layout) is None                                               # Layout も同じ
+
+
+def test_explain_matches_by_id_not_by_position():
+    """#263 の 3: 並び順が入れ替わっても別の検出と比べない。片方の直線だけ動いた場面は "ll"、並びだけ違う場面と同じ ID が 2 つずつ残る場面は説明できない。"""
+    swapped_moved = _dkrow([[5, 0, "i", "a"], [7, 0, "l", "b"]], [[7, 0, "l", "b2"], [5, 0, "i", "a"]])
+    assert ev._explain(swapped_moved) == "ll"                                       # 前は位置どうしを比べて "kind"
+    only_order = _dkrow([[5, 0, "l", "a"], [7, 0, "l", "b"]], [[7, 0, "l", "b"], [5, 0, "l", "a"]])
+    assert ev._explain(only_order) is None                                          # 前は "ll"
+    twins = _dkrow([[7, 0, "l", "a"], [7, 0, "l", "b"]], [[7, 0, "l", "c"], [7, 0, "l", "d"]])
+    assert ev._explain(twins) is None                                               # 前は "ll"
+    one_same = _dkrow([[7, 0, "l", "a"], [7, 0, "l", "b"]], [[7, 0, "l", "a"], [7, 0, "l", "d"]])
+    assert ev._explain(one_same) == "ll"
+
+
+def test_kx_says_where_the_hamming_changes_are_judged():
+    rows = _small_rows(20)
+    rows[0].update(dsig="x", dk=[[7, 1, "l", "g"]])
+    kx = _by_id(ev.judge_what("tgt", rows, kc=True))["KX"]
+    assert kx["ok"] is True and "KH" in kx["text"] and "読みの種類が変わった検出がある 1" in kx["text"]
+
+
+def _kh_rows(n=30):
+    return _small_rows(n)
+
+
+def test_kh_fails_when_a_tag_is_lost_for_a_user_who_allows_no_correction():
+    """#263: hamming 0 → 1（種類も変わる）が 1 件で、増えた検出がなければ h = 0 で失う 1・得る 0 で不合格。"""
+    rows = _kh_rows()
+    rows[0].update(dsig="x", dk=[[7, 1, "l", "g"]])
+    it = _by_id(ev.judge_what("tgt", rows, kc=True))["KH"]
+    assert it["ok"] is False and it["new"] == "h0 失う 1 得る 0、h1 失う 0 得る 0" and len(it["notes"]) == 1
+    rows[1].update(dsig="x", dk=[[7, 0, "l", "g"]])                                  # 同じ ID で hamming 0 のまま、種類だけ変わる: 失うも得るもなし
+    assert _by_id(ev.judge_what("tgt", rows, kc=True))["KH"]["ok"] is False
+
+
+def test_kh_passes_when_the_same_user_gets_a_tag_for_it():
+    rows = _kh_rows()
+    rows[0].update(dsig="x", dk=[[7, 1, "l", "g"]])
+    rows[1].update(dsig="x", dk=[[7, 0, "l", "g"]])
+    rows[1]["main"].update(dk=[], det=0)                                             # 新しく読めた（hamming 0、見せたタグ）
+    it = _by_id(ev.judge_what("tgt", rows, kc=True))["KH"]
+    assert it["ok"] is True and it["new"] == "h0 失う 1 得る 1、h1 失う 0 得る 1"
+
+
+def test_kh_does_not_count_a_second_detection_of_an_id_main_reads_as_gained():
+    """レビュー: main がその場面でもう読んでいる ID の 2 つ目の検出で、本当の損失を打ち消してはいけない。新に同じ ID が 2 つ増えても 1 と数える。"""
+    rows = _kh_rows()
+    rows[0].update(dsig="x", dk=[[7, 1, "l", "g"]])                                  # 0 → 1 で失う 1 件
+    rows[1].update(dsig="x", dk=[[7, 0, "i", "h"], [7, 0, "s", "z"]])               # main も ID 7 を読んでいる場面に、ID 7 をもう 1 つ
+    rows[1]["main"]["dk"] = [[7, 0, "i", "h"]]
+    it = _by_id(ev.judge_what("tgt", rows, kc=True))["KH"]
+    assert it["ok"] is False and it["new"] == "h0 失う 1 得る 0、h1 失う 0 得る 0"
+    rows[1].update(dk=[[7, 0, "l", "g"], [7, 0, "l", "g2"]])                          # main が読んでいない ID が 2 つ増えたときは 1 と数える
+    rows[1]["main"]["dk"] = []
+    it = _by_id(ev.judge_what("tgt", rows, kc=True))["KH"]
+    assert it["ok"] is True and it["new"] == "h0 失う 1 得る 1、h1 失う 0 得る 1"
+
+
+def test_kh_counts_the_larger_hamming_when_an_id_is_gained_twice():
+    rows = _kh_rows()
+    rows[0].update(dsig="x", dk=[[7, 1, "l", "g"]])                                  # 0 → 1 で失う 1 件（h = 0）
+    rows[1].update(dsig="x", dk=[[7, 0, "l", "g"], [7, 1, "l", "g2"]])               # 増えた同じ ID の 2 つ: 大きいほう（1）で 1 と数える
+    rows[1]["main"]["dk"] = []
+    it = _by_id(ev.judge_what("tgt", rows, kc=True))["KH"]
+    assert it["ok"] is False and it["new"] == "h0 失う 1 得る 0、h1 失う 0 得る 1"
+
+
+def test_kh_counts_h1_too_and_only_the_shown_tags_as_gained():
+    rows = _kh_rows()
+    rows[0].update(dsig="x", dk=[[7, 2, "l", "g"]])
+    rows[0]["main"]["dk"] = [[7, 1, "i", "h"]]                                        # 1 → 2: h = 1 で失う
+    it = _by_id(ev.judge_what("tgt", rows, kc=True))["KH"]
+    assert it["ok"] is False and it["new"] == "h0 失う 0 得る 0、h1 失う 1 得る 0"
+    rows[1].update(dsig="x", dk=[[9, 0, "l", "g"]])                                   # 増えた検出が、見せたタグでない ID: 数えない
+    rows[1]["main"]["dk"] = []
+    assert _by_id(ev.judge_what("tgt", rows, kc=True))["KH"]["ok"] is False
+    rows[1].update(dk=[[7, 0, "l", "g"]])                                             # 見せたタグなら数える（h = 0・1 とも）
+    assert _by_id(ev.judge_what("tgt", rows, kc=True))["KH"]["ok"] is True
+    lay = _kh_rows()
+    lay[0].update(dsig="x", vis=[7, 8], tid=None, dk=[[7, 1, "l", "g"]])
+    lay[1].update(dsig="x", vis=[8], tid=None, dk=[[7, 0, "l", "g"]])
+    lay[1]["main"]["dk"] = []
+    assert _by_id(ev.judge_what("tgt", lay, kc=True))["KH"]["ok"] is False             # Layout: 見せたタグ（vis）の外は数えない
+
+
+def test_kh_needs_pairs_and_is_in_every_stage():
+    rows = _kh_rows(5)
+    for r in rows:
+        del r["dk"]
+    assert _by_id(ev.judge_what("tgt", rows, kc=True))["KH"]["ok"] is False                 # 組が 0 件
+    for what in ("single", "tgt"):
+        rows = _single_rows(60) if what == "single" else _small_rows(20, what)
+        for r in rows:
+            r["dk"] = r["main"]["dk"] = [[7, 0, "i", "h"]]
+        assert _by_id(ev.judge_what(what, rows, kc=True))["KH"]["ok"] is True, what
+    for what in ("occ", "layout", "line", "layoutbg", "dark", "shade"):                       # 段ごとの行の形に依らず、報告の一覧に入る
+        assert "KH" in {it["id"] for it in ev._kind_report(_small_rows(20, what))}, what
+    assert "KH" not in _by_id(ev.judge_what("tgt", _small_rows(20)))                         # --kind-changes の段だけ
+
+
+# ---- judge_bend の B2・B3・B2d・B2s・B3d
+def _bend(n=400, diff=(), by=None):
+    """n 場面。diff の場面は main と新で sig が違う。by[i] = (main の行の引数, 新の行の引数)。"""
+    by = by or {}
+    M = [_bend_row(i, **by.get(i, ({}, {}))[0]) for i in range(n)]
+    N = [_bend_row(i, sig="s1" if i in diff else "s0", **by.get(i, ({}, {}))[1]) for i in range(n)]
+    return M, N
+
+
+def test_bend_a_changed_scene_is_judged_by_its_pose_not_by_an_exact_match():
+    """#263 の 4: sig が違う場面で pose が少し変わっても B2・B3 は不合格にならない（前は不合格）。同じ場面の違いは今までどおり不合格。"""
+    M, N = _bend(diff={5}, by={5: ({}, dict(rot=0.02, z=1.003))})
+    it = _by_id(ev.judge_bend(M, N))
+    assert all(it[k]["ok"] for k in ("B1", "B2", "B2d", "B2s", "B3", "B3b")) and it["B3d"]["ok"] is None
+    assert "399 / 400" in it["B2"]["text"] and it["B2"]["new"] == "0" and it["B2s"]["new"] == "0.25%"
+    M, N = _bend(by={5: ({}, dict(rot=0.02))})                                       # 同じ場面で pose が違う
+    it = _by_id(ev.judge_bend(M, N))
+    assert not it["B2"]["ok"] and it["B2"]["new"] == "1"
+    M, N = _bend(by={5: ({}, dict(cov_scale=2.0))})                                  # 同じ場面で cov が違う
+    assert not _by_id(ev.judge_bend(M, N))["B3"]["ok"]
+    M, N = _bend(diff={5}, by={5: ({}, dict(cov_scale=2.0))})                         # 違う場面なら B3 では見ない
+    assert _by_id(ev.judge_bend(M, N))["B3"]["ok"]
+
+
+def test_bend_without_sig_is_judged_as_before():
+    """sig のない行は、全部を同じ場面として扱う（今と同じ厳しさ）。"""
+    M, N = _bend(by={5: ({}, dict(rot=0.02))})
+    for r in M + N:
+        del r["sig"], r["sig_all"]
+    it = _by_id(ev.judge_bend(M, N))
+    assert not it["B2"]["ok"] and it["B2d"]["ok"] and "違う場面 0" in it["B2d"]["new"]       # 違う場面 0 件は合格
+    M, N = _bend(by={5: ({}, dict(cov_scale=2.0))})
+    for r in M + N:
+        del r["sig"], r["sig_all"]
+    assert not _by_id(ev.judge_bend(M, N))["B3"]["ok"]
+
+
+def test_bend_every_scene_changed_fails_b2_and_b3_for_want_of_a_same_scene():
+    M, N = _bend(n=10, diff=set(range(10)))
+    it = _by_id(ev.judge_bend(M, N))
+    assert not it["B2"]["ok"] and not it["B3"]["ok"] and not it["B2s"]["ok"]
+
+
+def test_bend_b2d_fails_on_a_worse_rotation_or_depth_without_a_flag():
+    d = np.radians(6.0)
+    M, N = _bend(diff={5}, by={5: ({}, dict(rot=d))})                                # 回転が 6° 悪くなって印なし
+    assert not _by_id(ev.judge_bend(M, N))["B2d"]["ok"]
+    M, N = _bend(diff={5}, by={5: ({}, dict(rot=d, amb=True))})                      # 印があれば、回転は見ない
+    assert _by_id(ev.judge_bend(M, N))["B2d"]["ok"]
+    M, N = _bend(diff={5}, by={5: ({}, dict(rot=np.radians(4.0)))})                  # 4° は小さい動き
+    assert _by_id(ev.judge_bend(M, N))["B2d"]["ok"]
+    M, N = _bend(diff={5}, by={5: ({}, dict(z=1.02))})                               # 奥行きが 2 ポイント悪くなって印なし
+    assert not _by_id(ev.judge_bend(M, N))["B2d"]["ok"]
+    M, N = _bend(diff={5}, by={5: ({}, dict(z=1.005))})                              # 0.5 ポイントは小さい動き
+    assert _by_id(ev.judge_bend(M, N))["B2d"]["ok"]
+
+
+def test_bend_b2d_allows_a_flagged_worsening_only_up_to_the_improvements():
+    M, N = _bend(diff={5}, by={5: ({}, dict(z=1.02, amb=True))})                     # 印あり 1 件の悪化・良化 0
+    it = _by_id(ev.judge_bend(M, N))["B2d"]
+    assert not it["ok"] and "印あり 1（良くなった 0）" in it["new"]
+    M, N = _bend(diff={5, 6}, by={5: ({}, dict(z=1.02, amb=True)), 6: (dict(z=1.02), {})})   # 1 ポイント超良くなった場面が 1 件
+    assert _by_id(ev.judge_bend(M, N))["B2d"]["ok"]
+
+
+def test_bend_b2s_limits_the_share_of_changed_scenes():
+    M, N = _bend(n=200, diff={3, 4})                                                # 1%
+    it = _by_id(ev.judge_bend(M, N))
+    assert not it["B2s"]["ok"] and it["B2d"]["ok"] and it["B2"]["ok"]
+    M, N = _bend(n=400, diff={3, 4})                                                # 0.5%（以下）
+    assert _by_id(ev.judge_bend(M, N))["B2s"]["ok"]
+    M, N = _bend(n=400, diff={3, 4, 5})                                             # 0.75%
+    assert not _by_id(ev.judge_bend(M, N))["B2s"]["ok"]
+    assert not _by_id(ev.judge_bend([], []))["B2s"]["ok"]
+
+
+def test_bend_b3d_judges_the_rotation_cover_of_changed_scenes_from_30_up():
+    sick = dict(rot=0.5)                                                           # 回転の誤差 0.5 rad。cov が 1 なら被覆の内、1/100 なら外
+    M, N = _bend(n=40, diff=set(range(30)), by={i: (sick, dict(sick, cov_scale=0.01)) for i in range(30)})
+    it = _by_id(ev.judge_bend(M, N))["B3d"]
+    assert it["ok"] is False and it["main"] == "1.000" and it["new"] == "0.000"
+    M, N = _bend(n=40, diff=set(range(29)), by={i: (sick, dict(sick, cov_scale=0.01)) for i in range(29)})
+    it = _by_id(ev.judge_bend(M, N))["B3d"]
+    assert it["ok"] is None and "判定なし" in it["new"]
+    M, N = _bend(n=40, diff=set(range(30)), by={i: (sick, dict(sick)) for i in range(30)})
+    assert _by_id(ev.judge_bend(M, N))["B3d"]["ok"] is True
+
+
+def test_bend_reports_the_moved_judgement_of_changed_scenes():
+    M, N = _bend(diff={5}, by={5: ({}, dict(used=False))})
+    assert "bent・used・n_meas が変わった数 1" in _by_id(ev.judge_bend(M, N))["B2d"]["text"]
