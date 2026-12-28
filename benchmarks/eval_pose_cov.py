@@ -34,7 +34,7 @@ main との対比（#249。同じ画像を main の src と今の src の両方�
   trk・trks（Tracker の段。同じタグ・同じ姿勢で雑音だけ引き直した 4 枚を順に入れ、3 枚目以降の Tracker.pose・pose_cov を見る）は TR1〜TR4 で判定し、
   trkg（single の場面を 5 フレーム。1 乱数 1500 場面）は TR5・TR5b（はっきり読める一般のタグに、新しい印が余計に付かない・pose が悪くならない）で判定する。
   trkm・trksm（1 フレーム 0.3 px の平行移動つき）は同じ数を表に出すだけで合否に入れない。--diff-rev・--speed を付けないときは E7・T2 を「未測定」の判定なしにする。
-  python benchmarks/eval_pose_cov.py batch --outdir D --main-src <main の src> --seeds 777 --target-fix [--resume] --what single dark tgt shade occs trk trks trkm trksm trkg
+  python benchmarks/eval_pose_cov.py batch --outdir D --main-src <main の src> --seeds 777 --target-fix [--resume] --what single dark tgt shade occs trk trks trkm trksm trkg trkgm trke trkn trkd
   python benchmarks/eval_pose_cov.py cmp D/*.jsonl --target-fix --tuning
   数の定数（CMP_N_TF・CHG_CRIT・TRK_CRIT・OR1S_MAX・OR2_MIN・S13_MAX）はまだ固定ではない。予行とユーザーの判断で変わりうる。
 
@@ -164,9 +164,24 @@ def _frame_rng(seed, i, frame):
     return np.random.default_rng([seed, i, 258, frame])
 
 
-def _moved(t0, frame, move):
-    """フレーム frame のタグの位置: 画像の x 方向に 1 フレームあたり move px 平行移動する（move = 0 は静止）。"""
-    return t0 + np.array([move * frame * t0[2] / K[0, 0], 0.0, 0.0]) if frame and move else t0
+# 手持ちのカメラで 30 fps の動き（Tracker の段の trkgm・trkm・trksm）。1 フレームあたりの変化で、符号は場面ごとに乱数（rng [seed, i, 259]）。
+# 画像は 640x480 で、動画の評価（eval_camera_video: 1280x720、30 fps、遅い 3.25・速い 11.75 px/フレーム）の遅い方を、画像の幅の比（1/2）で縮めた 1.6 px/フレームより少し速い 2 px/フレームにした。
+# 面内回転 0.5 度/フレーム（15 度/秒）は手首を回す程度、拡大縮小 0.4%/フレーム（12%/秒）は腕を前後に動かす程度、傾き 0.4 度/フレーム（12 度/秒）は手首をひねる程度。
+# 5 フレームの合計は 8 px・2.5 度・2%・2 度で、フレームごとの真値を作り直す。
+MOTION = dict(px=2.0, roll=0.5, scale=0.004, tilt=0.4)
+
+
+def _moved(R0, t0, frame, move, seed=0, i=0):
+    """フレーム frame のタグの姿勢（R, t）: move が真なら、1 フレームあたり MOTION だけ、画像内の平行移動（向きは乱数）・タグの面内回転・拡大縮小（奥行き）・傾き（タグの面内の軸まわり）が変わる。
+    タグの中心の画像内の位置は、平行移動の分だけ動く（回転・傾きでは動かない）。frame = 0 や move = 0 は静止。"""
+    if not (frame and move):
+        return R0, t0
+    r = np.random.default_rng([seed, i, 259])
+    ang, ph, sg = r.uniform(0, 2 * np.pi), r.uniform(0, 2 * np.pi), r.choice([-1.0, 1.0], 3)
+    R = R0 @ rodr(np.array([np.cos(ph), np.sin(ph), 0.0]) * np.radians(MOTION["tilt"] * sg[0] * frame)) @ rodr([0, 0, np.radians(MOTION["roll"] * sg[1] * frame)])
+    c = K @ t0
+    uv = c[:2] / c[2] + frame * MOTION["px"] * np.array([np.cos(ang), np.sin(ang)])
+    return R, np.linalg.inv(K) @ np.r_[uv, 1.0] * (t0[2] * (1 + MOTION["scale"] * sg[2] * frame))
 
 
 def small_scene(seed, i, what="tgt", frame=0, move=0.0):
@@ -183,7 +198,7 @@ def small_scene(seed, i, what="tgt", frame=0, move=0.0):
     tid, R0, t0 = _draw(rng, px, tilt, blur, noise, bg)
     if frame:
         rng = _frame_rng(seed, i, frame)
-        t0 = _moved(t0, frame, move)
+        R0, t0 = _moved(R0, t0, frame, move, seed, i)
     img = L.render([(tid, I3, Z3, SIZE)], R0, t0, blur, noise, rng, bg)
     if what == "occs":
         img = occlude(img, R0, t0, rng, noise)
@@ -208,7 +223,7 @@ def shade_scene(seed, i, frame=0, move=0.0):
     f = rng.uniform(0.5, 0.75)
     if frame:
         rng = _frame_rng(seed, i, frame)
-        t0 = _moved(t0, frame, move)
+        R0, t0 = _moved(R0, t0, frame, move, seed, i)
         img = L.render([(tid, I3, Z3, SIZE)], R0, t0, blur, 0.0, rng, bg).astype(np.float64)
     yy, xx = np.mgrid[0:img.shape[0], 0:img.shape[1]]
     w = 0.5 * (1 + erf(((xx - c[0]) * n[0] + (yy - c[1]) * n[1] - off) / max(blur, 0.5) / np.sqrt(2)))
@@ -229,7 +244,7 @@ def single_scene(seed, i, what, frame=0, move=0.0):
     tid, R0, t0 = _draw(rng, px, tilt, blur, noise, bg)
     if frame and what == "single":                       # trkg（Tracker の段・一般のタグ）: 同じタグ・同じ姿勢で、ノイズだけ引き直した画像（frame = 0 は前と同じ）
         rng = _frame_rng(seed, i, frame)
-        t0 = _moved(t0, frame, move)
+        R0, t0 = _moved(R0, t0, frame, move, seed, i)
     img = L.render([(tid, I3, Z3, SIZE)], R0, t0, blur, noise, rng, bg)
     if what == "occ":
         img = occlude(img, R0, t0, rng, noise)
@@ -372,6 +387,8 @@ def cmd_run(a):
                 row = run_dark(a.seed, i, a.per, main)
             elif a.what in TRK_WHATS:
                 row = run_trk(a.seed, i, a.what, main)
+            elif a.what in STAGE_WHATS:
+                row = run_stage(a.seed, i, a.what, main)
             else:
                 row = run_single(a.seed, i, a.what, main)
             f.write(json.dumps(row) + "\n")
@@ -562,10 +579,10 @@ CMP_CRIT = dict(
     dark=dict(cell=0.85, cell_n=20),
 )
 # --target-fix（#256）の場面数（1 乱数あたり）。調整用の乱数 5 つ分で、承認の数字（影 21000・対象 36000 など）を測った集合と同じ数にそろえる。まだ固定ではない
-CMP_N_TF = {**CMP_N, "tgt": 7200, "shade": 4200, "occs": 3000, "trk": 6000, "trks": 4200, "trkm": 1000, "trksm": 1000, "trkg": 1500}
-# 1 回（約 1 分）に収める場面の数。--target-fix の batch が使う（この Mac、1 スレッド、2 つの src で測る。1 場面あたり 15〜20 ms、Tracker 70〜140 ms の実測から。予行で測り直す）
-CMP_PER_PART_TF = dict(single=2000, occ=600, layout=1000, line=1600, layoutbg=1000, dark=2100, calib=800, tgt=2400, shade=2100, occs=1500,
-                       trk=500, trks=300, trkm=250, trksm=250, trkg=400)
+CMP_N_TF = {**CMP_N, "tgt": 7200, "shade": 4200, "occs": 3000, "trk": 6000, "trks": 4200, "trkm": 1000, "trksm": 1000, "trkg": 1500, "trkgm": 1500, "trke": 200, "trkn": 200, "trkd": 200}
+# 1 回（約 1 分）に収める場面の数。--target-fix の batch が使う（この Mac、1 スレッド、2 つの src で測る。1 場面あたり 17〜49 ms、Tracker の段 76〜270 ms を、2 本同時に 30 場面ずつ測った値。予行で測り直す）
+CMP_PER_PART_TF = dict(single=2000, occ=1600, layout=1500, line=1700, layoutbg=1800, dark=3400, calib=800, tgt=2300, shade=1200, occs=2100,
+                       trk=750, trks=430, trkm=700, trksm=360, trkg=580, trkgm=530, trke=680, trkn=300, trkd=220)
 TF_CRIT = dict(e_vs_main=0.005, flag_vs_main=0.010, layout_vs_main=0.005, detect_ratio=1.010)      # --target-fix（#256）だけで足す基準
 S13_MAX = 30       # --target-fix の S13: 新しく印が付いた検出（N）がこの件数以上なら「判定なし」（前回固定した値。変えるにはユーザーの承認が要る）
 CMP_SEEDS = 5                       # cmp が判定にまとめる乱数の数（--tuning で外す）
@@ -1483,7 +1500,7 @@ def judge_small(what, rows):
 # 対象の中は K0〜K5（single・tgt・dark）、G1・G3（single）、G2（tgt）、H1・H2（shade）、H3（occs）、OR1・OR2（向きと印）で判定する。
 CHG_CRIT = dict(k0=80, k1=0.25, p90=2.0, over3=0.02, good=0.70, bad=0.05, rot_half=0.5, unflag_bad=0, z3=0.10, min_n=30, g1=1, g2=0.10, g2_main=50,
                 k3_dark_few=40, k3_dark_bad=2, min_n_tgt=150, min_n_dark=20, k5_min=20, g1_main=4, g1_frac=0.25, h1_rot=0.20, h3_min=30, h2_vs=0.010)
-TF_WHATS = ("single", "occ", "layout", "line", "layoutbg", "dark", "tgt", "shade", "occs", "trk", "trks", "trkm", "trksm", "trkg", "calib")
+TF_WHATS = ("single", "occ", "layout", "line", "layoutbg", "dark", "tgt", "shade", "occs", "trk", "trks", "trkm", "trksm", "trkg", "trkgm", "trke", "trkn", "trkd", "calib")
 ORIENT_WHATS = ("single", "tgt", "shade", "dark", "occs")      # OR1・OR2 に集める場面（向きと印を測る単一タグの場面）
 
 
@@ -1733,49 +1750,148 @@ def judge_orient(rows_by_what):
 
 
 # ---- Tracker の段（#256）: 同じタグ・同じ姿勢で、ノイズだけ引き直した 4 枚を順に Tracker に入れる。3 枚目以降（履歴が 3 枚以上）の印と姿勢を見る
-# trk・trks は静止（合否は静止の場面だけ）、trkm・trksm は 1 フレームあたり TRK_MOVE px の平行移動つき（表に出すだけ）
+# trk・trks・trkg は静止（合否は静止の場面だけ）、trkm・trksm は MOTION の動きつき（表に出すだけ）、trkgm は trkg に MOTION の動きをつけたもの（trkg と同じ線で合否に入れる）。
+# trke・trkn・trkd は報告だけの小さい段（縁・複数のタグ・レンズの歪み）。合否は例外 0・新だけの消失 0・印なしの悪化 0 だけ。
 TRK_FRAMES = 4
 TRK_FROM = 2
-TRK_MOVE = 0.3
-TRK_WHATS = ("trk", "trks", "trkm", "trksm", "trkg")
-TRKG_FRAMES = 5          # trkg: single の場面を 5 フレーム（3 フレーム目以降の 3 枚を見る）
-TRK_CRIT = dict(tr1_ratio=0.5, tr1_main=10, tr1n=3, tr2_ratio=0.25, tr2_main=8, tr2_only=3, tr3_frac=0.005, tr4_ratio=0.45, tr4_main=10, tr5_frac=0.005)      # まだ固定ではない（予行で確かめる）
+TRK_WHATS = ("trk", "trks", "trkm", "trksm", "trkg", "trkgm")
+TRKG_WHATS = ("trkg", "trkgm")           # 一般のタグ（single の場面）。TR5・TR5b・TR5n で判定する
+STAGE_WHATS = ("trke", "trkn", "trkd")   # 報告だけの小さい段
+TRKG_FRAMES = 5          # trkg・trkgm: single の場面を 5 フレーム（3 フレーム目以降の 3 枚を見る）
+STAGE_FRAMES = 5
+STAGE_DISTS = ([-0.2, 0, 0, 0, 0], [0.1, 0, 0, 0, 0], [-0.30, 0.10, 0, 0, 0])      # Brown（OpenCV の dist）。bench_distortion の「k1=-0.2」「k1=+0.1」「広角」
+TRK_CRIT = dict(tr1_ratio=0.5, tr1_main=10, tr1n=3, tr2_ratio=0.25, tr2_main=8, tr2_only=3, tr3_frac=0.005, tr4_ratio=0.45, tr4_main=10, tr5_frac=0.005,
+                min_frac=0.5)      # まだ固定ではない（予行で確かめる）。min_frac: 比べるフレームが期待の数のこの割合を切ったら判定なし（半分を切ると、どのフレームが消えたかで結果が変わるため）
 
 
-def _trk_series(mod, scene, tid, R0, frames=TRK_FRAMES):
-    """モジュール mod の新しい Tracker に TRK_FRAMES 枚を順に入れ、各フレームの検出の指紋・対象かどうか・tid の検出の数 nid と、TRK_FROM 枚目以降は tid の
-    Tracker.pose・Tracker.pose_cov の量（rot: 回転誤差、alt: poses の中の最良の回転誤差、tz、z、amb、th: pose・cov・印の指紋）を返す。
-    scene(f) は (そのフレームの画像, そのフレームの本当の位置 t0)。"""
-    T = mod.Tracker(K=K, size=SIZE)
-    out = []
-    for f in range(frames):
-        img, t0 = scene(f)
-        ds = T.update(img)
-        o = [d for d in ds if d.id == tid]
-        fr = dict(dsig=_dsig(ds), nid=len(o), **_frame(ds, {int(tid)}))
-        if f >= TRK_FROM and len(o) == 1:
-            rv, tv = T.pose(o[0])
-            C, amb = T.pose_cov(o[0])
-            e = err6(rv, tv, R0, t0)
-            fr.update(ok=True, rot=float(np.degrees(np.linalg.norm(e[:3]))), tz=float(e[5] / t0[2] * 100), amb=bool(amb),
-                      z=(e / np.sqrt(np.diag(C))).tolist(), tg=_is_target(o[0]), th=_h(np.ravel(rv), np.ravel(tv), C) + str(bool(amb)),
-                      alt=min(float(np.degrees(np.linalg.norm(err6(s[0], s[1], R0, t0)[:3]))) for s in o[0].poses(K, None, SIZE)),
-                      meas=bool(_covmod(mod)._is_measured(o[0])))
-        out.append(fr)
+def _trk_series(mod, frames, tids, dist=None):
+    """モジュール mod の新しい Tracker に frames（各 (画像, [(R, t)（tids の順の本当の姿勢）])）を順に入れ、tids の ID ごとに、各フレームの検出の指紋・対象かどうか・その ID の検出の数 nid と、
+    TRK_FROM 枚目以降は Tracker.pose・Tracker.pose_cov の量（rot: 回転誤差、alt: poses の中の最良の回転誤差、tz、z、amb、th: pose・cov・印の指紋）を返す（ID ごとのフレームのリストのリスト）。
+    例外が出たフレームは exc に書く（nid は 0 か、結果なし）。"""
+    T = mod.Tracker(K=K, dist=dist, size=SIZE)
+    out = [[] for _ in tids]
+    ids = {int(t) for t in tids}
+    for f, (img, poses) in enumerate(frames):
+        try:
+            ds = T.update(img)
+        except Exception as e:
+            for ti in range(len(tids)):
+                out[ti].append(dict(dsig="exc", nid=0, nall=0, nwrong=0, dp=[], dks=[], exc=f"{type(e).__name__}: {e}"[:80]))
+            continue
+        for ti, tid in enumerate(tids):
+            o = [d for d in ds if d.id == tid]
+            fr = dict(dsig=_dsig(ds), nid=len(o), **_frame(ds, ids))
+            if f >= TRK_FROM and len(o) == 1:
+                R0, t0 = poses[ti]
+                try:
+                    rv, tv = T.pose(o[0])
+                    C, amb = T.pose_cov(o[0])
+                    e = err6(rv, tv, R0, t0)
+                    fr.update(ok=True, rot=float(np.degrees(np.linalg.norm(e[:3]))), tz=float(e[5] / t0[2] * 100), amb=bool(amb),
+                              z=(e / np.sqrt(np.diag(C))).tolist(), tg=_is_target(o[0]), th=_h(np.ravel(rv), np.ravel(tv), C) + str(bool(amb)),
+                              alt=min(float(np.degrees(np.linalg.norm(err6(s[0], s[1], R0, t0)[:3]))) for s in o[0].poses(K, dist, SIZE)),
+                              meas=bool(_covmod(mod)._is_measured(o[0])))
+                except Exception as e:
+                    fr.pop("ok", None)
+                    fr["exc"] = f"{type(e).__name__}: {e}"[:80]
+            out[ti].append(fr)
     return out
 
 
 def run_trk(seed, i, what, main=None):
-    """what = trk（tgt の条件）・trks（影）・trkg（一般のタグ single。5 フレーム）・trkm・trksm（それぞれに TRK_MOVE px/フレームの平行移動をつけたもの）。行: fr（新の各フレーム）と main.fr。"""
-    base = {"trk": "tgt", "trkm": "tgt", "trkg": "single"}.get(what, "shade")
-    frames = TRKG_FRAMES if what == "trkg" else TRK_FRAMES
-    move = TRK_MOVE if what in ("trkm", "trksm") else 0.0
+    """what = trk（tgt の条件）・trks（影）・trkg（一般のタグ single。5 フレーム）・trkm・trksm・trkgm（それぞれに MOTION の動きをつけたもの）。行: fr（新の各フレーム）と main.fr。
+    画像は 1 回だけ作り、新と main に同じものを入れる。真値（R, t）はフレームごとに作り直す。"""
+    base = {"trk": "tgt", "trkm": "tgt", "trkg": "single", "trkgm": "single"}.get(what, "shade")
+    move = what in ("trkm", "trksm", "trkgm")
+    frames_n = TRKG_FRAMES if what in TRKG_WHATS else TRK_FRAMES
     img, tid, R0, t0, row = single_scene(seed, i, base)
     row["what"] = what
-    scene = lambda f: single_scene(seed, i, base, f, move)[0::3]
-    row["fr"] = _trk_series(st, scene, tid, R0, frames)
+    frames = []
+    for f in range(frames_n):
+        im, _, Rf, tf, _ = single_scene(seed, i, base, f, move)
+        frames.append((im, [(Rf, tf)]))
+    row["fr"] = _trk_series(st, frames, [tid])[0]
     if main is not None:
-        row["main"] = dict(fr=_trk_series(main, scene, tid, R0, frames))
+        row["main"] = dict(fr=_trk_series(main, frames, [tid])[0])
+    return row
+
+
+def _pose_at(rng, dist_m, tilt_deg, u, v):
+    """look_pose と同じ姿勢の作り方で、板の中心の画素位置 (u, v) を指定する。"""
+    az, roll = rng.uniform(0, 2 * np.pi), rng.uniform(0, 2 * np.pi)
+    R = rodr(np.array([np.cos(az), np.sin(az), 0.0]) * np.radians(tilt_deg)) @ rodr([0, 0, roll])
+    return R, np.linalg.inv(K) @ np.array([u, v, 1.0]) * dist_m
+
+
+def stage_scene(seed, i, what):
+    """報告だけの小さい段の場面。(タグの ID の並び, 本当の姿勢 (R, t) の並び, 画像を作る関数 img(f), dist, 行の情報)。画像は STAGE_FRAMES 枚、毎回ノイズを引き直す。乱数は [seed, i, 260]。
+    trke: 縁（辺か角）にタグの全体が入る位置の 1 枚。Tracker の切り出し（タグの大きさの 0.6 倍の余白）が画像の端で切れる。
+    trkn: 2〜3 枚のタグを、間を 0.5 辺あけて 1 列に並べた場面（隣のタグが切り出しに入る）。
+    trkd: レンズの歪み（STAGE_DISTS）。dist を Tracker・poses に渡す。レンダラは synth_distort（光線追跡）。"""
+    rng = np.random.default_rng([seed, i, 260])
+    tilt = float(rng.choice(TILT))
+    blur, noise, bg = float(rng.choice(BLUR)), float(rng.choice(NOISE)), float(rng.choice(BG))
+    W, H = L.W, L.H
+    info = dict(seed=seed, i=i, what=what, tilt=tilt, blur=blur, noise=noise, bg=bg)
+    if what == "trkn":
+        n = int(rng.choice([2, 3]))
+        px = float(rng.choice([30, 40, 55, 80]))
+        ids = [int(v) for v in rng.choice(32, n, replace=False)]
+        pitch = SIZE * 1.5
+        tb = [np.array([(k - (n - 1) / 2) * pitch, 0.0, 0.0]) for k in range(n)]
+        half = px * (n + 0.5 * (n - 1)) / 2 + px * 0.4 + 10
+        R, t = _pose_at(rng, L.F * SIZE / px, tilt + rng.uniform(-5, 5) if tilt else rng.uniform(0, 5), rng.uniform(half, W - half), rng.uniform(half, H - half))
+        poses = [(R, R @ b + t) for b in tb]
+        info.update(px=px, n=n)
+        img = lambda f: L.render([(ids[k], I3, tb[k], SIZE) for k in range(n)], R, t, blur, noise, _frame_rng(seed, i, f), bg)
+        return ids, poses, img, None, info
+    px = float(rng.choice([30, 40, 55, 80, 130]))
+    tid = int(rng.integers(0, 32))
+    dist_m, tl = L.F * SIZE / px, (tilt + rng.uniform(-5, 5) if tilt else rng.uniform(0, 5))
+    if what == "trke":
+        m = px * 0.71 + 3                                            # 4 隅が画像に入る最小の余白（傾きで縮むので、これより少し余裕がある）
+        side = int(rng.integers(4))
+        u, v = rng.uniform(m, W - m), rng.uniform(m, H - m)
+        if rng.random() < 0.25:                                       # 角
+            u = m + rng.uniform(0, 0.2 * px) if side in (0, 2) else W - m - rng.uniform(0, 0.2 * px)
+            v = m + rng.uniform(0, 0.2 * px) if side in (0, 1) else H - m - rng.uniform(0, 0.2 * px)
+        else:
+            d = rng.uniform(0, 0.2 * px)
+            u, v = (m + d, v) if side == 0 else (W - m - d, v) if side == 1 else (u, m + d) if side == 2 else (u, H - m - d)
+        R, t = _pose_at(rng, dist_m, tl, u, v)
+        info.update(px=px, uv=[float(u), float(v)])
+        return [tid], [(R, t)], (lambda f: L.render([(tid, I3, Z3, SIZE)], R, t, blur, noise, _frame_rng(seed, i, f), bg)), None, info
+    # trkd
+    import synth_distort as sd
+    dist = np.asarray(STAGE_DISTS[int(rng.integers(len(STAGE_DISTS)))], float)
+    model = sd.Brown(K, dist)
+    mods = st.module_matrix(tid)
+    for _ in range(20):                                               # 4 隅が（歪みを入れて）画像に入る位置を探す
+        R, t = L.look_pose(rng, dist_m, tl, px * 0.8 + 10)
+        if sd.in_view(model, SIZE, mods.shape[0], R, t, W, H):
+            break
+    else:
+        R, t = _pose_at(rng, dist_m, tl, W / 2, H / 2)
+    info.update(px=px, dist=dist.tolist())
+    base = np.full((H, W), int(round(bg * 0.75 + 25)), np.uint8)
+
+    def img(f):
+        cv2.setRNGSeed(int((seed * 100003 + i * 7 + f) % 2147483647))
+        return sd.render_distorted(mods, SIZE, model, R, t, base, blur=blur, noise=noise * 1.0, white=216, black=25)[0]
+    return [tid], [(R, t)], img, dist, info
+
+
+def run_stage(seed, i, what, main=None):
+    """報告だけの小さい段（trke・trkn・trkd）。行: fr（先頭のタグの新の各フレーム）・main.fr、タグが複数なら extra（tid・fr・mfr）。"""
+    ids, poses, img, dist, row = stage_scene(seed, i, what)
+    frames = [(img(f), poses) for f in range(STAGE_FRAMES)]
+    ns = _trk_series(st, frames, ids, dist)
+    ms = _trk_series(main, frames, ids, dist) if main is not None else None
+    row["tid"] = ids[0]
+    row["fr"] = ns[0]
+    if main is not None:
+        row["main"] = dict(fr=ms[0])
+    row["extra"] = [dict(tid=ids[k], fr=ns[k], mfr=ms[k] if ms else None) for k in range(1, len(ids))]
     return row
 
 
@@ -1789,6 +1905,40 @@ def _trk_pairs(rows):
     return [(a, b, r) for r in rows for a, b in list(zip(r["fr"], r["main"]["fr"]))[TRK_FROM:]]
 
 
+def _pair_kinds(pr):
+    """(新, main, 行) の対（TRK_FROM 枚目以降）を、検出の状態で分ける。戻り値: (比べられる対 F, 数の辞書)。
+    lost_new・lost_main・lost_both: 新だけ・main だけ・両方で、その ID の検出が 0。dup_new・dup_main・dup_both: 同じ ID が 2 つ以上（検出が 0 の側がないときだけ）。
+    noresult_new・noresult_main: 検出は 1 つなのに pose・pose_cov が出ていない（例外）。exc: 新で Tracker.update か pose が例外。比べられる対 F は両方で検出が 1 つで結果がある対。
+    expected: 期待の対の数 = どちらかに検出がある対（trkg・trkgm は呼び出し側で全部の対にする）。"""
+    c = dict(lost_new=0, lost_main=0, lost_both=0, dup_new=0, dup_main=0, dup_both=0, noresult_new=0, noresult_main=0, exc=0, exc_main=0, pairs=len(pr),
+             expected=sum(1 for a, b, r in pr if a["nid"] or b["nid"]))
+    F = []
+    for a, b, r in pr:
+        c["exc"] += bool(a.get("exc"))
+        c["exc_main"] += bool(b.get("exc"))
+        na, nb = a["nid"], b["nid"]
+        if na == 0 or nb == 0:
+            c["lost_both" if na == nb else "lost_new" if na == 0 else "lost_main"] += 1
+        elif na > 1 or nb > 1:
+            c["dup_both" if na > 1 and nb > 1 else "dup_new" if na > 1 else "dup_main"] += 1
+        elif not (a.get("ok") and b.get("ok")):
+            c["noresult_new" if not a.get("ok") else "noresult_main"] += 1
+        else:
+            F.append((a, b, r))
+    return F, c
+
+
+def _kinds_text(c, nF):
+    """_pair_kinds の数の説明（表に出す。除いたフレームを全部数える）。"""
+    return (f"比べる {nF} / 全 {c['pairs']}。除いた: 新だけ消失 {c['lost_new']}・main だけ消失 {c['lost_main']}・両方消失 {c['lost_both']}、同じ ID が 2 つ以上 新だけ {c['dup_new']}・main だけ {c['dup_main']}・両方 {c['dup_both']}、"
+            f"結果なし 新 {c['noresult_new']}・main {c['noresult_main']}、例外 新 {c['exc']}・main {c['exc_main']}")
+
+
+def _worse(a, b):
+    """新の回転が main より 5 度超悪い、または奥行きが 1 ポイント超悪い。"""
+    return a["rot"] - b["rot"] > ROT_BAD or abs(a["tz"]) - abs(b["tz"]) > 1
+
+
 def judge_trk(rows, label="Tracker", judged=True):
     """Tracker の段（#256）。judged が False（動きつきの場面）は、数を出すだけで合否を付けない。数の定数は TRK_CRIT（まだ固定ではない）。
     TR1: 向きの取り違え（Tracker.pose が 5 度超ずれ、poses の中に 5 度以内の解がある）で印がないフレームが新で main の 0.5 倍以下。main が 10 件未満は「判定なし」。
@@ -1796,10 +1946,12 @@ def judge_trk(rows, label="Tracker", judged=True):
     TR2: 事象（印なし・測った点・位置の誤差が見積もりの 8 倍超）のフレームが新で main の 1/4 以下（main が 8 件未満は「判定なし」）、新だけの事象の場面が 3 以下。
     TR3: main で対象でない検出のフレームで、Tracker.pose・pose_cov が変わった割合が 0.5% 以下、その中に回転 5 度超か奥行き 1 ポイント超の悪化で印なしが 0 件。
     TR4: 向きが正しく印がないフレーム（detect が変わった検出のある場面の、すべての比べるフレーム）が新で main の 0.45 倍以上（main が 10 件未満は「判定なし」）。
-    TRn: 片方だけ検出が消えたフレーム・同じ ID が 2 つのフレームの数（報告）。比べるフレームが 0 件は「判定なし」。"""
+    TRn: 除いたフレーム（検出が消えた・同じ ID が 2 つ以上・結果なし・例外）の数を種類ごとに全部出す。新だけの消失・重複・結果なし（例外）は 1 件でも不合格（動きつきは報告だけ）。
+    比べるフレームが、期待（どちらかに検出がある対）の 0.5 倍（TRK_CRIT の min_frac）を切ったら TR1〜TR4 と TRn のどれも「判定なし」（新だけの消失があれば不合格）。"""
     c = TRK_CRIT
     pr = _trk_pairs(rows)
-    F = [(a, b, r) for a, b, r in pr if a.get("ok") and b.get("ok")]
+    F, kc = _pair_kinds(pr)
+    low = judged and len(F) < c["min_frac"] * kc["expected"]          # 比べるフレームが、期待（どちらかに検出がある対）の半分を切った: 判定なし
     gate = (lambda v: v) if judged else (lambda v: None)
     swap = lambda x: x["rot"] > ROT_BAD and x["alt"] < ROT_BAD and not x["amb"]
     good = lambda x: x["rot"] <= ROT_BAD and not x["amb"]
@@ -1838,29 +1990,71 @@ def judge_trk(rows, label="Tracker", judged=True):
     gm, gn = sum(good(b) for a, b in C), sum(good(a) for a, b in C)
     its.append(_it("TR4", f"{label}{tag}: 変わった検出のある場面（{len(chg_sc)} 場面。比べるフレーム {len(C)}）の、向きが正しく印がないフレームが新で main の {c['tr4_ratio']} 倍以上。main が {c['tr4_main']} 件未満は「判定なし」",
                    str(gm), str(gn), gate(gn >= c["tr4_ratio"] * gm) if gm >= c["tr4_main"] else None, f">= main x {c['tr4_ratio']}", na=judged and (na or gm < c["tr4_main"])))
-    lost_new = sum(not a.get("ok") and bool(b.get("ok")) for a, b, r in pr)
-    lost_main = sum(bool(a.get("ok")) and not b.get("ok") for a, b, r in pr)
-    dup_new, dup_main = sum(a["nid"] > 1 for a, b, r in pr), sum(b["nid"] > 1 for a, b, r in pr)
-    its.append(_it("TRn", f"{label}{tag}: 比べられなかったフレーム（報告。{TRK_FROM + 1} 枚目以降 {len(pr)}）: 新だけ検出が消えた {lost_new}・main だけ消えた {lost_main}、同じ ID が 2 つ以上 main {dup_main}・新 {dup_new}",
-                   str(dup_main), str(dup_new), None))
+    new_only = kc["lost_new"] + kc["dup_new"] + kc["noresult_new"]
+    ok_n = None if not judged else False if new_only else None if (not pr or low) else True
+    its.append(_it("TRn", f"{label}{tag}: 除いたフレームの数と、新だけの消失・同じ ID が 2 つ以上・結果なし・例外が 0（比べるフレームが期待 {kc['expected']} の {c['min_frac']:.0%} 未満は「判定なし」）。"
+                   + _kinds_text(kc, len(F)), f"消失 {kc['lost_main']}・重複 {kc['dup_main']}", f"新だけ {new_only}（消失 {kc['lost_new']}・重複 {kc['dup_new']}・結果なし {kc['noresult_new']}）",
+                   ok_n, "新だけ 0", na=ok_n is None and judged))
+    if low:
+        its = [dict(it, ok=None, na=True, text=it["text"] + f"（比べるフレーム {len(F)} が期待 {kc['expected']} の {c['min_frac']:.0%} 未満）") if it["id"] in ("TR1", "TR1n", "TR2", "TR3", "TR4") else it for it in its]
     return its
 
 
 def judge_trkg(rows, label="Tracker（一般のタグ）"):
-    """Tracker の段の、一般のタグ（trkg。single の場面を 5 フレーム、3 フレーム目以降を見る）。新しい印が、はっきり読めるタグに余計に付かないことを見る。
+    """Tracker の段の、一般のタグ（trkg・trkgm。single の場面を 5 フレーム、3 フレーム目以降を見る。trkgm は MOTION の動きつき）。新しい印が、はっきり読めるタグに余計に付かないことを見る。
     TR5: main で対象でない検出のフレームのうち、向きが正しい（main・新とも 5 度以内）のに main は印なしで新は印ありのフレームの割合が 0.5% 以下（TRK_CRIT の tr5_frac。まだ固定ではない）。
-    TR5b: 同じフレームで Tracker.pose・pose_cov が変わった数（報告）と、回転 5 度超か奥行き 1 ポイント超の悪化で印なしの数（0 が合格）。比べるフレームが 0 件は「判定なし」。"""
+    TR5b: 同じフレームで Tracker.pose・pose_cov が変わった数（報告）、新で回転 5 度超か奥行き 1 ポイント超悪化して印ありの数（報告。うち main で正しかったもの）、悪化で印なしの数（0 が合格）。
+    TR5n: 除いたフレーム（消失・重複・結果なし・例外・main で対象・向きが 5 度超・main が既に印あり）の数を種類ごとに全部出す。新だけの消失・重複・結果なし・例外は 1 件でも不合格。
+    比べるフレームが全部の対（期待。読めるタグなので）の 0.5 倍（min_frac）を切ったら、TR5・TR5b・TR5n は「判定なし」（新だけの消失があれば TR5n は不合格）。"""
     c = TRK_CRIT
-    F = [(a, b, r) for a, b, r in _trk_pairs(rows) if a.get("ok") and b.get("ok")]
+    pr = _trk_pairs(rows)
+    F, kc = _pair_kinds(pr)
+    kc["expected"] = len(pr)
+    low = len(F) < c["min_frac"] * kc["expected"]
     N = [(a, b) for a, b, r in F if not b["tg"]]
+    mb = [(a, b) for a, b in N if b["rot"] > ROT_BAD]
+    nb = [(a, b) for a, b in N if b["rot"] <= ROT_BAD and a["rot"] > ROT_BAD]
+    mf = [(a, b) for a, b in N if b["rot"] <= ROT_BAD and a["rot"] <= ROT_BAD and b["amb"]]
     ex = [(a, b) for a, b in N if a["rot"] <= ROT_BAD and b["rot"] <= ROT_BAD and not b["amb"] and a["amb"]]
     ch = [(a, b) for a, b in N if a["th"] != b["th"]]
-    wo = [(a, b) for a, b in ch if not a["amb"] and (a["rot"] - b["rot"] > ROT_BAD or abs(a["tz"]) - abs(b["tz"]) > 1)]
+    wo = [(a, b) for a, b in ch if not a["amb"] and _worse(a, b)]
+    wf = [(a, b) for a, b in ch if a["amb"] and _worse(a, b)]
+    wf_ok = [(a, b) for a, b in wf if b["rot"] <= ROT_BAD]
     frac = len(ex) / len(N) if N else float("nan")
-    return [_it("TR5", f"{label}: main で対象でない検出のフレーム（{len(N)}）のうち、向きが正しい（5 度以内）のに main は印なしで新は印ありのフレームの割合が {c['tr5_frac']:.1%} 以下（{len(ex)}）",
-                "-", f"{len(ex)} / {len(N)}（{frac:.2%}）" if N else "判定なし", (frac <= c["tr5_frac"]) if N else None, f"<= {c['tr5_frac']:.1%}", na=not N),
-            _it("TR5b", f"{label}: 同じフレーム（{len(N)}）で Tracker.pose・pose_cov が変わった数（報告 {len(ch)}）と、回転 5 度超か奥行き 1 ポイント超の悪化で印なしの数（0 が合格）",
-                "-", f"変わった {len(ch)}、悪化で印なし {len(wo)}", (not wo) if N else None, "印なしの悪化 0", na=not N)]
+    new_only = kc["lost_new"] + kc["dup_new"] + kc["noresult_new"]
+    cut = " 比べるフレームが期待の半分未満" if low else ""
+    ok5 = None if (not N or low) else frac <= c["tr5_frac"]
+    ok5b = None if (not N or low) else not wo
+    okn = False if new_only else None if (not pr or low) else True
+    brk = f"除いた（比べた {len(F)} のうち）: main で対象 {len(F) - len(N)}・main の向きが 5 度超 {len(mb)}・新の向きが 5 度超 {len(nb)}・main が既に印あり {len(mf)}（残り {len(N) - len(mb) - len(nb) - len(mf)}）"
+    return [_it("TR5", f"{label}: main で対象でない検出のフレーム（{len(N)}）のうち、向きが正しい（5 度以内）のに main は印なしで新は印ありのフレームの割合が {c['tr5_frac']:.1%} 以下（{len(ex)}）。{brk}",
+                "-", (f"{len(ex)} / {len(N)}（{frac:.2%}）" if N else "判定なし") + cut, ok5, f"<= {c['tr5_frac']:.1%}", na=ok5 is None),
+            _it("TR5b", f"{label}: 同じフレーム（{len(N)}）で Tracker.pose・pose_cov が変わった数（報告 {len(ch)}）、新で回転 5 度超か奥行き 1 ポイント超悪化して印ありの数（報告 {len(wf)}。うち main で正しかった {len(wf_ok)}）、"
+                f"悪化で印なしの数（0 が合格）", "-", f"変わった {len(ch)}、印ありの悪化 {len(wf)}（main で正しかった {len(wf_ok)}）、悪化で印なし {len(wo)}" + cut, ok5b, "印なしの悪化 0", na=ok5b is None),
+            _it("TR5n", f"{label}: 除いたフレームの数を全部出す。新だけの消失・同じ ID が 2 つ以上・結果なし・例外が 0（比べるフレームが期待 {kc['expected']} の {c['min_frac']:.0%} 未満は「判定なし」）。"
+                + _kinds_text(kc, len(F)), f"消失 {kc['lost_main']}・重複 {kc['dup_main']}", f"新だけ {new_only}（消失 {kc['lost_new']}・重複 {kc['dup_new']}・結果なし {kc['noresult_new']}）" + cut, okn, "新だけ 0", na=okn is None)]
+
+
+def judge_stage(rows, label="Tracker（小さい段）"):
+    """報告だけの小さい段（trke・trkn・trkd。縁・複数のタグ・レンズの歪み）。合否は 3 つだけ: TS0 新の例外 0、TS1 新だけの消失 0、TS2 印なしの悪化 0（新の回転が main より 5 度超か奥行きが 1 ポイント超悪く、印がない）。
+    ほかは数を出す（TSn: 除いたフレームの数、余計な印、pose・cov が変わった数、印ありの悪化）。複数のタグの場面は、タグごとに数える。"""
+    pr = []
+    for r in rows:
+        pr += _trk_pairs([r])
+        for e in r.get("extra", []):
+            pr += _trk_pairs([dict(r, fr=e["fr"], main=dict(fr=e["mfr"]))])
+    F, kc = _pair_kinds(pr)
+    ch = [(a, b) for a, b, r in F if a["th"] != b["th"]]
+    wo = [(a, b) for a, b in ch if not a["amb"] and _worse(a, b)]
+    wf = [(a, b) for a, b in ch if a["amb"] and _worse(a, b)]
+    ex = [(a, b) for a, b, r in F if not b["tg"] and a["rot"] <= ROT_BAD and b["rot"] <= ROT_BAD and not b["amb"] and a["amb"]]
+    tg = sum(bool(b["tg"]) for a, b, r in F)
+    exc_n = kc["exc"] + kc["noresult_new"]
+    return [_it("TS0", f"{label}: 新の例外（Tracker.update・pose・pose_cov）が 0（比べるフレーム {len(F)} / {kc['pairs']}）", str(kc["exc_main"] + kc["noresult_main"]), str(exc_n), exc_n == 0 if pr else None, "0", na=not pr),
+            _it("TS1", f"{label}: 新だけの消失（main は検出あり、新は検出なし）が 0。main だけの消失 {kc['lost_main']}・両方 {kc['lost_both']}、同じ ID が 2 つ以上 新だけ {kc['dup_new']}・main だけ {kc['dup_main']}（報告）",
+                str(kc["lost_main"]), str(kc["lost_new"]), kc["lost_new"] == 0 if pr else None, "0", na=not pr),
+            _it("TS2", f"{label}: 印なしの悪化（新の回転が main より 5 度超か奥行きが 1 ポイント超悪く、印がない）が 0。印ありの悪化 {len(wf)}（報告）", "-", str(len(wo)), (not wo) if pr else None, "0", na=not pr),
+            _it("TSn", f"{label}: 報告: 比べるフレーム {len(F)}（main で対象 {tg}）のうち、向きが正しいのに main は印なしで新は印ありの余計な印 {len(ex)}、pose・cov が変わった {len(ch)}。" + _kinds_text(kc, len(F)), "-", "-", None)]
 
 
 def judge_what(what, rows, kc=False, tf=False):
@@ -1970,8 +2164,10 @@ def _judge_what_tf(what, rows):
         return judge_occs(rows)
     if what == "shade":
         return judge_shade(rows) + _exact_items(rows, what=what, gate=True) + [_xb(rows)]
-    if what == "trkg":
-        return judge_trkg(rows)
+    if what in TRKG_WHATS:
+        return judge_trkg(rows, {"trkg": "Tracker（一般のタグ）", "trkgm": "Tracker（一般のタグ・動き）"}[what])
+    if what in STAGE_WHATS:
+        return judge_stage(rows, {"trke": "Tracker（縁）", "trkn": "Tracker（複数のタグ）", "trkd": "Tracker（歪み）"}[what])
     if what in TRK_WHATS:
         return judge_trk(rows, {"trk": "Tracker（対象の条件）", "trks": "Tracker（影）", "trkm": "Tracker（対象の条件・動き）", "trksm": "Tracker（影・動き）"}[what], what in ("trk", "trks"))
     if what in ("single", "calib"):
@@ -2471,7 +2667,7 @@ def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
-    r.add_argument("--what", choices=("single", "occ", "layout", "calib", "line", "layoutbg", "dark", "tgt", "shade", "occs", "trk", "trks", "trkm", "trksm", "trkg"), default="single")
+    r.add_argument("--what", choices=("single", "occ", "layout", "calib", "line", "layoutbg", "dark", "tgt", "shade", "occs", "trk", "trks", "trkm", "trksm", "trkg", "trkgm", "trke", "trkn", "trkd"), default="single")
     r.add_argument("--seed", type=int, required=True)
     r.add_argument("--n", type=int, default=1000)
     r.add_argument("--offset", type=int, default=0)
@@ -2514,7 +2710,7 @@ def main():
     b.add_argument("--new-src", default="", help="今の src（既定: 読んだ saddletag の src）")
     b.add_argument("--seeds", type=int, nargs="+", required=True)
     b.add_argument("--what", nargs="+", default=["single", "occ", "layout", "line", "layoutbg", "dark", "bend", "tgt", "shade"],
-                   choices=("single", "occ", "layout", "line", "layoutbg", "dark", "calib", "bend", "tgt", "shade", "occs", "trk", "trks", "trkm", "trksm", "trkg"))
+                   choices=("single", "occ", "layout", "line", "layoutbg", "dark", "calib", "bend", "tgt", "shade", "occs", "trk", "trks", "trkm", "trksm", "trkg", "trkgm", "trke", "trkn", "trkd"))
     b.add_argument("--n", nargs="*", help="what=場面数（例 single=800）")
     b.add_argument("--per", type=int, default=DARK_PER)
     b.add_argument("--bend-per", type=int, default=0, help="bend: 条件ごとの枚数（0 = eval_bend_pose の既定）")
