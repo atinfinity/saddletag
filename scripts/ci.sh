@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # CI の本体。GitHub Actions も scripts/ci_local.sh もこれを呼ぶ。
 # 使い方: scripts/ci.sh [test|lint]   (引数なしなら両方)
+#         scripts/ci.sh docs-test          文書とコードが合っているかのテストだけ
+#         scripts/ci.sh docs-only EVENT    文書だけの pull request なら docs_only=true を出す
 # Python のバージョンは環境変数 UV_PYTHON で指定する。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -8,6 +10,29 @@ cd "$(dirname "$0")/.."
 run_test() {
   uv sync --locked
   uv run --locked pytest
+}
+
+# 文書の中の API の一覧・定数・埋め込みデータが、コードと合っているか
+run_docs_test() {
+  uv sync --locked
+  uv run --locked pytest tests/test_api_reference.py tests/test_gen.py::test_display_page_patterns
+}
+
+# HEAD（pull request を base と合わせたコミット）の変更が、文書だけなら docs_only=true を出す。
+# 名前の変更は元のファイルも数える（--no-renames）。変更が読めないときは、止めるか false にする。
+docs_only() {
+  local files other
+  if [ "$1" != pull_request ]; then
+    echo "docs_only=false"
+    return
+  fi
+  files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"
+  other="$(grep -Ev '^(docs/|README\.md$)' <<<"$files" || true)"
+  if [ -n "$files" ] && [ -z "$other" ]; then
+    echo "docs_only=true"
+  else
+    echo "docs_only=false"
+  fi
 }
 
 run_lint() {
@@ -54,6 +79,8 @@ PY
 case "${1:-all}" in
   test) run_test ;;
   lint) run_lint ;;
+  docs-test) run_docs_test ;;
+  docs-only) docs_only "${2:-}" ;;
   all) run_test; run_lint ;;
-  *) echo "usage: $0 [test|lint]" >&2; exit 2 ;;
+  *) echo "usage: $0 [test|lint|docs-test|docs-only EVENT]" >&2; exit 2 ;;
 esac
