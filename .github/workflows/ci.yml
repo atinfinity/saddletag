@@ -13,7 +13,40 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # 文書（docs/ の下と README.md）だけの pull request では、test の代わりに docs-test だけを回す。
+  # ほかのファイルが 1 つでも混じるときと、main への push では、いままでどおり test を全部回す。
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}
+    steps:
+      # pull request では base と合わせたコミットが入るので、1 つ目の親との差がその変更になる
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+      - id: diff
+        run: scripts/ci.sh docs-only "$EVENT" >> "$GITHUB_OUTPUT"
+        env:
+          EVENT: ${{ github.event_name }}
+
+  docs-test:
+    name: docs-test (ubuntu, py3.12)
+    needs: changes
+    if: needs.changes.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - run: scripts/ci.sh docs-test
+        env:
+          UV_PYTHON: "3.12"
+
   test:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     name: test (${{ matrix.label }}, py${{ matrix.python }})
     runs-on: ${{ matrix.os }}
     strategy:
