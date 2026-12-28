@@ -106,3 +106,39 @@ def test_a_periodic_full_frame_looks_in_the_crop_only_when_a_rescue_is_on(monkey
     monkeypatch.setattr(st.Tracker, "_roi", lambda self, g, p: calls.append(p.id) or roi(self, g, p))
     trk.update(frames[4])                # the 5th frame: a periodic full frame, and the first blurred one
     assert len(calls) == looks
+
+
+@pytest.mark.parametrize("sid", [4, 17])
+def test_an_unread_prediction_is_aligned_to_the_image_and_read_again(monkeypatch, sid):
+    """#270: corners about 0.3 modules off lose a blurred tag that the same image gives from better corners."""
+    img, c = _video(sid, n=1, blur_from=0, length=20.0)[0]
+    side = float(np.ptp(c, axis=0).max())
+    off = [c + np.multiply(s, 0.025 * side) for s in ((-1, 1), (1, -1))]
+    for q in off:
+        d, = st._read_predicted(img, q, side, sid)
+        assert np.abs(d.corners - c).max() < 0.5
+        assert st._read_predicted(img, q, side, (sid + 1) % 32) == []                    # not read as another id
+        assert st._read_predicted(np.full_like(img, 120), q, side, sid) == []            # the tag is gone
+    monkeypatch.setattr(st, "_align_predicted", lambda *a: None)
+    assert [st._read_predicted(img, q, side, sid) for q in off] == [[], []]
+
+
+def test_a_prediction_that_reads_is_not_aligned(monkeypatch):
+    def boom(*a):
+        raise AssertionError("aligned although the first read worked")
+    img, c = _video(4, n=1, blur_from=0, length=20.0)[0]
+    monkeypatch.setattr(st, "_align_predicted", boom)
+    assert len(st._read_predicted(img, c, float(np.ptp(c, axis=0).max()), 4)) == 1
+
+
+def test_the_distance_after_aligning_is_taken_from_the_prediction(monkeypatch):
+    img, c = _video(4, n=1, blur_from=0, length=20.0)[0]
+    side = float(np.ptp(c, axis=0).max())
+    monkeypatch.setattr(st, "_align_predicted", lambda *a: c)
+    assert st._read_predicted(img, c + (0.06 * side, 0.0), side, 4) == []
+
+
+def test_aligning_a_degenerate_prediction_gives_none():
+    img = np.full((200, 200), 120, np.uint8)
+    line = np.float64([[20, 20], [120, 20], [120, 20.001], [20, 20.001]])
+    assert st._align_predicted(img, line, 4) is None
