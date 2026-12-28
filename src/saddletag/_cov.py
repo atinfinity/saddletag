@@ -97,6 +97,12 @@ def _err6(r, t, R0, t0):
     return np.r_[cv2.Rodrigues(_rot(r) @ R0.T)[0].ravel(), np.ravel(t) - np.ravel(t0)]
 
 
+def apart(sols):
+    """Whether the two solutions of `sols` differ in rotation by more than `AMB_ROT_DEG`: when they do not, which of them is chosen
+    says nothing about the tilt (a near-frontal tag has two almost equal ones, and noise alone puts either first)."""
+    return bool(len(sols) == 2 and np.degrees(np.linalg.norm(cv2.Rodrigues(_rot(sols[0][0]) @ _rot(sols[1][0]).T)[0])) > AMB_ROT_DEG)
+
+
 def pose_cov(d, K, dist, size, sols, k=0):
     """(cov, ambiguous) of the solution `sols[k]` (of `[(rvec, tvec, rms), ...]`, as `Detection.poses()` returns)."""
     if len(sols) == 0:
@@ -118,6 +124,28 @@ def pose_cov(d, K, dist, size, sols, k=0):
         if T < AMB_T:
             e = _err6(r2, t2, _rot(r), t)
             amb = bool(e @ np.linalg.solve(C, e) > CHI2_95 or np.degrees(np.linalg.norm(e[:3])) > AMB_ROT_DEG)
+        if not amb and getattr(d, "_resc", None) is not None and apart(sols):
+            # a dense reading taken because it agrees with the saddle pose (#256): if the saddle reading's first solution is
+            # the other one here, the two readings disagree on the tilt (when the two solutions are not apart in rotation, there is no tilt to disagree on)
+            r0 = d._resc_first(K, dist, size)
+            if r0 is not None:
+                R0 = _rot(r0)
+                ang = lambda r: float(np.linalg.norm(cv2.Rodrigues(R0 @ _rot(r).T)[0]))
+                amb = ang(sols[1 - k][0]) < ang(r)
+    if not amb and getattr(d, "_resc", None) is not None and not apart(sols):
+        # A dense reading taken by `near` (#256) whose two solutions are not apart in rotation (or that has one solution only) has no
+        # order to compare, so the check above cannot run. If the saddle reading it was taken from has two solutions that are apart,
+        # and the saddle reading is itself ambiguous by the same test, the tilt is not known and the flag is taken from the saddle
+        # reading. Only this case: the saddle reading is judged with its own solutions, and where it is not ambiguous nothing is added.
+        # `not apart(sols)` is looked at first, so that the saddle reading is not built when it would not be used.
+        # Known cost: when the two solutions are apart in both readings the comparison above decides alone, and a reading with a wrong
+        # tilt can stay unflagged there. In the rehearsal on 5 seeds, shade scenes with a changed detection (222): 6 readings of a wrong
+        # tilt unflagged in main, 14 before this rule and 11 with it (the rule is the narrower of two that were tried; the other left 5).
+        t = d._resc_det()
+        if t is not None:
+            s0 = t._poses_ev(K, dist, size)[0]
+            if apart(s0):
+                amb = pose_cov(t, K, dist, size, s0, 0)[1]
     return C, amb
 
 

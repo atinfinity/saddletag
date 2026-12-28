@@ -46,12 +46,15 @@ GitHub Actions（`.github/workflows/ci.yml`）で、`main` への push と pull 
 
 | ジョブ | 環境 | 中身 |
 |---|---|---|
+| `changes` | ubuntu-latest | `scripts/ci.sh docs-only`: 文書（`docs/` の下と `README.md`）だけの pull request かを調べる |
+| `docs-test (ubuntu, py3.12)` | ubuntu-latest | 文書だけの pull request のときだけ、下の `test` の代わりに回る。`scripts/ci.sh docs-test`: 文書の API の一覧・定数・埋め込みデータがコードと合っているかのテスト |
 | `test (ubuntu, py3.12)`、`test (ubuntu, py3.13)`、`test (ubuntu, py3.14)` | ubuntu-latest | `scripts/ci.sh test`: `uv sync --locked` と `uv run --locked pytest` |
 | `test (ubuntu-arm64, py3.12)` | ubuntu-24.04-arm | 同じ。Linux arm64 での確認 |
 | `test (macos, py3.12)` | macos-latest | 同じ。別のワークフロー `.github/workflows/macos.yml` で、毎日 1 回（03:17 JST）と手動実行（Actions の画面の「Run workflow」）のときだけ回ります。push や pull request では回りません |
 | `lint-build (ubuntu, py3.12)` | ubuntu-latest | `scripts/ci.sh lint`: `ruff check .`、`src` `tests` `benchmarks` の `compileall`、`uv build` で sdist と wheel を作り、中身が `src/saddletag`・README・LICENSE などだけか、sdist が PyPI の求める pax 形式かを確認し、その wheel だけを入れた環境で `saddletag` が起動するか確認 |
 
 - Python の版は環境変数 `UV_PYTHON` で渡します。
+- 文書だけの pull request では、`test` の 4 つを省きます。ほかのファイルが 1 つでも混じるときと、`main` への push では全部回します。
 - 同じ pull request で新しい push があると、古い実行は取り消します（`concurrency`）。
 - macOS を push のたびに回さないのは、macOS の実行マシンが混み合うと割り当てられないまま取り消され、`main` の CI が失敗の表示になるためです（[#168](https://github.com/atinfinity/saddletag/issues/168)）。macOS だけで起きる問題は、毎日の実行で見つけます。失敗したら Actions の画面で `macOS` のワークフローを開き、ログに「not acquired by Runner」とあれば割り当て待ちによる取り消しなので、時間をおいて手動で回し直してください。
 - サイトは別のワークフロー（`.github/workflows/docs.yml`）で作ります（[サイト](#サイト)）。
