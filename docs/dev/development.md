@@ -56,7 +56,7 @@ GitHub Actions（`.github/workflows/ci.yml`）で、`main` への push と pull 
 - Python の版は環境変数 `UV_PYTHON` で渡します。
 - 文書だけの pull request では、`test` の 4 つを省きます。ほかのファイルが 1 つでも混じるときと、`main` への push では全部回します。
 - 同じ pull request で新しい push があると、古い実行は取り消します（`concurrency`）。
-- macOS を push のたびに回さないのは、macOS の実行マシンが混み合うと割り当てられないまま取り消され、`main` の CI が失敗の表示になるためです（[#168](https://github.com/atinfinity/saddletag/issues/168)）。macOS だけで起きる問題は、毎日の実行で見つけます。失敗したら Actions の画面で `macOS` のワークフローを開き、ログに「not acquired by Runner」とあれば割り当て待ちによる取り消しなので、時間をおいて手動で回し直してください。
+- macOS を push のたびに回さないのは、macOS の実行マシンが混み合うと割り当てられないまま取り消され、`main` の CI が失敗の表示になるためです（[#168](https://github.com/atinfinity/saddletag/issues/168)）。macOS だけで起きる問題は、毎日の実行で見つけます。失敗したら Actions の画面で `macOS` のワークフローを開き、「not acquired by Runner」と出ていれば割り当て待ちによる取り消しです。このときは `.github/workflows/macos-retry.yml` が、1 時間ほどおいて最大 2 回まで自動で再実行します（[#275](https://github.com/atinfinity/saddletag/issues/275)）。それでも失敗のままなら、時間をおいて手動で回し直してください。テスト自体の失敗は再実行しません。
 - サイトは別のワークフロー（`.github/workflows/docs.yml`）で作ります（[サイト](#サイト)）。
 - PR のタイトルの形は `.github/workflows/pr-title.yml`、版の管理と PyPI への公開は `.github/workflows/release-please.yml` が見ます（[リリース](#リリース)）。
 - 使う Action の版は `.github/workflows/actions.lock`（`gh actions-lock` が生成）で commit まで固定しています。Action の版を上げたら `gh actions-lock` で作り直してください。
