@@ -15,11 +15,12 @@ POLL_LIMIT=60   # 割り当て待ち 約 15 分 + テストの上限 30 分に�
 
 # 割り当て不足では、run は failure、ジョブは cancelled になり、実行マシンもステップもない。
 # 人が取り消すと run が cancelled になり、テストの失敗や時間切れでは実行マシンとステップが残る。
+# $(...) の中には set -e が効かないので、API の失敗は return 1 で呼び出し元に伝える。
 classify() {
   local run_id=$1 attempt=$2 conclusion unassigned
-  conclusion="$(gh api "repos/$REPO/actions/runs/$run_id/attempts/$attempt" --jq .conclusion)"
+  conclusion="$(gh api "repos/$REPO/actions/runs/$run_id/attempts/$attempt" --jq .conclusion)" || return 1
   unassigned="$(gh api "repos/$REPO/actions/runs/$run_id/attempts/$attempt/jobs" --jq \
-    '(.jobs | length > 0) and all(.jobs[]; .conclusion == "cancelled" and (.runner_id // 0) == 0 and (.steps | length) == 0)')"
+    '(.jobs | length > 0) and all(.jobs[]; .conclusion == "cancelled" and (.runner_id // 0) == 0 and (.steps | length) == 0)')" || return 1
   if [ "$conclusion" = failure ] && [ "$unassigned" = true ]; then
     echo shortage
   else
